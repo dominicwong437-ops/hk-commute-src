@@ -34,9 +34,9 @@ def main() -> int:
         return 1
 
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    current_ver = int(data.get("manifestVersion", 0))
+    current_ver = int(data.get("dataVersion", 0))
     if not args.no_bump:
-        data["manifestVersion"] = current_ver + 1
+        data["dataVersion"] = current_ver + 1
         manifest_path.write_text(
             json.dumps(data, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
@@ -50,7 +50,7 @@ def main() -> int:
     }
     sig_path = manifest_path.with_suffix(".json.sig")
     sig_path.write_text(json.dumps(sig_payload, indent=2) + "\n", encoding="utf-8")
-    print(f"Signed {manifest_path} (manifestVersion={data.get('manifestVersion')}) -> {sig_path}")
+    print(f"Signed {manifest_path} (dataVersion={data.get('dataVersion')}) -> {sig_path}")
     return 0
 
 

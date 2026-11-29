@@ -285,7 +285,7 @@ class RemoteDataService {
         return RemoteDataCheckResult.failed;
       }
 
-      final manifestVersion = manifest['manifestVersion'];
+      final manifestVersion = manifest['dataVersion'] ?? manifest['manifestVersion'];
       final highestVersion = prefs.getInt(_highestManifestVersionPrefsKey) ?? 0;
       if (manifestVersion is int) {
         if (manifestVersion < highestVersion) {

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Print and verify manifest.json entries for all bundled remote-updatable JSON files."""
+"""Print and verify manifest.json entries in docs/manifest.json format."""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import sys
@@ -22,37 +23,55 @@ REMOTE_FILES = [
 ]
 
 
-def compute_entry(path: Path) -> dict:
+def compute_entry(name: str, path: Path) -> dict:
     raw_bytes = path.read_bytes()
-    entry: dict = {
-        "version": 1,
-        "size": len(raw_bytes),
+    return {
+        "url": name,
         "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+        "version": 1,
+        "minAppSchema": 1,
     }
-    try:
-        data = json.loads(raw_bytes.decode("utf-8"))
-        if isinstance(data, dict) and "schemaVersion" in data:
-            entry["schemaVersion"] = data["schemaVersion"]
-    except Exception:
-        pass
-    return entry
 
 
 def main() -> int:
-    manifest_files: dict[str, dict] = {}
+    parser = argparse.ArgumentParser(
+        description="Print/verify docs/manifest.json entries for bundled assets",
+    )
+    parser.add_argument(
+        "manifest",
+        nargs="?",
+        help="Optional path to docs/manifest.json to verify against",
+    )
+    args = parser.parse_args()
+
+    entries: dict[str, dict] = {}
     for name in REMOTE_FILES:
         path = ASSETS / name
-        if not path.exists():
-            print(f"ERROR: {path} does not exist", file=sys.stderr)
-            return 1
-        entry = compute_entry(path)
-        actual_bytes = path.read_bytes()
-        if entry["size"] != len(actual_bytes) or entry["sha256"] != hashlib.sha256(actual_bytes).hexdigest():
-            print(f"ERROR: Manifest entry mismatch for {name}", file=sys.stderr)
-            return 1
-        manifest_files[name] = entry
+        if path.exists():
+            entries[name] = compute_entry(name, path)
 
-    print(json.dumps({"files": manifest_files}, indent=2))
+    if args.manifest:
+        manifest_path = Path(args.manifest)
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        files = manifest.get("files", {})
+        mismatches = 0
+        for name, expected in entries.items():
+            actual = files.get(name)
+            if not isinstance(actual, dict):
+                print(f"MISSING in {manifest_path}: {name}", file=sys.stderr)
+                mismatches += 1
+            elif actual.get("sha256", "").lower() != expected["sha256"]:
+                print(
+                    f"SHA256 MISMATCH for {name}: manifest={actual.get('sha256')} != asset={expected['sha256']}",
+                    file=sys.stderr,
+                )
+                mismatches += 1
+        if mismatches:
+            return 1
+        print(f"OK: {len(entries)} bundled assets match {manifest_path}")
+        return 0
+
+    print(json.dumps({"files": entries}, indent=2))
     return 0
 
 

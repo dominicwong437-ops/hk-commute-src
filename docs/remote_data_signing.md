@@ -7,7 +7,7 @@ SHA-256 hashes in `manifest.json` only detect accidental corruption; an Ed25519 
 ## 2. Format
 - **`manifest.json`**:
   - `schemaVersion` (`int`, currently `1`)
-  - `manifestVersion` (`int`, monotonically increasing)
+  - `dataVersion` (`int`, monotonically increasing)
   - `expiresAt` (`string?`, optional ISO-8601 UTC timestamp)
   - `files` (`Map<String, {version, sha256, ...}>`)
 - **`manifest.json.sig`** (detached signature over the exact UTF-8 bytes of `manifest.json`):
@@ -26,12 +26,12 @@ SHA-256 hashes in `manifest.json` only detect accidental corruption; an Ed25519 
 ## 4. Verification Order & Anti-Rollback
 1. Fetch `manifest.json` and `manifest.json.sig`.
 2. Verify Ed25519 signature against `trustedKeys` matching `keyId`.
-3. Check `manifestVersion >= highestAcceptedManifestVersion` (persisted in `SharedPreferences`; strictly monotonic on updates) and `expiresAt` (if present, must be in the future).
+3. Check `dataVersion >= highestAcceptedManifestVersion` (persisted in `SharedPreferences`; strictly monotonic on updates) and `expiresAt` (if present, must be in the future).
 4. Fetch updated files and verify each file's `sha256` against `manifest.json` + schema validator.
 
 ## 5. Failure Behaviour
-- Any signature, `manifestVersion` rollback, or expiry failure rejects **all** remote data, logs to `ErrorDiagnosticsService`, and falls back to previously verified cache (or bundled assets).
-- Pre-signing cached files (from before `manifestVersion` tracking was introduced) are discarded once.
+- Any signature, `dataVersion` rollback, or expiry failure rejects **all** remote data, logs to `ErrorDiagnosticsService`, and falls back to previously verified cache (or bundled assets).
+- Pre-signing cached files (from before `dataVersion` tracking was introduced) are discarded once.
 
 ## 6. Pure-Dart Library Choice
 - **`cryptography`** (`package:cryptography/cryptography.dart`, `Ed25519()`): pure Dart, works on Android/iOS/Linux release builds with zero native/FFI setup, tree-shakes to ~150 KB in release APKs.
@@ -57,4 +57,4 @@ python3 tools/verify_manifest.py /path/to/hk_transit_app/manifest.json --pub <pu
 
 ### Key Rotation & Leak Response
 - **Rotation**: Generate a new key, add it alongside the old key in `trusted_keys.dart`, ship an app update, then sign new manifests with the new key.
-- **Key Leak**: Immediately remove the compromised `keyId` from `trusted_keys.dart`, ship an emergency app update, generate a new key, and re-sign `manifest.json` with a higher `manifestVersion`.
+- **Key Leak**: Immediately remove the compromised `keyId` from `trusted_keys.dart`, ship an emergency app update, generate a new key, and re-sign `manifest.json` with a higher `dataVersion`.

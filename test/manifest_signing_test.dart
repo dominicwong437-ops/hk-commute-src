@@ -249,4 +249,61 @@ void main() {
     expect(await service.checkForUpdatesNow(), RemoteDataCheckResult.failed);
     expect(service.lastVerificationStatus, 'missingSignature');
   });
+
+  test('e2e: real docs/manifest.json layout with dataVersion anti-rollback', () async {
+    final now = DateTime.utc(2026, 11, 29, 12, 0);
+    final placesBytes = utf8.encode('{"schemaVersion":1,"minAppVersion":"1.0.0","places":[]}');
+    final placesSha = RemoteDataService.sha256Hex(placesBytes);
+
+    final m2 = utf8.encode(jsonEncode({
+      'schemaVersion': 1,
+      'dataVersion': 2,
+      'generatedAt': now.toIso8601String(),
+      'files': {
+        'hk_places.json': {
+          'url': 'hk_places.json',
+          'sha256': placesSha,
+          'version': 1,
+          'minAppSchema': 1,
+        },
+      },
+    }));
+    final sig2 = await _signManifest(m2, keyPair1, 'test-key-1');
+
+    final m1 = utf8.encode(jsonEncode({
+      'schemaVersion': 1,
+      'dataVersion': 1,
+      'generatedAt': now.toIso8601String(),
+      'files': {},
+    }));
+    final sig1 = await _signManifest(m1, keyPair1, 'test-key-1');
+
+    var rollback = false;
+    final client = MockClient((req) async {
+      if (req.url.path.endsWith('manifest.json.sig')) {
+        return http.Response(rollback ? sig1 : sig2, 200);
+      }
+      if (req.url.path.endsWith('manifest.json')) {
+        return http.Response.bytes(rollback ? m1 : m2, 200);
+      }
+      if (req.url.path.endsWith('hk_places.json')) {
+        return http.Response.bytes(placesBytes, 200);
+      }
+      return http.Response('Not Found', 404);
+    });
+
+    final service = RemoteDataService(
+      httpClient: client,
+      cacheDirProvider: () async => tempDir,
+      trustedKeys: [pubKey1],
+    );
+
+    expect(await service.checkForUpdatesNow(), RemoteDataCheckResult.updated);
+    expect(service.lastVerificationStatus, 'ok');
+    expect(service.lastManifestVersion, 2);
+
+    rollback = true;
+    expect(await service.checkForUpdatesNow(), RemoteDataCheckResult.failed);
+    expect(service.lastVerificationStatus, startsWith('rollback'));
+  });
 }
