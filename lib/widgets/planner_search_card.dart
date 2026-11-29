@@ -261,8 +261,43 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     final controller = widget.controller;
     final colorScheme = Theme.of(context).colorScheme;
     final prefs = AppPrefs.instance;
-    final origin = controller.origin!;
-    final dest = controller.dest!;
+    final origin = controller.origin;
+    final dest = controller.dest;
+    if (origin == null || dest == null) {
+      final err = controller.dbError;
+      return Container(
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colorScheme.outlineVariant, width: 0.8),
+        ),
+        padding: const EdgeInsets.all(16),
+        child: err != null
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(err, style: TextStyle(color: colorScheme.error)),
+                  const SizedBox(height: 8),
+                  ElevatedButton(
+                    onPressed: () => controller.initDatabase(),
+                    child: const Text('重試'),
+                  ),
+                ],
+              )
+            : const Row(
+                children: [
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 12),
+                  Text('正在載入路線資料…'),
+                ],
+              ),
+      );
+    }
     final originFav = prefs.isPlaceFavorite(origin.id);
     final destFav = prefs.isPlaceFavorite(dest.id);
     final editingOrigin = _activeField == _ActiveSearchField.origin;

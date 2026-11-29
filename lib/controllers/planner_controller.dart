@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/error_diagnostics_service.dart';
 import '../services/fare_calculator.dart';
 import '../services/ferry_fare_service.dart';
 import '../services/hk_gov_api.dart';
@@ -128,7 +129,7 @@ class PlannerController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> initDatabase() async {
+  Future<void> initDatabase({Future<void> Function()? databaseLoader}) async {
     try {
       dbError = null;
       _safeNotify();
@@ -138,7 +139,9 @@ class PlannerController extends ChangeNotifier {
         _applyCachedSnapshot();
       }
       final db = TransitDatabase.instance;
-      await db.ensureLoaded();
+      await (databaseLoader != null
+          ? databaseLoader()
+          : db.ensureLoaded().timeout(const Duration(seconds: 20)));
       if (_disposed) return;
       dbReady = true;
       dbError = null;
@@ -160,8 +163,9 @@ class PlannerController extends ChangeNotifier {
         // Re-resolve GPS on launch (do not restore old coordinates, do not auto-search).
         useGpsAsOrigin();
       }
-    } catch (e) {
+    } catch (e, st) {
       if (_disposed) return;
+      ErrorDiagnosticsService.instance.recordError(e, st);
       dbError = '載入車站資料失敗：$e';
       _safeNotify();
     }
