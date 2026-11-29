@@ -355,6 +355,26 @@ class LocalPlaceIndex {
     return scored.map((e) => e.place).toList(growable: false);
   }
 
+  /// Returns true if [query] has an exact or prefix match in the local index.
+  bool hasExactOrPrefixMatch(String query) {
+    final q = normalize(query);
+    if (q.isEmpty || _entries.isEmpty) return false;
+    for (final entry in _entries) {
+      for (final c in [entry.normZh, entry.normEn, ...entry.normAliases]) {
+        if (c.isNotEmpty && (c == q || c.startsWith(q))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Online search is triggered when local results < 5 OR best local match is
+  /// not an exact/prefix match.
+  bool shouldQueryOnline(String query, List<TransitPlace> localResults) {
+    return localResults.length < 5 || !hasExactOrPrefixMatch(query);
+  }
+
   static int _scoreEntry(_IndexedPlace entry, String q, List<String> qTokens) {
     int best = 0;
     final candidates = [entry.normZh, entry.normEn, ...entry.normAliases];

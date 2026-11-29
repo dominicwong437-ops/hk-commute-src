@@ -109,7 +109,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       _offlineLocalOnlyHint = false;
     });
 
-    if (local.length >= 5) {
+    if (!LocalPlaceIndex.instance.shouldQueryOnline(trimmed, local)) {
       _geoSession.cancel();
       if (_isSearchingGeo) setState(() => _isSearchingGeo = false);
       return;

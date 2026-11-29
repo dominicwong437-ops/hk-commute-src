@@ -213,4 +213,38 @@ void main() {
     expect(File('${tempDir.path}/hk_places.json').existsSync(), isFalse);
     client.close();
   });
+
+  test('shouldQueryOnline triggers when local < 5 OR best match is not exact/prefix', () async {
+    final payload = jsonEncode({
+      'schemaVersion': 1,
+      'minAppVersion': '1.0.0',
+      'places': [
+        for (var i = 0; i < 6; i++)
+          {
+            'id': 'p_$i',
+            'zh': '沙田第$i期',
+            'en': 'Sha Tin Phase $i',
+            'lat': 22.38 + i * 0.001,
+            'lng': 114.18,
+            'type': 'landmark',
+          },
+      ],
+    });
+    await LocalPlaceIndex.instance.loadFromRawForTest(payload);
+
+    // 6 prefix matches -> should NOT query online
+    final prefixLocal = LocalPlaceIndex.instance.search('沙田');
+    expect(prefixLocal.length, greaterThanOrEqualTo(5));
+    expect(LocalPlaceIndex.instance.shouldQueryOnline('沙田', prefixLocal), isFalse);
+
+    // 6 substring-only matches ('第0期' / 'Phase') -> NOT exact/prefix -> SHOULD query online
+    final subLocal = LocalPlaceIndex.instance.search('Phase');
+    expect(subLocal.length, greaterThanOrEqualTo(5));
+    expect(LocalPlaceIndex.instance.shouldQueryOnline('Phase', subLocal), isTrue);
+
+    // < 5 matches -> SHOULD query online
+    final fewLocal = LocalPlaceIndex.instance.search('沙田第0期');
+    expect(fewLocal.length, lessThan(5));
+    expect(LocalPlaceIndex.instance.shouldQueryOnline('沙田第0期', fewLocal), isTrue);
+  });
 }
