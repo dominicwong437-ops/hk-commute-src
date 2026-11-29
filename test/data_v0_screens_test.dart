@@ -34,6 +34,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: TransitHomePage()));
     await tester.pump();
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
 
     // 2. RouteSearchTab (Routes tab)
     await tester.pumpWidget(
@@ -151,6 +152,7 @@ void main() {
     tester,
   ) async {
     final controller = PlannerController();
+    final neverCompletes = Completer<void>();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -169,9 +171,13 @@ void main() {
       ),
     );
 
-    await controller.initDatabase(
-      databaseLoader: () => Future<void>.error(TimeoutException('timed out')),
+    unawaited(
+      controller.initDatabase(
+        databaseLoader: () => neverCompletes.future,
+        timeout: const Duration(milliseconds: 50),
+      ),
     );
+    await tester.pump(const Duration(milliseconds: 60));
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(controller.dbError, isNotNull);

@@ -1,4 +1,5 @@
 import '../l10n/app_strings.dart';
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/transit_models.dart';
@@ -122,6 +123,7 @@ class PlannerController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _initTimeoutTimer?.cancel();
     super.dispose();
   }
 
@@ -129,7 +131,21 @@ class PlannerController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> initDatabase({Future<void> Function()? databaseLoader}) async {
+  Timer? _initTimeoutTimer;
+
+  Future<void> initDatabase({
+    Future<void> Function()? databaseLoader,
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    _initTimeoutTimer?.cancel();
+    final timeoutCompleter = Completer<void>();
+    _initTimeoutTimer = Timer(timeout, () {
+      if (!timeoutCompleter.isCompleted) {
+        timeoutCompleter.completeError(
+          TimeoutException('initDatabase timed out'),
+        );
+      }
+    });
     try {
       dbError = null;
       _safeNotify();
@@ -139,9 +155,9 @@ class PlannerController extends ChangeNotifier {
         _applyCachedSnapshot();
       }
       final db = TransitDatabase.instance;
-      await (databaseLoader != null
-          ? databaseLoader()
-          : db.ensureLoaded().timeout(const Duration(seconds: 20)));
+      final loadFuture =
+          databaseLoader != null ? databaseLoader() : db.ensureLoaded();
+      await Future.any([loadFuture, timeoutCompleter.future]);
       if (_disposed) return;
       dbReady = true;
       dbError = null;
@@ -168,6 +184,8 @@ class PlannerController extends ChangeNotifier {
       ErrorDiagnosticsService.instance.recordError(e, st);
       dbError = '載入車站資料失敗：$e';
       _safeNotify();
+    } finally {
+      _initTimeoutTimer?.cancel();
     }
   }
 

@@ -45,6 +45,7 @@ void main() {
 
     expect(find.byType(ErrorWidget), findsNothing);
     expect(find.byType(TransitHomePage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   test('PlannerInputsSnapshot.fromJson discards invalid fields without throwing', () {
