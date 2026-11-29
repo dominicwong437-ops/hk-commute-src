@@ -1,0 +1,193 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+
+/// Free, API-key-free Hong Kong Lands Department (CSDI) map tile layers
+/// (WGS84 basemap + Traditional Chinese / English label overlay), styled via
+/// Flutter [ColorFiltered] matrix in dark mode so transit polylines and
+/// station markers stand out crisply without inverting markers.
+class HkMapTiles {
+  static const Color darkMapBg = Color(0xFF14181F);
+  static const Color lightMapBg = Color(0xFFF2EFE9);
+
+  /// Default Hong Kong center coordinate [22.3193, 114.1694].
+  static const double defaultCenterLat = 22.3193;
+  static const double defaultCenterLng = 114.1694;
+
+  /// Lands Department CSDI WGS84 Basemap XYZ tile URL.
+  static const String landsBasemapUrl =
+      'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/basemap/wgs84/{z}/{x}/{y}.png';
+
+  /// Lands Department CSDI WGS84 Label XYZ tile URLs (Traditional Chinese / English).
+  static const String landsLabelTcUrl =
+      'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/wgs84/{z}/{x}/{y}.png';
+  static const String landsLabelEnUrl =
+      'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/label/hk/en/wgs84/{z}/{x}/{y}.png';
+
+  static const String tileUrlTemplate = String.fromEnvironment(
+    'MAP_TILE_URL',
+    defaultValue: landsBasemapUrl,
+  );
+
+  /// Soft low-saturation muted gray-tone matrix for Light Mode (matching hkbus.app:
+  /// `saturate(60%) brightness(96%) contrast(95%)`) so polylines and markers pop.
+  static const List<double> lightModeColorMatrix = <double>[
+    0.6247, 0.2609, 0.0264, 0.0, 6.375,
+    0.0775, 0.8081, 0.0264, 0.0, 6.375,
+    0.0775, 0.2609, 0.5736, 0.0, 6.375,
+    0.0, 0.0, 0.0, 1.0, 0.0,
+  ];
+
+  /// Calibrated high-contrast dark basemap matrix:
+  /// - Land (#F2EFE9) -> #14181F (deep charcoal)
+  /// - Water (#AAD3DF) -> #293946 (deep slate-blue)
+  /// - Parks (#C8FACC) -> #0C1F1A (muted dark green)
+  /// - Street lines & bilingual labels (#111111–#333333) -> #B8BBC5–#D6D8E2 (crisp high-contrast)
+  static const List<double> darkModeColorMatrix = <double>[
+    0.0450, -0.8250, -0.0950, 0.0, 228.5,
+    -0.2350, -0.5350, -0.0950, 0.0, 231.0,
+    -0.2500, -0.8400, 0.2200, 0.0, 241.0,
+    0.0, 0.0, 0.0, 1.0, 0.0,
+  ];
+
+  /// Optional override for unit tests to inspect and clear a temp disk tile cache directory.
+  @visibleForTesting
+  static Directory? diskCacheDirOverrideForTesting;
+
+  static int _dirSizeSync(Directory dir) {
+    if (!dir.existsSync()) return 0;
+    int total = 0;
+    try {
+      for (final entity in dir.listSync(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          total += entity.lengthSync();
+        }
+      }
+    } catch (_) {}
+    return total;
+  }
+
+  /// Current decoded tile & image cache size (memory + disk) in bytes.
+  static int estimateCacheBytes() {
+    int memBytes = 0;
+    try {
+      memBytes = PaintingBinding.instance.imageCache.currentSizeBytes;
+    } catch (_) {}
+    int diskBytes = 0;
+    final testDir = diskCacheDirOverrideForTesting;
+    if (testDir != null) {
+      diskBytes = _dirSizeSync(testDir);
+    }
+    return memBytes + diskBytes;
+  }
+
+  static bool _tileProviderActive = false;
+
+  /// Evicts cached map tiles from Flutter's imageCache AND clears flutter_map 8.x
+  /// [BuiltInMapCachingProvider] disk tile cache.
+  static Future<void> clearCache() async {
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    } catch (_) {}
+
+    if (_tileProviderActive) {
+      try {
+        await BuiltInMapCachingProvider.getOrCreateInstance()
+            .destroy(deleteCache: true);
+        _tileProviderActive = false;
+      } catch (_) {
+        // Non-fatal in headless test environments or when provider was never initialized
+      }
+    }
+
+    final testDir = diskCacheDirOverrideForTesting;
+    if (testDir != null && testDir.existsSync()) {
+      try {
+        for (final entity in testDir.listSync(followLinks: false)) {
+          entity.deleteSync(recursive: true);
+        }
+      } catch (_) {}
+    }
+  }
+
+  static List<Widget> buildTileLayers({
+    bool isDark = true,
+    bool ecoDataSaver = false,
+    String? customTileUrl,
+    String labelLang = 'tc',
+  }) {
+    _tileProviderActive = true;
+    final keepBuf = ecoDataSaver ? 0 : 1;
+    final basemapLayer = TileLayer(
+      urlTemplate: customTileUrl ?? tileUrlTemplate,
+      userAgentPackageName: 'com.hktransit.hk_transit_app',
+      maxZoom: 20,
+      maxNativeZoom: 18,
+      keepBuffer: keepBuf,
+      panBuffer: 0,
+    );
+    final labelUrl = labelLang == 'en' ? landsLabelEnUrl : landsLabelTcUrl;
+    final labelLayer = TileLayer(
+      urlTemplate: labelUrl,
+      userAgentPackageName: 'com.hktransit.hk_transit_app',
+      maxZoom: 20,
+      maxNativeZoom: 18,
+      keepBuffer: keepBuf,
+      panBuffer: 0,
+    );
+    // Always render map tiles in muted light mode regardless of app theme mode.
+    return [
+      for (final layer in [basemapLayer, labelLayer])
+        ColorFiltered(
+          colorFilter: const ColorFilter.matrix(lightModeColorMatrix),
+          child: layer,
+        ),
+    ];
+  }
+
+  /// Dark-styled North Compass indicator matching the dark basemap
+  static Widget northBadge() {
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: const Color(0xFF181C24).withValues(alpha: 0.92),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white24),
+        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 6)],
+      ),
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.navigation, size: 14, color: Color(0xFFEF4444)),
+          Text(
+            '北',
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+              height: 1.0,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Copyright attribution badge required by Hong Kong Lands Department CSDI terms.
+  static Widget attributionBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFF141820).withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: const Text(
+        '© Map from Lands Department',
+        style: TextStyle(fontSize: 9, color: Colors.white70),
+      ),
+    );
+  }
+}

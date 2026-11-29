@@ -1,0 +1,22 @@
+{
+  "source": "owner-provided (CC Fast ~35-40m -> 40, Ordinary/Deluxe 60 from official_routes.csv 7005; TM-Tai O Ordinary 87, Fast 53)",
+  "date": "2026-11-28",
+  "10_民光街中環五-新興海傍街長_O": {
+    "Ordinary": 60,
+    "Deluxe": 60,
+    "Fast": 40
+  },
+  "10_新興海傍街長-民光街中環五_I": {
+    "Ordinary": 60,
+    "Deluxe": 60,
+    "Fast": 40
+  },
+  "10_屯門Ｄ泊位-大嶼山大澳海_O": {
+    "Ordinary": 87,
+    "Fast": 53
+  },
+  "10_大嶼山大澳海-屯門Ｄ泊位_I": {
+    "Ordinary": 87,
+    "Fast": 53
+  }
+}

@@ -1,0 +1,311 @@
+import 'package:flutter/material.dart';
+import '../l10n/app_strings.dart';
+import '../services/app_prefs.dart';
+import '../services/cache_manager.dart';
+import '../services/remote_data_service.dart';
+
+void showAppSettingsSheet(
+  BuildContext context, {
+  VoidCallback? onCacheCleared,
+  Future<void> Function()? onResetPlannerInputs,
+  RemoteDataService? remoteDataService,
+}) {
+  bool isClearingCache = false;
+  final rootMessenger = ScaffoldMessenger.of(context);
+  showModalBottomSheet(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (ctx) {
+      return StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          return AnimatedBuilder(
+            animation: AppPrefs.instance,
+            builder: (context, _) {
+              final prefs = AppPrefs.instance;
+              return SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        AppStrings.settingsSheetTitle,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        AppStrings.fontSizeSectionTitle,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<AppFontSize>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: AppFontSize.small,
+                              label: Text(AppStrings.fontSizeSmall),
+                            ),
+                            ButtonSegment(
+                              value: AppFontSize.medium,
+                              label: Text(AppStrings.fontSizeMedium),
+                            ),
+                            ButtonSegment(
+                              value: AppFontSize.large,
+                              label: Text(AppStrings.fontSizeLarge),
+                            ),
+                            ButtonSegment(
+                              value: AppFontSize.extraLarge,
+                              label: Text(AppStrings.fontSizeExtraLarge),
+                            ),
+                          ],
+                          selected: {prefs.fontSize},
+                          onSelectionChanged: (s) => prefs.setFontSize(s.first),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        AppStrings.themeModeSectionTitle,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<ThemeMode>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: ThemeMode.light,
+                              label: Text(AppStrings.themeModeLight),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.dark,
+                              label: Text(AppStrings.themeModeDark),
+                            ),
+                          ],
+                          selected: {
+                            prefs.themeMode == ThemeMode.dark
+                                ? ThemeMode.dark
+                                : ThemeMode.light,
+                          },
+                          onSelectionChanged: (s) =>
+                              prefs.setThemeMode(s.first),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: Icon(
+                          prefs.ecoDataSaver ? Icons.eco : Icons.eco_outlined,
+                          color: prefs.ecoDataSaver
+                              ? const Color(0xFF059669)
+                              : Colors.grey,
+                        ),
+                        title: const Text(
+                          AppStrings.ecoModeTitle,
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: const Text(
+                          AppStrings.ecoModeSubtitle,
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: prefs.ecoDataSaver,
+                        onChanged: (v) => prefs.setEcoDataSaver(v),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: Icon(
+                          prefs.avoidHighFareRoutes
+                              ? Icons.savings_outlined
+                              : Icons.money_off_outlined,
+                          color: prefs.avoidHighFareRoutes
+                              ? const Color(0xFF059669)
+                              : Colors.grey,
+                        ),
+                        title: Text(
+                          AppStrings.avoidHighFareRoutesTitle(),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          AppStrings.avoidHighFareRoutesSubtitle(
+                            enabled: prefs.avoidHighFareRoutes,
+                          ),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        value: prefs.avoidHighFareRoutes,
+                        onChanged: (v) => prefs.setAvoidHighFareRoutes(v),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        enabled: !isClearingCache,
+                        leading: isClearingCache
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                ),
+                              )
+                            : const Icon(Icons.cleaning_services_outlined),
+                        title: Text(
+                          isClearingCache
+                              ? AppStrings.clearingCache
+                              : AppStrings.clearCacheTitle,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: const Text(
+                          AppStrings.clearCacheSubtitle,
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.chevron_right, size: 18),
+                        onTap: isClearingCache
+                            ? null
+                            : () async {
+                                final estBytes =
+                                    CacheManager.estimateTotalCacheBytes();
+                                final sizeLabel =
+                                    CacheManager.formatBytesHuman(estBytes);
+                                final confirmed = await showDialog<bool>(
+                                  context: sheetCtx,
+                                  builder: (dialogCtx) => AlertDialog(
+                                    title: const Text(
+                                      AppStrings.clearCacheDialogTitle,
+                                    ),
+                                    content: Text(
+                                      AppStrings.clearCacheDialogBody(
+                                        sizeLabel,
+                                      ),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dialogCtx, false),
+                                        child: const Text(AppStrings.cancel),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dialogCtx, true),
+                                        child: const Text(
+                                          AppStrings.clearCacheConfirm,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (confirmed != true) return;
+
+                                setSheetState(() => isClearingCache = true);
+                                try {
+                                  final res = await CacheManager.clearAll();
+                                  onCacheCleared?.call();
+                                  if (sheetCtx.mounted) {
+                                    Navigator.pop(sheetCtx);
+                                  }
+                                  rootMessenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        AppStrings.clearCacheSuccess(
+                                          res.formattedMb,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                } catch (e) {
+                                  if (sheetCtx.mounted) {
+                                    setSheetState(
+                                      () => isClearingCache = false,
+                                    );
+                                  }
+                                  rootMessenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        AppStrings.clearCacheFailure('$e'),
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                      ),
+                      if (onResetPlannerInputs != null) ...[
+                        const Divider(height: 16),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.restart_alt),
+                          title: const Text('重設規劃輸入'),
+                          subtitle: const Text(
+                            '將起點、目的地、出發時間、車費設定及篩選條件還原為預設值',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          onTap: () async {
+                            await onResetPlannerInputs();
+                            if (sheetCtx.mounted) {
+                              Navigator.pop(sheetCtx);
+                            }
+                            rootMessenger.showSnackBar(
+                              const SnackBar(
+                                content: Text('已重設規劃輸入'),
+                                duration: Duration(seconds: 2),
+                              ),
+                            );
+                          },
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.system_update_alt),
+                          title: const Text(AppStrings.checkRemoteUpdatesTitle),
+                          subtitle: const Text(
+                            AppStrings.checkRemoteUpdatesSubtitle,
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          onTap: () async {
+                            final result =
+                                await (remoteDataService ??
+                                        RemoteDataService.instance)
+                                    .checkForUpdatesNow();
+                            if (sheetCtx.mounted) {
+                              Navigator.pop(sheetCtx);
+                            }
+                            final msg = switch (result) {
+                              RemoteDataCheckResult.updated =>
+                                AppStrings.checkRemoteUpdatesUpdated,
+                              RemoteDataCheckResult.alreadyLatest =>
+                                AppStrings.checkRemoteUpdatesLatest,
+                              RemoteDataCheckResult.failed =>
+                                AppStrings.checkRemoteUpdatesFailed,
+                            };
+                            rootMessenger.showSnackBar(
+                              SnackBar(
+                                content: Text(msg),
+                                duration: const Duration(seconds: 3),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+    },
+  );
+}

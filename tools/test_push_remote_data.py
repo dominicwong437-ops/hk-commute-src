@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Unit tests for tools/push_remote_data.py."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import unittest
+from unittest import mock
+
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import push_remote_data  # noqa: E402
+
+
+class PushRemoteDataTests(unittest.TestCase):
+    def test_missing_github_token_aborts_before_clone(self) -> None:
+        env = {k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            with mock.patch("sys.argv", ["push_remote_data.py"]):
+                with mock.patch.object(push_remote_data, "_git") as mock_git:
+                    rc = push_remote_data.main()
+        self.assertEqual(rc, 1)
+        mock_git.assert_not_called()
+
+    def test_removed_files_aborts(self) -> None:
+        fake_proc = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout="Wrote out\nAdded: none\nRemoved: ['holidays.json']\nChanged: none\n",
+            stderr="",
+        )
+        with mock.patch("subprocess.run", return_value=fake_proc):
+            with self.assertRaises(RuntimeError) as ctx:
+                push_remote_data._run_publish()
+        self.assertIn("removed files", str(ctx.exception))
+
+    def test_validation_failure_aborts(self) -> None:
+        fake_proc = subprocess.CompletedProcess(
+            args=[],
+            returncode=1,
+            stdout="",
+            stderr="AssertionError",
+        )
+        with mock.patch("subprocess.run", return_value=fake_proc):
+            with self.assertRaises(RuntimeError) as ctx:
+                push_remote_data._run_publish()
+        self.assertIn("failed with exit code 1", str(ctx.exception))
+
+    def test_docs_data_matches_detects_file_content_mismatch(self) -> None:
+        import hashlib
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            docs_dir = root / "docs"
+            out_dir = root / "out"
+            docs_dir.mkdir()
+            out_dir.mkdir()
+
+            payload = b'{"ok":true}'
+            sha = hashlib.sha256(payload).hexdigest()
+            manifest = {"dataVersion": 1, "files": {"a.json": {"sha256": sha, "version": 1}}}
+            (docs_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (out_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (out_dir / "a.json").write_bytes(payload)
+            (docs_dir / "a.json").write_bytes(b'{"ok":false}')  # mismatched content
+
+            self.assertFalse(push_remote_data._docs_data_matches(docs_dir, out_dir))
+
+            (docs_dir / "a.json").write_bytes(payload)
+            self.assertTrue(push_remote_data._docs_data_matches(docs_dir, out_dir))
+
+    def test_verify_live_ok_and_mismatch(self) -> None:
+        import hashlib
+        import io
+        import json
+
+        good_bytes = b'{"hello":"world"}'
+        good_sha = hashlib.sha256(good_bytes).hexdigest()
+        manifest_bytes = json.dumps({
+            "dataVersion": 3,
+            "files": {"a.json": {"url": "a.json", "sha256": good_sha}},
+        }).encode("utf-8")
+
+        class _FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def _urlopen_ok(req, timeout=15):
+            if "manifest.json" in req.full_url:
+                return _FakeResp(manifest_bytes)
+            return _FakeResp(good_bytes)
+
+        with mock.patch("urllib.request.urlopen", side_effect=_urlopen_ok):
+            with mock.patch("sys.argv", ["push_remote_data.py", "--verify-live"]):
+                self.assertEqual(push_remote_data.main(), 0)
+
+        def _urlopen_bad(req, timeout=15):
+            if "manifest.json" in req.full_url:
+                return _FakeResp(manifest_bytes)
+            return _FakeResp(b"corrupted")
+
+        with mock.patch("urllib.request.urlopen", side_effect=_urlopen_bad):
+            with mock.patch("sys.argv", ["push_remote_data.py", "--verify-live"]):
+                self.assertEqual(push_remote_data.main(), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

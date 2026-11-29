@@ -1,0 +1,335 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'remote_data_service.dart';
+import 'transit_database.dart';
+
+class _CircleZone {
+  final double lat;
+  final double lng;
+  final double radiusMeters;
+  const _CircleZone(this.lat, this.lng, this.radiusMeters);
+}
+
+class _AreaConfig {
+  final List<String> keywords;
+  final List<RegExp?> asciiRegexes;
+  final List<_CircleZone> circles;
+  const _AreaConfig(this.keywords, this.asciiRegexes, this.circles);
+
+  factory _AreaConfig.fromJson(Map<String, dynamic> json) {
+    final kws = (json['keywords'] as List<dynamic>? ?? const [])
+        .map((e) => e.toString().toLowerCase())
+        .toList();
+    final regexes = kws.map((kw) {
+      final isAscii = kw.codeUnits.every((c) => c < 128);
+      return isAscii ? RegExp('\\b${RegExp.escape(kw)}\\b') : null;
+    }).toList();
+    final circles = (json['circles'] as List<dynamic>? ?? const []).map((c) {
+      final m = c as Map<String, dynamic>;
+      return _CircleZone(
+        (m['lat'] as num).toDouble(),
+        (m['lng'] as num).toDouble(),
+        (m['radiusMeters'] as num).toDouble(),
+      );
+    }).toList();
+    return _AreaConfig(kws, regexes, circles);
+  }
+}
+
+class RouteFlags {
+  final bool isCrossHarbour;
+  final int harbourCrossAfterStopPos;
+  final bool isAirport;
+  final bool isBorder;
+
+  const RouteFlags({
+    required this.isCrossHarbour,
+    required this.harbourCrossAfterStopPos,
+    required this.isAirport,
+    required this.isBorder,
+  });
+}
+
+class ZoneService {
+  ZoneService._();
+  static final ZoneService instance = ZoneService._();
+
+  bool _loaded = false;
+  bool get isLoaded => _loaded;
+
+  // Fallback coarse polygon (identical to assets/hk_island_polygon.json)
+  // so zoneOf() works deterministically even before async load() completes.
+  List<List<double>> _hkiPolygon = const [
+    [22.2865, 114.1220],
+    [22.2895, 114.1330],
+    [22.2905, 114.1460],
+    [22.2885, 114.1585],
+    [22.2855, 114.1720],
+    [22.2865, 114.1860],
+    [22.2950, 114.1980],
+    [22.2950, 114.2120],
+    [22.2875, 114.2260],
+    [22.2840, 114.2390],
+    [22.2760, 114.2470],
+    [22.2660, 114.2540],
+    [22.2550, 114.2560],
+    [22.2410, 114.2520],
+    [22.2250, 114.2560],
+    [22.2060, 114.2430],
+    [22.2030, 114.2280],
+    [22.1980, 114.2130],
+    [22.2080, 114.2050],
+    [22.2220, 114.1960],
+    [22.2330, 114.1840],
+    [22.2380, 114.1700],
+    [22.2340, 114.1560],
+    [22.2360, 114.1440],
+    [22.2440, 114.1440],
+    [22.2480, 114.1320],
+    [22.2550, 114.1260],
+    [22.2660, 114.1190],
+    [22.2770, 114.1150],
+    [22.2830, 114.1170],
+  ];
+
+  _AreaConfig _airportArea = const _AreaConfig([], [], []);
+  _AreaConfig _borderArea = const _AreaConfig([], [], []);
+  _AreaConfig _islandExempt = const _AreaConfig([], [], []);
+  List<RouteFlags?> _routeFlagsList = const [];
+  Uint8List _stopZone = Uint8List(0);
+  Uint8List _stopAreaFlags = Uint8List(0);
+  bool _precomputed = false;
+  bool get isPrecomputed => _precomputed;
+  int precomputeElapsedMs = 0;
+  Future<void>? _precomputeFuture;
+
+  void resetPrecomputeForTest() {
+    _precomputed = false;
+    _precomputeFuture = null;
+    _stopZone = Uint8List(0);
+    _stopAreaFlags = Uint8List(0);
+  }
+
+  Future<void> ensurePrecomputed(TransitDatabase db) async {
+    if (_precomputed || !db.isLoaded) return;
+    if (_precomputeFuture != null) {
+      await _precomputeFuture!.timeout(
+        const Duration(seconds: 3),
+        onTimeout: () {},
+      );
+      return;
+    }
+    final f = Future<void>(() => precomputeForDatabase(db));
+    _precomputeFuture = f;
+    await f.timeout(const Duration(seconds: 3), onTimeout: () {});
+  }
+
+  @visibleForTesting
+  void resetForTest() {
+    _loaded = false;
+    _hkiPolygon = [];
+  }
+
+  Future<void> load() async {
+    if (_loaded) return;
+    try {
+      final polyStr = await RemoteDataService.instance.loadString(
+        'hk_island_polygon.json',
+        bundledAssetPath: 'assets/hk_island_polygon.json',
+      );
+      final polyJson = jsonDecode(polyStr) as Map<String, dynamic>;
+      final rawPoly = polyJson['polygon'] as List<dynamic>;
+      _hkiPolygon = rawPoly
+          .map((pt) => (pt as List<dynamic>)
+              .map((v) => (v as num).toDouble())
+              .toList())
+          .toList();
+    } catch (_) {}
+
+    try {
+      final zonesStr =
+          await rootBundle.loadString('assets/restricted_zones.json');
+      final zonesJson = jsonDecode(zonesStr) as Map<String, dynamic>;
+      if (zonesJson['airportArea'] != null) {
+        _airportArea = _AreaConfig.fromJson(
+            zonesJson['airportArea'] as Map<String, dynamic>);
+      }
+      if (zonesJson['borderArea'] != null) {
+        _borderArea = _AreaConfig.fromJson(
+            zonesJson['borderArea'] as Map<String, dynamic>);
+      }
+      if (zonesJson['islandExempt'] != null) {
+        _islandExempt = _AreaConfig.fromJson(
+            zonesJson['islandExempt'] as Map<String, dynamic>);
+      }
+    } catch (_) {}
+
+    try {
+      final flagsStr = await rootBundle.loadString('assets/route_flags.json');
+      final flagsJson = jsonDecode(flagsStr) as Map<String, dynamic>;
+      final rawFlags = flagsJson['flags'] as Map<String, dynamic>? ?? const {};
+      int maxIdx = -1;
+      for (final key in rawFlags.keys) {
+        final idx = int.tryParse(key);
+        if (idx != null && idx > maxIdx) maxIdx = idx;
+      }
+      final list = List<RouteFlags?>.filled(maxIdx + 1, null);
+      for (final entry in rawFlags.entries) {
+        final idx = int.tryParse(entry.key);
+        if (idx == null || idx < 0) continue;
+        final m = entry.value as Map<String, dynamic>;
+        list[idx] = RouteFlags(
+          isCrossHarbour: (m['h'] as num? ?? 0) == 1,
+          harbourCrossAfterStopPos: (m['ha'] as num? ?? -1).toInt(),
+          isAirport: (m['ap'] as num? ?? 0) == 1,
+          isBorder: (m['bd'] as num? ?? 0) == 1,
+        );
+      }
+      _routeFlagsList = list;
+    } catch (_) {}
+
+    _loaded = true;
+    if (TransitDatabase.instance.isLoaded) {
+      precomputeForDatabase(TransitDatabase.instance);
+    }
+  }
+
+  void precomputeForDatabase(TransitDatabase db) {
+    if (_precomputed || !db.isLoaded) return;
+    final sw = Stopwatch()..start();
+    final n = db.stops.length;
+    final zones = Uint8List(n);
+    final areaFlags = Uint8List(n);
+    for (int i = 0; i < n; i++) {
+      final s = db.stops[i];
+      if (_pointInPolygon(s.lat, s.lng, _hkiPolygon)) {
+        zones[i] = 1;
+      }
+      int bits = 0;
+      if (_inArea(s.lat, s.lng, s.nameZh, s.nameEn, _airportArea)) bits |= 1;
+      if (_inArea(s.lat, s.lng, s.nameZh, s.nameEn, _borderArea)) bits |= 2;
+      if (_inArea(s.lat, s.lng, s.nameZh, s.nameEn, _islandExempt)) bits |= 4;
+      areaFlags[i] = bits;
+    }
+    _stopZone = zones;
+    _stopAreaFlags = areaFlags;
+    _precomputed = true;
+    sw.stop();
+    precomputeElapsedMs = sw.elapsedMilliseconds;
+  }
+
+  bool stopIsZoneB(int stopIdx) =>
+      stopIdx >= 0 && stopIdx < _stopZone.length && _stopZone[stopIdx] == 1;
+
+  bool stopInAirportArea(int stopIdx) =>
+      stopIdx >= 0 &&
+      stopIdx < _stopAreaFlags.length &&
+      (_stopAreaFlags[stopIdx] & 1) != 0;
+
+  bool stopInBorderArea(int stopIdx) =>
+      stopIdx >= 0 &&
+      stopIdx < _stopAreaFlags.length &&
+      (_stopAreaFlags[stopIdx] & 2) != 0;
+
+  bool stopIsIslandExempt(int stopIdx) =>
+      stopIdx >= 0 &&
+      stopIdx < _stopAreaFlags.length &&
+      (_stopAreaFlags[stopIdx] & 4) != 0;
+
+  /// Returns `'B'` for Hong Kong Island (Central & Western, Wan Chai, Eastern,
+  /// Southern, including Ap Lei Chau), or `'A'` for everywhere else.
+  String zoneOf(double lat, double lng) {
+    return _pointInPolygon(lat, lng, _hkiPolygon) ? 'B' : 'A';
+  }
+
+  bool isInAirportArea(
+    double lat,
+    double lng, {
+    String nameZh = '',
+    String nameEn = '',
+  }) =>
+      _inArea(lat, lng, nameZh, nameEn, _airportArea);
+
+  bool isInBorderArea(
+    double lat,
+    double lng, {
+    String nameZh = '',
+    String nameEn = '',
+  }) =>
+      _inArea(lat, lng, nameZh, nameEn, _borderArea);
+
+  bool isIslandExempt(
+    double lat,
+    double lng, {
+    String nameZh = '',
+    String nameEn = '',
+  }) =>
+      _inArea(lat, lng, nameZh, nameEn, _islandExempt);
+
+  RouteFlags? flagsForRoute(int routeIdx) =>
+      (routeIdx >= 0 && routeIdx < _routeFlagsList.length)
+          ? _routeFlagsList[routeIdx]
+          : null;
+
+  static bool _pointInPolygon(
+      double lat, double lng, List<List<double>> poly) {
+    bool inside = false;
+    final n = poly.length;
+    int j = n - 1;
+    for (int i = 0; i < n; i++) {
+      final yi = poly[i][0];
+      final xi = poly[i][1];
+      final yj = poly[j][0];
+      final xj = poly[j][1];
+      final denom = (yj - yi) != 0 ? (yj - yi) : 1e-12;
+      if (((yi > lat) != (yj > lat)) &&
+          (lng < (xj - xi) * (lat - yi) / denom + xi)) {
+        inside = !inside;
+      }
+      j = i;
+    }
+    return inside;
+  }
+
+  static double _distanceMeters(
+      double lat1, double lng1, double lat2, double lng2) {
+    const r = 6371000.0;
+    final p1 = lat1 * pi / 180.0;
+    final p2 = lat2 * pi / 180.0;
+    final dp = (lat2 - lat1) * pi / 180.0;
+    final dl = (lng2 - lng1) * pi / 180.0;
+    final a =
+        sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2);
+    return 2 * r * atan2(sqrt(a), sqrt(1 - a));
+  }
+
+  static bool _inArea(
+    double lat,
+    double lng,
+    String nameZh,
+    String nameEn,
+    _AreaConfig cfg,
+  ) {
+    for (final c in cfg.circles) {
+      if (_distanceMeters(lat, lng, c.lat, c.lng) <= c.radiusMeters) {
+        return true;
+      }
+    }
+    final zhL = nameZh.toLowerCase();
+    final enL = nameEn.toLowerCase();
+    for (int i = 0; i < cfg.keywords.length; i++) {
+      final re = cfg.asciiRegexes[i];
+      if (re != null) {
+        if (re.hasMatch(enL) || re.hasMatch(zhL)) return true;
+      } else {
+        final kw = cfg.keywords[i];
+        if (zhL.contains(kw) || enL.contains(kw)) return true;
+      }
+    }
+    return false;
+  }
+}

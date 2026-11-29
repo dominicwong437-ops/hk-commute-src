@@ -1,0 +1,338 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/controllers/planner_controller.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/services/ferry_fare_service.dart';
+import 'package:hk_transit_app/widgets/route_option_card.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final monday = DateTime(2026, 6, 1, 9, 0);
+  final sunday = DateTime(2026, 6, 7, 9, 0);
+
+  setUpAll(() async {
+    FerryFareService.instance.resetForTesting();
+    await FerryFareService.instance.ensureLoaded();
+  });
+
+  Widget wrapCard(PlannerController controller, RouteOption opt) {
+    return MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (_, __) => RouteOptionCard(
+              route: opt,
+              controller: controller,
+              isCheapest: false,
+              isFastest: false,
+              onRefreshLiveEta: () {},
+              onPickPlaceForPlanner: (_, __) {},
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  RouteOption buildTuenMunTaiO() => RouteOption(
+        id: 'tm_o',
+        title: '屯門 - 大澳',
+        totalTimeMin: 87,
+        originalAdultFare: 25.8,
+        discountedAdultFare: 25.8,
+        legs: [
+          RouteLeg(
+            mode: TransportMode.ferry,
+            routeNo: '屯門Ｄ泊位-大嶼山大澳海',
+            routeDisplay: '屯門 - 大澳',
+            bound: 'O',
+            fromName: '屯門Ｄ泊位',
+            toName: '大澳',
+            stopsCount: 4,
+            durationMin: 87,
+            rideMin: 87,
+            estimatedWaitMin: 0,
+            adultFare: 25.8,
+            note: '',
+          ),
+        ],
+      );
+
+  RouteOption buildCentralCheungChau() => RouteOption(
+        id: 'cc_o',
+        title: '中環 - 長洲',
+        totalTimeMin: 60,
+        originalAdultFare: 16.7,
+        discountedAdultFare: 16.7,
+        legs: [
+          RouteLeg(
+            mode: TransportMode.ferry,
+            routeNo: '民光街中環五-新興海傍街長',
+            routeDisplay: '中環 - 長洲',
+            bound: 'O',
+            fromName: '中環五號碼頭',
+            toName: '長洲碼頭',
+            stopsCount: 2,
+            durationMin: 60,
+            rideMin: 60,
+            estimatedWaitMin: 0,
+            adultFare: 16.7,
+            note: '',
+          ),
+        ],
+      );
+
+  RouteOption buildCentralTst() => RouteOption(
+        id: 'sf_o',
+        title: '中環線',
+        totalTimeMin: 10,
+        originalAdultFare: 4.0,
+        discountedAdultFare: 4.0,
+        legs: [
+          RouteLeg(
+            mode: TransportMode.starFerry,
+            routeNo: '中環線',
+            routeDisplay: '中環線',
+            bound: 'O',
+            fromName: '中環天星碼頭',
+            toName: '尖沙咀天星碼頭',
+            stopsCount: 2,
+            durationMin: 10,
+            rideMin: 10,
+            estimatedWaitMin: 0,
+            adultFare: 4.0,
+            note: '',
+          ),
+        ],
+      );
+
+  testWidgets('1) Tuen Mun-Tai O: fastest -> only Fast (53m, no chips); cheapest -> only Ordinary (87m, no chips); transfers -> both chips', (tester) async {
+    final controller = PlannerController();
+    controller.setCustomDeparture(monday);
+    final opt = buildTuenMunTaiO();
+    controller.routes = [opt];
+    controller.expandedIds.add(opt.id);
+
+    controller.setSortBy('fastest');
+    await tester.pumpWidget(wrapCard(controller, opt));
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('快船・平日'), findsOneWidget);
+    expect(find.text('約 53 分鐘'), findsOneWidget);
+    expect(controller.effectiveTimeMin(opt), 53);
+
+    controller.setSortBy('cheapest');
+    await tester.pump();
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('普通位・平日'), findsOneWidget);
+    expect(find.text('約 87 分鐘'), findsOneWidget);
+    expect(controller.effectiveTimeMin(opt), 87);
+
+    controller.setSortBy('transfers');
+    await tester.pump();
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Ordinary');
+
+    await tester.pump(const Duration(milliseconds: 350));
+    controller.dispose();
+  });
+
+  testWidgets('2) Central-Cheung Chau: fastest -> only Fast (40m); cheapest -> only Ordinary (16.7 Mon, 24.8 Sun); less_walk -> 3 chips', (tester) async {
+    final controller = PlannerController();
+    controller.setCustomDeparture(monday);
+    final opt = buildCentralCheungChau();
+    controller.routes = [opt];
+    controller.expandedIds.add(opt.id);
+
+    controller.setSortBy('fastest');
+    await tester.pumpWidget(wrapCard(controller, opt));
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('快船・平日'), findsOneWidget);
+    expect(find.text('約 40 分鐘'), findsOneWidget);
+    expect(controller.effectiveTimeMin(opt), 40);
+
+    controller.setSortBy('cheapest');
+    await tester.pump();
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('普通位・平日'), findsOneWidget);
+    expect(controller.fareFor(opt), closeTo(16.7, 0.01));
+
+    controller.setCustomDeparture(sunday);
+    await tester.pump();
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(controller.fareFor(opt), closeTo(24.8, 0.01));
+
+    controller.setCustomDeparture(monday);
+    controller.setSortBy('less_walk');
+    await tester.pump();
+    expect(find.byType(ChoiceChip), findsNWidgets(3));
+    expect(find.text('普通位'), findsOneWidget);
+    expect(find.text('豪華位'), findsOneWidget);
+    expect(find.text('快船'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 350));
+    controller.dispose();
+  });
+
+  testWidgets('3) Central-TST Star Ferry: fastest -> Upper+Lower chips, default Lower Deck; cheapest -> only Lower Deck; transfers -> Upper/Lower chips', (tester) async {
+    final controller = PlannerController();
+    // Task 39b check: default sort mode on start
+    expect(controller.sortBy, 'less_walk');
+
+    controller.setCustomDeparture(monday);
+    final opt = buildCentralTst();
+    controller.routes = [opt];
+
+    // Under fastest: Upper & Lower have equal journeyMin -> both chips shown, default Lower Deck ($4.0)
+    controller.setSortBy('fastest');
+    await tester.pumpWidget(wrapCard(controller, opt));
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(find.text('上層'), findsOneWidget);
+    expect(find.text('下層'), findsOneWidget);
+    expect(find.text('下層・平日'), findsOneWidget);
+    expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Lower Deck');
+    expect(controller.fareFor(opt), closeTo(4.0, 0.01));
+
+    // Under cheapest: Lower ($4.0) < Upper ($5.0) -> only Lower Deck, no chips
+    controller.setSortBy('cheapest');
+    await tester.pump();
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('下層・平日'), findsOneWidget);
+    expect(controller.fareFor(opt), closeTo(4.0, 0.01));
+
+    // Under transfers: both chips shown, default Lower Deck
+    controller.setSortBy('transfers');
+    await tester.pump();
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(find.text('上層'), findsOneWidget);
+    expect(find.text('下層'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 350));
+    controller.dispose();
+  });
+
+  testWidgets('4) Route without journeyMin under fastest -> all chips available, default lowest fare', (tester) async {
+    FerryFareService.instance.loadForTesting({
+      '10_TEST_NO_TIME_O': const [
+        FerryFareClass(name: 'Fast', dayType: 'daily', adult: 30.0),
+        FerryFareClass(name: 'Ordinary', dayType: 'daily', adult: 15.0),
+      ],
+    });
+    addTearDown(() async {
+      FerryFareService.instance.resetForTesting();
+      await FerryFareService.instance.ensureLoaded();
+    });
+
+    final controller = PlannerController();
+    controller.setCustomDeparture(monday);
+    final opt = RouteOption(
+      id: 'no_time',
+      title: 'Test Ferry',
+      totalTimeMin: 45,
+      originalAdultFare: 15.0,
+      discountedAdultFare: 15.0,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.ferry,
+          routeNo: 'TEST_NO_TIME',
+          routeDisplay: 'Test Ferry',
+          bound: 'O',
+          fromName: 'A',
+          toName: 'B',
+          stopsCount: 2,
+          durationMin: 45,
+          rideMin: 45,
+          estimatedWaitMin: 0,
+          adultFare: 15.0,
+          note: '',
+        ),
+      ],
+    );
+    controller.routes = [opt];
+    controller.setSortBy('fastest');
+
+    await tester.pumpWidget(wrapCard(controller, opt));
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Ordinary');
+
+    await tester.pump(const Duration(milliseconds: 350));
+    controller.dispose();
+  });
+
+  testWidgets('5) Switching sort mode updates available chips and default without re-search', (tester) async {
+    final controller = PlannerController();
+    controller.setCustomDeparture(monday);
+    final opt = buildTuenMunTaiO();
+    controller.routes = [opt];
+
+    controller.setSortBy('less_walk');
+    await tester.pumpWidget(wrapCard(controller, opt));
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Ordinary');
+
+    // Switch to fastest without re-search -> immediately Fast, no chips
+    controller.setSortBy('fastest');
+    await tester.pump();
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Fast');
+
+    // Switch back to less_walk without re-search -> immediately 2 chips, default Ordinary
+    controller.setSortBy('less_walk');
+    await tester.pump();
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Ordinary');
+
+    await tester.pump(const Duration(milliseconds: 350));
+    controller.dispose();
+  });
+
+  testWidgets('6) Cheapest tie rule: equal adult fare, different journeyMin -> both available, default = shorter journeyMin', (tester) async {
+    FerryFareService.instance.loadForTesting({
+      '10_TEST_CHEAPEST_TIE_O': const [
+        FerryFareClass(name: 'Ordinary', dayType: 'daily', adult: 20.0, journeyMin: 60),
+        FerryFareClass(name: 'Fast', dayType: 'daily', adult: 20.0, journeyMin: 35),
+      ],
+    });
+    addTearDown(() async {
+      FerryFareService.instance.resetForTesting();
+      await FerryFareService.instance.ensureLoaded();
+    });
+
+    final controller = PlannerController();
+    controller.setCustomDeparture(monday);
+    final opt = RouteOption(
+      id: 'cheapest_tie',
+      title: 'Test Tie Ferry',
+      totalTimeMin: 60,
+      originalAdultFare: 20.0,
+      discountedAdultFare: 20.0,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.ferry,
+          routeNo: 'TEST_CHEAPEST_TIE',
+          routeDisplay: 'Test Tie Ferry',
+          bound: 'O',
+          fromName: 'A',
+          toName: 'B',
+          stopsCount: 2,
+          durationMin: 60,
+          rideMin: 60,
+          estimatedWaitMin: 0,
+          adultFare: 20.0,
+          note: '',
+        ),
+      ],
+    );
+    controller.routes = [opt];
+    controller.setSortBy('cheapest');
+
+    await tester.pumpWidget(wrapCard(controller, opt));
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Fast');
+    expect(controller.effectiveTimeMin(opt), 35);
+
+    await tester.pump(const Duration(milliseconds: 350));
+    controller.dispose();
+  });
+}

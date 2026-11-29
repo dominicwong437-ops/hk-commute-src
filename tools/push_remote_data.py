@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Publish remote data and push tools/out/remote_data/* to hk_transit_app/docs/."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PUBLISH_SCRIPT = ROOT / "tools" / "publish_remote_data.py"
+OUT_DIR = ROOT / "tools" / "out" / "remote_data"
+MANIFEST_PATH = OUT_DIR / "manifest.json"
+REPO_URL = "https://github.com/dominicwong437-ops/hk_transit_app.git"
+LIVE_BASE_URL = "https://dominicwong437-ops.github.io/hk_transit_app"
+LIVE_MANIFEST_URL = f"{LIVE_BASE_URL}/manifest.json"
+POLL_TIMEOUT_SEC = 120
+POLL_INTERVAL_SEC = 5
+
+
+def _run_publish() -> int:
+    proc = subprocess.run(
+        [sys.executable, str(PUBLISH_SCRIPT)],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if proc.stdout:
+        print(proc.stdout.rstrip())
+    if proc.stderr:
+        print(proc.stderr.rstrip(), file=sys.stderr)
+    if proc.returncode != 0:
+        raise RuntimeError(f"publish_remote_data.py failed with exit code {proc.returncode}")
+
+    for line in proc.stdout.splitlines():
+        if line.startswith("Removed:"):
+            val = line.split(":", 1)[1].strip()
+            if val != "none":
+                raise RuntimeError(f"Aborting: publish_remote_data.py reported removed files: {val}")
+
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    return int(manifest["dataVersion"])
+
+
+def _make_askpass_script(tmpdir: pathlib.Path) -> pathlib.Path:
+    script = tmpdir / "git_askpass.sh"
+    script.write_text(
+        "#!/bin/sh\n"
+        "case \"$1\" in\n"
+        "  *Username*) echo \"x-access-token\" ;;\n"
+        "  *Password*) echo \"$GITHUB_TOKEN\" ;;\n"
+        "  *) echo \"\" ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    script.chmod(stat.S_IRWXU)
+    return script
+
+
+def _git(args: list[str], cwd: pathlib.Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def _poll_live_manifest(expected_version: int) -> bool:
+    deadline = time.monotonic() + POLL_TIMEOUT_SEC
+    attempt = 0
+    while time.monotonic() < deadline:
+        attempt += 1
+        url = f"{LIVE_MANIFEST_URL}?t={int(time.time())}"
+        req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                live_ver = data.get("dataVersion")
+                if live_ver == expected_version:
+                    print(f"Live manifest.json verified: dataVersion={live_ver} (attempt {attempt})")
+                    return True
+                print(f"Polling live manifest.json (attempt {attempt}): dataVersion={live_ver}, waiting for {expected_version}...")
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            print(f"Polling live manifest.json (attempt {attempt}): {exc}")
+        time.sleep(POLL_INTERVAL_SEC)
+    return False
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _docs_data_matches(docs_dir: pathlib.Path, out_dir: pathlib.Path) -> bool:
+    docs_manifest_path = docs_dir / "manifest.json"
+    local_manifest_path = out_dir / "manifest.json"
+    if not docs_manifest_path.exists() or not local_manifest_path.exists():
+        return False
+
+    remote_manifest = json.loads(docs_manifest_path.read_text(encoding="utf-8"))
+    local_manifest = json.loads(local_manifest_path.read_text(encoding="utf-8"))
+    remote_files = {
+        k: (v.get("sha256"), v.get("version"))
+        for k, v in remote_manifest.get("files", {}).items()
+    }
+    local_files = {
+        k: (v.get("sha256"), v.get("version"))
+        for k, v in local_manifest.get("files", {}).items()
+    }
+    if remote_files != local_files:
+        return False
+
+    for src in sorted(out_dir.iterdir()):
+        if not src.is_file() or src.name == "manifest.json":
+            continue
+        dst = docs_dir / src.name
+        if not dst.exists():
+            return False
+        if _sha256_bytes(dst.read_bytes()) != _sha256_bytes(src.read_bytes()):
+            return False
+    return True
+
+
+def _verify_live_files() -> bool:
+    url = f"{LIVE_MANIFEST_URL}?t={int(time.time())}"
+    req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            manifest = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        print(f"Error fetching live manifest.json: {exc}", file=sys.stderr)
+        return False
+
+    files = manifest.get("files", {})
+    all_ok = True
+    for name, meta in sorted(files.items()):
+        expected_sha = meta.get("sha256", "")
+        rel_url = meta.get("url", name)
+        file_url = f"{LIVE_BASE_URL}/{rel_url}?t={int(time.time())}"
+        file_req = urllib.request.Request(file_url, headers={"Cache-Control": "no-cache"})
+        try:
+            with urllib.request.urlopen(file_req, timeout=15) as fresp:
+                actual_sha = _sha256_bytes(fresp.read())
+        except (urllib.error.URLError, TimeoutError) as exc:
+            print(f"MISMATCH {name}: fetch error ({exc})")
+            all_ok = False
+            continue
+        if actual_sha == expected_sha:
+            print(f"OK {name} ({actual_sha[:12]})")
+        else:
+            print(f"MISMATCH {name}: expected {expected_sha}, got {actual_sha}")
+            all_ok = False
+    return all_ok
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Push remote data bundle to GitHub Pages docs/.")
+    parser.add_argument("--dry-run", action="store_true", help="Do everything except push; print file list and diff.")
+    parser.add_argument("--verify-live", action="store_true", help="Verify live site files against live manifest.json.")
+    args = parser.parse_args()
+
+    if args.verify_live:
+        return 0 if _verify_live_files() else 1
+
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not token and not args.dry_run:
+        print("Error: GITHUB_TOKEN environment variable is not set.", file=sys.stderr)
+        return 1
+
+    try:
+        data_version = _run_publish()
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    tmpdir = pathlib.Path(tempfile.mkdtemp(prefix="hk_transit_push_"))
+    try:
+        git_env = os.environ.copy()
+        git_env["GIT_TERMINAL_PROMPT"] = "0"
+        if token:
+            askpass = _make_askpass_script(tmpdir)
+            git_env["GIT_ASKPASS"] = str(askpass)
+
+        repo_dir = tmpdir / "repo"
+        _git(["clone", "--depth", "1", REPO_URL, str(repo_dir)], cwd=tmpdir, env=git_env)
+
+        docs_dir = repo_dir / "docs"
+        docs_dir.mkdir(parents=True, exist_ok=True)
+
+        if _docs_data_matches(docs_dir, OUT_DIR):
+            print("No data changes; nothing to push")
+            return 0
+
+        copied_files: list[str] = []
+        for src in sorted(OUT_DIR.iterdir()):
+            if src.is_file():
+                shutil.copy2(src, docs_dir / src.name)
+                copied_files.append(f"docs/{src.name}")
+
+        status = _git(["status", "--porcelain", "--", "docs/"], cwd=repo_dir, env=git_env)
+        if not status.stdout.strip():
+            print("No data changes; nothing to push")
+            return 0
+
+        if args.dry_run:
+            print("[DRY-RUN] Files in docs/ to sync:")
+            for f in copied_files:
+                print(f"  {f}")
+            print("[DRY-RUN] Git status (docs/):")
+            print(status.stdout.rstrip())
+            diff = _git(["diff", "--", "docs/"], cwd=repo_dir, env=git_env)
+            if diff.stdout:
+                print("[DRY-RUN] Git diff (docs/):")
+                print(diff.stdout.rstrip())
+            print(f"[DRY-RUN] Would commit: 'Update remote data v{data_version}' and push to main.")
+            return 0
+
+        _git(["config", "user.name", "hk-commute-bot"], cwd=repo_dir, env=git_env)
+        _git(["config", "user.email", "noreply@github.com"], cwd=repo_dir, env=git_env)
+        _git(["add", "--", "docs/"], cwd=repo_dir, env=git_env)
+        _git(["commit", "-m", f"Update remote data v{data_version}"], cwd=repo_dir, env=git_env)
+        _git(["push", "origin", "main"], cwd=repo_dir, env=git_env)
+        print(f"Pushed 'Update remote data v{data_version}' to main.")
+
+        if not _poll_live_manifest(data_version):
+            print(f"Warning: Timed out after {POLL_TIMEOUT_SEC}s waiting for live dataVersion={data_version}.", file=sys.stderr)
+            return 1
+        if not _verify_live_files():
+            print("Error: Live file sha256 verification failed.", file=sys.stderr)
+            return 1
+        return 0
+    except subprocess.CalledProcessError as exc:
+        print(f"Git command failed (exit {exc.returncode}): {exc.stderr.strip()}", file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

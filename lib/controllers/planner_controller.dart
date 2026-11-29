@@ -1,0 +1,940 @@
+import '../l10n/app_strings.dart';
+import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
+import '../models/transit_models.dart';
+import '../services/app_prefs.dart';
+import '../services/fare_calculator.dart';
+import '../services/ferry_fare_service.dart';
+import '../services/hk_gov_api.dart';
+import '../services/location_service.dart';
+import '../services/planner_input_persistence.dart';
+import '../services/route_planner.dart';
+import '../services/transit_database.dart';
+
+class PlannerController extends ChangeNotifier {
+  bool dbReady = false;
+  String? dbError;
+  TransitPlace? origin;
+  TransitPlace? dest;
+  LatLng? userGpsLocation;
+  double searchRadiusMeters = 400; // Walking search radius up to 1 km (1000m)
+
+  PassengerType passengerType = PassengerType.adult;
+  PaymentMethod paymentMethod = PaymentMethod.octopus;
+  DateTime? customDepartureHk;
+
+  final Set<TransportMode> enabledModes =
+      Set<TransportMode>.from(kDefaultEnabledTransitModes);
+
+  String sortBy = 'less_walk'; // less_walk, cheapest, fastest, transfers
+  bool showAdvancedFilters = false;
+  List<RouteOption> routes = [];
+  List<String> _pinnedRouteOrder = [];
+  int _planGeneration = 0;
+  bool hasSearched = false;
+  bool isPlanning = false;
+  bool isLocatingGps = false;
+  DateTime? lastUpdated;
+  final Set<String> expandedIds = {};
+  final Set<String> loadingEtaRouteIds = {};
+  final Set<String> etaErrorRouteIds = {};
+  final Set<String> etaCheckedRouteIds = {};
+
+  bool _useCurrentLocationFlag = false;
+  bool _restoredFromPersistence = false;
+  bool _disposed = false;
+
+  bool get useCurrentLocationFlag => _useCurrentLocationFlag;
+
+  PlannerController() {
+    _applyCachedSnapshot();
+  }
+
+  void _applyCachedSnapshot() {
+    final snap = PlannerInputPersistence.instance.cachedSnapshot;
+    if (snap == null) return;
+    _restoredFromPersistence = true;
+    _useCurrentLocationFlag = snap.useCurrentLocation;
+    origin = snap.useCurrentLocation ? null : snap.origin;
+    dest = snap.dest;
+    customDepartureHk = snap.customDepartureHk;
+    paymentMethod = snap.paymentMethod;
+    passengerType = snap.passengerType;
+    searchRadiusMeters = snap.searchRadiusMeters;
+    enabledModes
+      ..clear()
+      ..addAll(snap.enabledModes);
+    sortBy = snap.sortBy;
+  }
+
+  PlannerInputsSnapshot buildInputsSnapshot() => PlannerInputsSnapshot(
+        useCurrentLocation:
+            _useCurrentLocationFlag || (origin?.isGps ?? false),
+        origin: (_useCurrentLocationFlag || (origin?.isGps ?? false))
+            ? null
+            : origin,
+        dest: dest,
+        customDepartureHk: customDepartureHk,
+        paymentMethod: paymentMethod,
+        passengerType: passengerType,
+        searchRadiusMeters: searchRadiusMeters,
+        enabledModes: Set<TransportMode>.from(enabledModes),
+        sortBy: sortBy,
+      );
+
+  void _persistInputs() {
+    PlannerInputPersistence.instance.scheduleSave(buildInputsSnapshot());
+  }
+
+  Future<void> flushPersistedInputs() async {
+    await PlannerInputPersistence.instance.flush();
+  }
+
+  Future<void> resetInputsToDefaults() async {
+    await PlannerInputPersistence.instance.clear();
+    _restoredFromPersistence = false;
+    _useCurrentLocationFlag = false;
+    final db = TransitDatabase.instance;
+    if (db.isLoaded) {
+      origin = db.getStopPlaceById('SHT') ??
+          TransitPlace.fromDbStop(db.stops.first);
+      dest = db.getStopPlaceById('CEN') ??
+          TransitPlace.fromDbStop(db.stops.last);
+    } else {
+      origin = null;
+      dest = null;
+    }
+    customDepartureHk = null;
+    paymentMethod = PaymentMethod.octopus;
+    passengerType = PassengerType.adult;
+    searchRadiusMeters = 400;
+    enabledModes
+      ..clear()
+      ..addAll(kDefaultEnabledTransitModes);
+    sortBy = 'less_walk';
+    routes = [];
+    hasSearched = false;
+    expandedIds.clear();
+    _safeNotify();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _safeNotify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> initDatabase() async {
+    try {
+      dbError = null;
+      _safeNotify();
+      await AppPrefs.instance.ensureLoaded();
+      if (!PlannerInputPersistence.instance.isPreloaded) {
+        await PlannerInputPersistence.instance.preload();
+        _applyCachedSnapshot();
+      }
+      final db = TransitDatabase.instance;
+      await db.ensureLoaded();
+      if (_disposed) return;
+      dbReady = true;
+      dbError = null;
+
+      if (_restoredFromPersistence) {
+        if (!_useCurrentLocationFlag) {
+          origin = PlannerInputPersistence.resolveAgainstDatabase(origin, db);
+        }
+        dest = PlannerInputPersistence.resolveAgainstDatabase(dest, db);
+      } else {
+        origin = db.getStopPlaceById('SHT') ??
+            TransitPlace.fromDbStop(db.stops.first);
+        dest = db.getStopPlaceById('CEN') ??
+            TransitPlace.fromDbStop(db.stops.last);
+      }
+      _safeNotify();
+
+      if (_useCurrentLocationFlag && !_disposed) {
+        // Re-resolve GPS on launch (do not restore old coordinates, do not auto-search).
+        useGpsAsOrigin();
+      }
+    } catch (e) {
+      if (_disposed) return;
+      dbError = '載入車站資料失敗：$e';
+      _safeNotify();
+    }
+  }
+
+  DateTime effectiveDepartureHk() =>
+      customDepartureHk ?? TransitDatabase.nowHongKong();
+
+  String formatDepartureLabel() {
+    if (customDepartureHk == null) {
+      final now = TransitDatabase.nowHongKong();
+      return '現在出發 (${now.hour.toString().padLeft(2, "0")}:${now.minute.toString().padLeft(2, "0")})';
+    }
+    final dt = customDepartureHk!;
+    const days = ['日', '一', '二', '三', '四', '五', '六', '日'];
+    final dName = days[dt.weekday];
+    final now = TransitDatabase.nowHongKong();
+    final isToday =
+        dt.year == now.year && dt.month == now.month && dt.day == now.day;
+    final datePart = isToday
+        ? '今日(星期$dName)'
+        : '${dt.month}/${dt.day}(星期$dName)';
+    return '$datePart ${dt.hour.toString().padLeft(2, "0")}:${dt.minute.toString().padLeft(2, "0")}';
+  }
+
+  bool get busModesEnabled => kBusTransportModes.any(enabledModes.contains);
+
+  bool get mtrModesEnabled => kMtrTransportModes.any(enabledModes.contains);
+
+  bool get ferryModesEnabled => kFerryTransportModes.any(enabledModes.contains);
+
+  bool get allModesEnabled =>
+      busModesEnabled &&
+      mtrModesEnabled &&
+      ferryModesEnabled &&
+      kNonBusFilterModes.every(enabledModes.contains);
+
+  String advancedFilterSummary() {
+    final activeGroups = (busModesEnabled ? 1 : 0) +
+        (mtrModesEnabled ? 1 : 0) +
+        (ferryModesEnabled ? 1 : 0) +
+        kNonBusFilterModes.where(enabledModes.contains).length;
+    final totalGroups = 3 + kNonBusFilterModes.length;
+    final modeText = activeGroups == 0
+        ? '未選交通工具'
+        : (activeGroups == totalGroups
+            ? '全部交通工具'
+            : '已選 $activeGroups 種交通');
+    final weatherText = AppPrefs.instance.badWeatherMode
+        ? ' · ${AppStrings.autoBadWeatherTag}'
+        : '';
+    return '${searchRadiusMeters.round()}m · $modeText$weatherText';
+  }
+
+  void setCustomDeparture(DateTime? dt) {
+    customDepartureHk = dt;
+    selectedFerryClasses.clear();
+    recomputeRouteOrder();
+    _persistInputs();
+    _safeNotify();
+  }
+
+  void setPaymentMethod(PaymentMethod method) {
+    paymentMethod = method;
+    recomputeRouteOrder();
+    _persistInputs();
+    _safeNotify();
+  }
+
+  void setPassengerType(PassengerType type) {
+    passengerType = type;
+    recomputeRouteOrder();
+    _persistInputs();
+    _safeNotify();
+  }
+
+  void toggleAdvancedFilters() {
+    showAdvancedFilters = !showAdvancedFilters;
+    _safeNotify();
+  }
+
+  void setSearchRadius(double meters) {
+    searchRadiusMeters = meters;
+    _persistInputs();
+    _safeNotify();
+  }
+
+  void setUserGpsLocation(LatLng pt) {
+    userGpsLocation = pt;
+    _safeNotify();
+  }
+
+  void setOrigin(TransitPlace place) {
+    origin = place;
+    _useCurrentLocationFlag = place.isGps;
+    if (place.isGps) {
+      userGpsLocation = LatLng(place.lat, place.lng);
+    }
+    _persistInputs();
+    _safeNotify();
+  }
+
+  void setDest(TransitPlace place) {
+    dest = place;
+    _persistInputs();
+    _safeNotify();
+  }
+
+  void swapPlaces() {
+    if (origin == null || dest == null) return;
+    final tmp = origin;
+    origin = dest;
+    dest = tmp;
+    _useCurrentLocationFlag = origin?.isGps ?? false;
+    _persistInputs();
+    _safeNotify();
+  }
+
+  void setSortBy(String key) {
+    sortBy = key;
+    selectedFerryClasses.clear();
+    recomputeRouteOrder();
+    _persistInputs();
+    _safeNotify();
+  }
+
+  void focusHighlightedRoute({
+    required String sortKey,
+    required RouteOption target,
+  }) {
+    sortBy = sortKey;
+    selectedFerryClasses.clear();
+    recomputeRouteOrder();
+    expandedIds
+      ..clear()
+      ..add(target.id);
+    _persistInputs();
+    _safeNotify();
+  }
+
+  void toggleExpanded(String routeId) {
+    if (expandedIds.contains(routeId)) {
+      expandedIds.remove(routeId);
+    } else {
+      expandedIds.add(routeId);
+    }
+    _safeNotify();
+  }
+
+  /// Toggles all transport modes: if all are currently selected, clears all;
+  /// otherwise selects all.
+  bool toggleAllModes() {
+    if (allModesEnabled) {
+      enabledModes.clear();
+    } else {
+      enabledModes
+        ..clear()
+        ..addAll(kDefaultEnabledTransitModes);
+    }
+    _persistInputs();
+    _safeNotify();
+    return hasSearched &&
+        origin != null &&
+        dest != null &&
+        getFilteredSortedRoutes().isEmpty;
+  }
+
+  bool toggleBusModes(bool selected) {
+    if (selected) {
+      enabledModes.addAll(kBusTransportModes);
+    } else {
+      enabledModes.removeAll(kBusTransportModes);
+    }
+    _persistInputs();
+    _safeNotify();
+    return hasSearched &&
+        origin != null &&
+        dest != null &&
+        getFilteredSortedRoutes().isEmpty;
+  }
+
+  bool toggleMtrModes(bool selected) {
+    if (selected) {
+      enabledModes.addAll(kMtrTransportModes);
+    } else {
+      enabledModes.removeAll(kMtrTransportModes);
+    }
+    _persistInputs();
+    _safeNotify();
+    return hasSearched &&
+        origin != null &&
+        dest != null &&
+        getFilteredSortedRoutes().isEmpty;
+  }
+
+  bool toggleFerryModes(bool selected) {
+    if (selected) {
+      enabledModes.addAll(kFerryTransportModes);
+    } else {
+      enabledModes.removeAll(kFerryTransportModes);
+    }
+    _persistInputs();
+    _safeNotify();
+    return hasSearched &&
+        origin != null &&
+        dest != null &&
+        getFilteredSortedRoutes().isEmpty;
+  }
+
+  bool toggleMode(TransportMode mode, bool selected) {
+    if (selected) {
+      enabledModes.add(mode);
+    } else {
+      enabledModes.remove(mode);
+    }
+    _persistInputs();
+    _safeNotify();
+    return hasSearched &&
+        origin != null &&
+        dest != null &&
+        getFilteredSortedRoutes().isEmpty;
+  }
+
+  void clearEtaChecked() {
+    etaCheckedRouteIds.clear();
+    _safeNotify();
+  }
+
+  Future<GpsLocationResult?> useGpsAsOrigin() async {
+    if (isLocatingGps) return null;
+    isLocatingGps = true;
+    _safeNotify();
+    final res = await LocationService.detectCurrentOrigin();
+    if (_disposed) return null;
+    isLocatingGps = false;
+    if (res.place != null) {
+      origin = res.place;
+      _useCurrentLocationFlag = true;
+      userGpsLocation = LatLng(res.place!.lat, res.place!.lng);
+      _persistInputs();
+    }
+    _safeNotify();
+    return res;
+  }
+
+  /// Returns `true` on success, `false` on error.
+  Future<bool> planRoutes({bool explicitRefresh = false}) async {
+    if (origin == null || dest == null || isPlanning) return true;
+    isPlanning = true;
+    hasSearched = true;
+    selectedFerryClasses.clear();
+    _safeNotify();
+    try {
+      await AppPrefs.instance.recordRecentTrip(origin!, dest!);
+      final isNow = customDepartureHk == null;
+      // Even in eco/power-saving mode, pressing "更新路線及班次" (explicitRefresh)
+      // always fetches live ETA once.
+      final shouldFetchEta =
+          isNow && (explicitRefresh || !AppPrefs.instance.ecoDataSaver);
+      const kCoreModes = {
+        TransportMode.kmb,
+        TransportMode.ctb,
+        TransportMode.mtr,
+        TransportMode.lwb,
+        TransportMode.gmb,
+        TransportMode.lrt,
+        TransportMode.mtrBus,
+        TransportMode.nlb,
+        TransportMode.starFerry,
+        TransportMode.ferry,
+        TransportMode.tram,
+      };
+      final isFilteredModes = !kCoreModes.every(enabledModes.contains);
+      final options = await RoutePlanner.planRoutes(
+        origin!,
+        dest!,
+        searchRadiusMeters: searchRadiusMeters.clamp(150.0, 1000.0),
+        departureTimeHk: effectiveDepartureHk(),
+        paymentMethod: paymentMethod,
+        enabledModes: isFilteredModes ? enabledModes : null,
+        fetchLiveEta: shouldFetchEta,
+        forceRefreshEta: explicitRefresh,
+      );
+      if (_disposed) return true;
+      _planGeneration++;
+      final prevExpanded = Set<String>.from(expandedIds);
+      routes = options;
+      recomputeRouteOrder();
+      lastUpdated = DateTime.now();
+      etaCheckedRouteIds.clear();
+      if (shouldFetchEta) {
+        etaCheckedRouteIds.addAll(options.map((e) => e.id));
+      }
+      final visible = getFilteredSortedRoutes();
+      final visibleIds = visible.map((e) => e.id).toSet();
+      final kept = explicitRefresh
+          ? prevExpanded.where(visibleIds.contains).toList()
+          : <String>[];
+      expandedIds
+        ..clear()
+        ..addAll(kept.isNotEmpty
+            ? kept
+            : (visible.isNotEmpty ? [visible.first.id] : []));
+      return true;
+    } catch (_) {
+      if (_disposed) return false;
+      routes = [];
+      _pinnedRouteOrder = [];
+      expandedIds.clear();
+      etaCheckedRouteIds.clear();
+      return false;
+    } finally {
+      if (!_disposed) {
+        isPlanning = false;
+        _safeNotify();
+      }
+    }
+  }
+
+  /// Returns `true` if any live ETA was fetched, `false` if none available,
+  /// or `null` if superseded by a newer plan generation.
+  Future<bool?> fetchLiveEtaForSingleRoute(RouteOption opt) async {
+    if (loadingEtaRouteIds.contains(opt.id)) return null;
+    final gen = _planGeneration;
+    loadingEtaRouteIds.add(opt.id);
+    expandedIds.add(opt.id);
+    _safeNotify();
+    bool anyLive = false;
+    bool hadError = false;
+    final fetchedByLegIdx = <int, List<EtaEntry>>{};
+    etaErrorRouteIds.remove(opt.id);
+    try {
+      final fetchFutures = <Future<void>>[];
+      for (int i = 0; i < opt.legs.length; i++) {
+        final leg = opt.legs[i];
+        if (leg.mode == TransportMode.walk) {
+          continue;
+        }
+        fetchFutures.add(() async {
+          final liveEtas = await HkGovApi.fetchEtaForLeg(
+            leg,
+            forceRefresh: true,
+            timeout: const Duration(seconds: 5),
+          );
+          if (liveEtas.isNotEmpty) {
+            fetchedByLegIdx[i] = liveEtas;
+            anyLive = true;
+          }
+        }());
+      }
+      await Future.wait(fetchFutures);
+    } catch (e) {
+      debugPrint('[Planner] fetchLiveEtaForSingleRoute failed: $e');
+      hadError = true;
+      etaErrorRouteIds.add(opt.id);
+    } finally {
+      if (!hadError) {
+        etaErrorRouteIds.remove(opt.id);
+      }
+      if (!_disposed) {
+        if (gen != _planGeneration) {
+          loadingEtaRouteIds.remove(opt.id);
+          _safeNotify();
+        } else {
+          final idx = routes.indexWhere((e) => e.id == opt.id);
+          final target = idx != -1 ? routes[idx] : opt;
+          final updatedLegs = <RouteLeg>[
+            for (int i = 0; i < target.legs.length; i++)
+              fetchedByLegIdx.containsKey(i)
+                  ? target.legs[i].copyWith(
+                      etas: List<EtaEntry>.from(fetchedByLegIdx[i]!),
+                    )
+                  : target.legs[i],
+          ];
+          final updatedOpt = RouteOption(
+            id: target.id,
+            title: target.title,
+            legs: updatedLegs,
+            totalTimeMin: target.totalTimeMin,
+            originalAdultFare: target.originalAdultFare,
+            discountedAdultFare: target.discountedAdultFare,
+            discountDescription: target.discountDescription,
+            hasLiveEta: target.hasLiveEta || anyLive,
+          );
+          final recalculated = RoutePlanner.recalculateRouteTimeline(
+            updatedOpt,
+            useLiveEta: customDepartureHk == null,
+            departureTimeHk: effectiveDepartureHk(),
+          );
+          // Do NOT call recomputeRouteOrder() here so the card stays
+          // anchored at its exact position without jumping or collapsing!
+          if (idx != -1) {
+            routes[idx] = recalculated;
+          }
+          loadingEtaRouteIds.remove(opt.id);
+          etaCheckedRouteIds.add(opt.id);
+          expandedIds.add(opt.id);
+          if (anyLive) {
+            lastUpdated = DateTime.now();
+          }
+          _safeNotify();
+        }
+      }
+    }
+    if (gen != _planGeneration || _disposed) return null;
+    return anyLive;
+  }
+
+  final Map<String, String> selectedFerryClasses = {};
+
+  static String _ferryClassKey(String routeId, RouteLeg leg) =>
+      '$routeId:${leg.routeNo}:${leg.bound ?? "O"}';
+
+  List<String> availableFerryClassesForLeg(RouteLeg leg) {
+    final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+    final hkTime = effectiveDepartureHk();
+    final holidays = TransitDatabase.instance.holidays;
+    final svc = FerryFareService.instance;
+    final all = svc.getAvailableClassNames(
+      opCode,
+      leg.routeNo,
+      leg.bound ?? 'O',
+      hkTime: hkTime,
+      holidays: holidays,
+    );
+    if (all.length <= 1) return all;
+    if (sortBy == 'cheapest') {
+      double minFare = double.infinity;
+      final fares = <String, double>{};
+      for (final c in all) {
+        final f = svc.resolveFare(
+          opCode: opCode,
+          routeNo: leg.routeNo,
+          bound: leg.bound ?? 'O',
+          passengerType: PassengerType.adult,
+          className: c,
+          hkTime: hkTime,
+          holidays: holidays,
+        );
+        if (f != null) {
+          fares[c] = f;
+          if (f < minFare) minFare = f;
+        }
+      }
+      if (minFare == double.infinity) return all;
+      return [
+        for (final c in all)
+          if (fares[c] != null && (fares[c]! - minFare).abs() < 0.001) c,
+      ];
+    }
+    if (sortBy == 'fastest') {
+      final hasTimeData = opCode == 9 ||
+          svc.hasJourneyTimeData(
+            opCode,
+            leg.routeNo,
+            leg.bound ?? 'O',
+          );
+      if (!hasTimeData) return all;
+      final fallback = leg.rideMin ?? leg.durationMin;
+      int minTime = 1 << 20;
+      final times = <String, int>{};
+      for (final c in all) {
+        final t = svc.resolveJourneyMin(
+              opCode: opCode,
+              routeNo: leg.routeNo,
+              bound: leg.bound ?? 'O',
+              hkTime: hkTime,
+              holidays: holidays,
+              className: c,
+            ) ??
+            fallback;
+        times[c] = t;
+        if (t < minTime) minTime = t;
+      }
+      return [
+        for (final c in all)
+          if (times[c] == minTime) c,
+      ];
+    }
+    return all;
+  }
+
+  String ferryClassForLeg(String routeId, RouteLeg leg) {
+    final available = availableFerryClassesForLeg(leg);
+    if (available.isEmpty) return 'Ordinary';
+    final key = _ferryClassKey(routeId, leg);
+    final saved = selectedFerryClasses[key];
+    if (saved != null && available.contains(saved)) return saved;
+    if (available.length == 1) return available.first;
+    final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+    final hkTime = effectiveDepartureHk();
+    final holidays = TransitDatabase.instance.holidays;
+    final svc = FerryFareService.instance;
+    if (sortBy == 'cheapest') {
+      String best = available.first;
+      int bestTime = 1 << 20;
+      final fallback = leg.rideMin ?? leg.durationMin;
+      for (final c in available) {
+        final t = svc.resolveJourneyMin(
+              opCode: opCode,
+              routeNo: leg.routeNo,
+              bound: leg.bound ?? 'O',
+              hkTime: hkTime,
+              holidays: holidays,
+              className: c,
+            ) ??
+            fallback;
+        if (t < bestTime) {
+          bestTime = t;
+          best = c;
+        }
+      }
+      return best;
+    }
+    // Fastest (with ties) or less_walk / transfers: lowest adult fare among available
+    String best = available.first;
+    double bestFare = double.infinity;
+    for (final c in available) {
+      final f = svc.resolveFare(
+        opCode: opCode,
+        routeNo: leg.routeNo,
+        bound: leg.bound ?? 'O',
+        passengerType: PassengerType.adult,
+        className: c,
+        hkTime: hkTime,
+        holidays: holidays,
+      );
+      if (f != null && f < bestFare) {
+        bestFare = f;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  void setFerryClass(String routeId, RouteLeg leg, String className) {
+    final available = availableFerryClassesForLeg(leg);
+    if (available.isNotEmpty && !available.contains(className)) return;
+    selectedFerryClasses[_ferryClassKey(routeId, leg)] = className;
+    _safeNotify();
+  }
+
+  int _ferryJourneyDeltaMin(
+    RouteOption r, {
+    String Function(RouteLeg leg)? classOverride,
+  }) {
+    int delta = 0;
+    final hkTime = effectiveDepartureHk();
+    final holidays = TransitDatabase.instance.holidays;
+    for (final l in r.legs) {
+      if (l.mode != TransportMode.ferry && l.mode != TransportMode.starFerry) {
+        continue;
+      }
+      final opCode = l.mode == TransportMode.starFerry ? 9 : 10;
+      final cls = classOverride?.call(l) ?? ferryClassForLeg(r.id, l);
+      final classMin = FerryFareService.instance.resolveJourneyMin(
+        opCode: opCode,
+        routeNo: l.routeNo,
+        bound: l.bound ?? 'O',
+        hkTime: hkTime,
+        holidays: holidays,
+        className: cls,
+      );
+      if (classMin != null) {
+        final baseMin = l.rideMin ?? l.durationMin;
+        delta += classMin - baseMin;
+      }
+    }
+    return delta;
+  }
+
+  double cheapestFareForRanking(RouteOption opt) =>
+      FareCalculator.calculateOptionFare(
+        opt,
+        passengerType,
+        applyDiscount: true,
+        paymentMethod: paymentMethod,
+        departureTimeHk: effectiveDepartureHk(),
+        ferryClassForLeg: (leg) {
+          final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+          return FerryFareService.instance.defaultClassName(
+            opCode,
+            leg.routeNo,
+            leg.bound ?? 'O',
+            hkTime: effectiveDepartureHk(),
+            holidays: TransitDatabase.instance.holidays,
+            preferFastest: false,
+          );
+        },
+      );
+
+  int fastestTimeMinForRanking(RouteOption r) {
+    final base = r.effectiveTotalTimeMin(
+      includeLiveWait: customDepartureHk == null,
+    );
+    final delta = _ferryJourneyDeltaMin(
+      r,
+      classOverride: (leg) {
+        final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+        return FerryFareService.instance.defaultClassName(
+          opCode,
+          leg.routeNo,
+          leg.bound ?? 'O',
+          hkTime: effectiveDepartureHk(),
+          holidays: TransitDatabase.instance.holidays,
+          preferFastest: true,
+          fallbackJourneyMin: leg.rideMin ?? leg.durationMin,
+        );
+      },
+    );
+    return (base + delta).clamp(1, 1 << 20);
+  }
+
+  double fareFor(RouteOption opt) => FareCalculator.calculateOptionFare(
+        opt,
+        passengerType,
+        applyDiscount: true,
+        paymentMethod: paymentMethod,
+        departureTimeHk: effectiveDepartureHk(),
+        ferryClassForLeg: (leg) => ferryClassForLeg(opt.id, leg),
+      );
+
+  double origFareFor(RouteOption opt) => FareCalculator.calculateOptionFare(
+        opt,
+        passengerType,
+        applyDiscount: false,
+        paymentMethod: paymentMethod,
+        departureTimeHk: effectiveDepartureHk(),
+        ferryClassForLeg: (leg) => ferryClassForLeg(opt.id, leg),
+      );
+
+  ({int totalWaitMin, bool hasAnyLiveWait}) routeWaitSummary(RouteOption r) {
+    int totalWait = 0;
+    bool anyLive = false;
+    int transitIdx = 0;
+    for (final l in r.legs) {
+      if (l.mode == TransportMode.walk) continue;
+      if (customDepartureHk == null && l.liveWaitMin != null) {
+        totalWait += l.liveWaitMin!;
+        anyLive = true;
+      } else if (l.rideMin != null && l.estimatedWaitMin != null) {
+        totalWait += l.estimatedWaitMin!;
+      } else if (transitIdx == 0 && customDepartureHk == null) {
+        final m = r.firstLegEtaMatch();
+        if (m != null) {
+          totalWait += m.waitMin;
+          anyLive = true;
+        }
+      }
+      transitIdx++;
+    }
+    return (totalWaitMin: totalWait, hasAnyLiveWait: anyLive);
+  }
+
+  int effectiveTimeMin(RouteOption r) {
+    final base = r.effectiveTotalTimeMin(
+      includeLiveWait: customDepartureHk == null,
+    );
+    return (base + _ferryJourneyDeltaMin(r)).clamp(1, 1 << 20);
+  }
+
+  static String formatTimeHHmm(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  static String formatArrivalTime(DateTime depTime, int effectiveMin) {
+    final arr = depTime.add(Duration(minutes: effectiveMin));
+    final isNextDay = arr.year != depTime.year ||
+        arr.month != depTime.month ||
+        arr.day != depTime.day;
+    final hhmm = formatTimeHHmm(arr);
+    return isNextDay ? '翌日 $hhmm' : hhmm;
+  }
+
+  bool modeEnabled(TransportMode mode) {
+    if (mode == TransportMode.walk) return true;
+    if (mode == TransportMode.kmbCtb) {
+      return enabledModes.contains(TransportMode.kmb) ||
+          enabledModes.contains(TransportMode.ctb);
+    }
+    return enabledModes.contains(mode);
+  }
+
+  void recomputeRouteOrder() {
+    int walkMinFor(RouteOption opt) {
+      int total = 0;
+      for (final l in opt.legs) {
+        if (l.mode == TransportMode.walk) {
+          total += l.walkMin ?? l.durationMin;
+        }
+      }
+      return total;
+    }
+
+    int walkMetersFor(RouteOption opt) {
+      int total = 0;
+      for (final l in opt.legs) {
+        if (l.mode == TransportMode.walk) {
+          total += l.walkMeters ?? ((l.walkMin ?? l.durationMin) * 65);
+        }
+      }
+      return total;
+    }
+
+    final sorted = [...routes]..sort((a, b) {
+        final fa = cheapestFareForRanking(a);
+        final fb = cheapestFareForRanking(b);
+        final ta = fastestTimeMinForRanking(a);
+        final tb = fastestTimeMinForRanking(b);
+        if (sortBy == 'cheapest') {
+          return fa != fb ? fa.compareTo(fb) : ta.compareTo(tb);
+        }
+        if (sortBy == 'fastest') {
+          return ta != tb ? ta.compareTo(tb) : fa.compareTo(fb);
+        }
+        if (sortBy == 'transfers') {
+          return a.transfers != b.transfers
+              ? a.transfers.compareTo(b.transfers)
+              : ta.compareTo(tb);
+        }
+        final wa = walkMinFor(a);
+        final wb = walkMinFor(b);
+        if (wa != wb) return wa.compareTo(wb);
+        final ma = walkMetersFor(a);
+        final mb = walkMetersFor(b);
+        if (ma != mb) return ma.compareTo(mb);
+        return ta != tb ? ta.compareTo(tb) : fa.compareTo(fb);
+      });
+    _pinnedRouteOrder = sorted.map((r) => r.id).toList();
+  }
+
+  List<RouteOption> getFilteredSortedRoutes() {
+    if (enabledModes.isEmpty) return const [];
+    final filtered = routes.where((r) {
+      return r.legs.every((l) => modeEnabled(l.mode));
+    }).toList();
+
+    if (_pinnedRouteOrder.isEmpty && routes.isNotEmpty) {
+      recomputeRouteOrder();
+    }
+    final orderIndex = <String, int>{
+      for (int i = 0; i < _pinnedRouteOrder.length; i++) _pinnedRouteOrder[i]: i,
+    };
+    filtered.sort((a, b) {
+      final ia = orderIndex[a.id] ?? (1 << 20);
+      final ib = orderIndex[b.id] ?? (1 << 20);
+      return ia.compareTo(ib);
+    });
+    return filtered;
+  }
+
+  ({RouteOption? cheapest, RouteOption? fastest}) cheapestAndFastest(
+    List<RouteOption> visibleRoutes,
+  ) {
+    if (visibleRoutes.isEmpty) return (cheapest: null, fastest: null);
+    final cheapestList = [...visibleRoutes]
+      ..sort((a, b) {
+        final fa = cheapestFareForRanking(a);
+        final fb = cheapestFareForRanking(b);
+        return fa != fb
+            ? fa.compareTo(fb)
+            : fastestTimeMinForRanking(a).compareTo(fastestTimeMinForRanking(b));
+      });
+    final fastestList = [...visibleRoutes]
+      ..sort((a, b) {
+        final ta = fastestTimeMinForRanking(a);
+        final tb = fastestTimeMinForRanking(b);
+        return ta != tb
+            ? ta.compareTo(tb)
+            : cheapestFareForRanking(a).compareTo(cheapestFareForRanking(b));
+      });
+    return (cheapest: cheapestList.first, fastest: fastestList.first);
+  }
+}

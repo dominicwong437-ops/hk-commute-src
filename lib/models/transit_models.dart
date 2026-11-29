@@ -1,0 +1,1064 @@
+import 'package:flutter/material.dart';
+
+enum TransportMode {
+  kmb,
+  ctb,
+  mtr,
+  lwb,
+  gmb,
+  kmbCtb,
+  lrt,
+  mtrBus,
+  nlb,
+  starFerry,
+  ferry,
+  tram,
+  walk,
+}
+
+/// Default set of enabled public transport modes shared by PlannerController and NearbyMapTab.
+const Set<TransportMode> kDefaultEnabledTransitModes = {
+  TransportMode.kmb,
+  TransportMode.ctb,
+  TransportMode.mtr,
+  TransportMode.lwb,
+  TransportMode.gmb,
+  TransportMode.kmbCtb,
+  TransportMode.lrt,
+  TransportMode.mtrBus,
+  TransportMode.nlb,
+  TransportMode.starFerry,
+  TransportMode.ferry,
+  TransportMode.tram,
+};
+
+/// Bus operators grouped together under the unified "巴士" filter chip.
+const Set<TransportMode> kBusTransportModes = {
+  TransportMode.kmb,
+  TransportMode.ctb,
+  TransportMode.lwb,
+  TransportMode.kmbCtb,
+  TransportMode.mtrBus,
+  TransportMode.nlb,
+};
+
+/// MTR & Light Rail grouped together under the unified "港鐵" filter chip.
+const Set<TransportMode> kMtrTransportModes = {
+  TransportMode.mtr,
+  TransportMode.lrt,
+};
+
+/// Ferry operators grouped together under the unified "渡輪" filter chip.
+const Set<TransportMode> kFerryTransportModes = {
+  TransportMode.starFerry,
+  TransportMode.ferry,
+};
+
+/// Individual filter modes shown alongside "全部", "巴士", "港鐵", and "渡輪".
+const List<TransportMode> kNonBusFilterModes = [
+  TransportMode.gmb,
+  TransportMode.tram,
+];
+
+/// Unified check for whether [mode] is active in [enabled], handling joint
+/// `kmbCtb` routes consistently across planner and nearby map.
+bool isTransitModeEnabled(Set<TransportMode> enabled, TransportMode mode) {
+  if (mode == TransportMode.kmbCtb) {
+    return enabled.contains(TransportMode.kmb) ||
+        enabled.contains(TransportMode.ctb);
+  }
+  return enabled.contains(mode);
+}
+
+extension TransportModeX on TransportMode {
+  String get label {
+    switch (this) {
+      case TransportMode.kmb:
+        return '九巴';
+      case TransportMode.ctb:
+        return '城巴';
+      case TransportMode.mtr:
+        return '港鐵';
+      case TransportMode.lwb:
+        return '龍運';
+      case TransportMode.gmb:
+        return '專線小巴';
+      case TransportMode.kmbCtb:
+        return '九巴/城巴';
+      case TransportMode.lrt:
+        return '輕鐵';
+      case TransportMode.mtrBus:
+        return '港鐵巴士';
+      case TransportMode.nlb:
+        return '大嶼山巴士';
+      case TransportMode.starFerry:
+        return '天星小輪';
+      case TransportMode.ferry:
+        return '渡輪';
+      case TransportMode.tram:
+        return '電車';
+      case TransportMode.walk:
+        return '步行';
+    }
+  }
+
+  Color get color {
+    switch (this) {
+      case TransportMode.kmb:
+        return const Color(0xFFDC2626); // 九巴：鮮紅
+      case TransportMode.ctb:
+        return const Color(0xFFFACC15); // 城巴：亮黃
+      case TransportMode.mtr:
+        return const Color(0xFFA61C3C); // 港鐵：酒紅
+      case TransportMode.lwb:
+        return const Color(0xFFEA580C); // 龍運：鮮橙
+      case TransportMode.gmb:
+        return const Color(0xFF16A34A); // 專線小巴：草綠
+      case TransportMode.kmbCtb:
+        return const Color(0xFF7C3AED); // 聯營過海：紫羅蘭
+      case TransportMode.lrt:
+        return const Color(0xFF78350F); // 輕鐵：咖啡棕（與龍運鮮橙區分）
+      case TransportMode.mtrBus:
+        return const Color(0xFF0284C7); // 港鐵巴士：天藍
+      case TransportMode.nlb:
+        return const Color(0xFF0D9488); // 大嶼山巴士：青綠
+      case TransportMode.starFerry:
+        return const Color(0xFF312E81); // 天星小輪：靛藍（與小巴/電車區分）
+      case TransportMode.ferry:
+        return const Color(0xFF1D4ED8); // 渡輪：寶藍（與港鐵巴士天藍區分）
+      case TransportMode.tram:
+        return const Color(0xFF65A30D); // 電車：橄欖萊姆綠（與小巴草綠區分）
+      case TransportMode.walk:
+        return const Color(0xFF64748B); // 步行：灰藍
+    }
+  }
+
+  Color get textColor {
+    return this == TransportMode.ctb ? const Color(0xFF1E293B) : Colors.white;
+  }
+
+  /// Official MTR line colors (港鐵官方路綫代表色)
+  static Color mtrLineColor(String? lineCode) {
+    switch (lineCode?.toUpperCase()) {
+      case 'KTL':
+        return const Color(0xFF00AB4E); // 觀塘綫 綠
+      case 'TWL':
+        return const Color(0xFFE2231A); // 荃灣綫 紅
+      case 'ISL':
+        return const Color(0xFF0071CE); // 港島綫 藍
+      case 'TKL':
+        return const Color(0xFF7D499D); // 將軍澳綫 紫
+      case 'TCL':
+        return const Color(0xFFF7943E); // 東涌綫 橙
+      case 'AEL':
+        return const Color(0xFF00888A); // 機場快綫 青綠
+      case 'EAL':
+        return const Color(0xFF53B7E8); // 東鐵綫 淺藍
+      case 'TML':
+        return const Color(0xFF9A3B26); // 屯馬綫 啡
+      case 'SIL':
+        return const Color(0xFFCBD300); // 南港島綫 黃綠
+      case 'DRL':
+        return const Color(0xFFF173AC); // 迪士尼綫 粉紅
+      default:
+        return TransportMode.mtr.color;
+    }
+  }
+
+  static Color mtrLineTextColor(String? lineCode) {
+    switch (lineCode?.toUpperCase()) {
+      case 'SIL':
+      case 'EAL':
+      case 'DRL':
+        return const Color(0xFF0F172A);
+      default:
+        return Colors.white;
+    }
+  }
+
+  static TransportMode fromOpCode(int code) {
+    switch (code) {
+      case 0:
+        return TransportMode.kmb;
+      case 1:
+        return TransportMode.ctb;
+      case 2:
+        return TransportMode.mtr;
+      case 3:
+        return TransportMode.lwb;
+      case 4:
+        return TransportMode.gmb;
+      case 5:
+        return TransportMode.kmbCtb;
+      case 6:
+        return TransportMode.lrt;
+      case 7:
+        return TransportMode.mtrBus;
+      case 8:
+        return TransportMode.nlb;
+      case 9:
+        return TransportMode.starFerry;
+      case 10:
+        return TransportMode.ferry;
+      case 11:
+        return TransportMode.tram;
+      default:
+        return TransportMode.kmb;
+    }
+  }
+}
+
+enum PassengerType { adult, elderly, student, child }
+
+extension PassengerTypeX on PassengerType {
+  String get label {
+    switch (this) {
+      case PassengerType.adult:
+        return '成人';
+      case PassengerType.elderly:
+        return '長者/樂悠咭 (\$2)';
+      case PassengerType.student:
+        return '學生優惠';
+      case PassengerType.child:
+        return '小童半價';
+    }
+  }
+}
+
+enum PaymentMethod { octopus, ePayment }
+
+extension PaymentMethodX on PaymentMethod {
+  String get label {
+    switch (this) {
+      case PaymentMethod.octopus:
+        return '八達通';
+      case PaymentMethod.ePayment:
+        return '電子支付 (e度嘟/信用卡)';
+    }
+  }
+
+  String get shortLabel {
+    switch (this) {
+      case PaymentMethod.octopus:
+        return '八達通';
+      case PaymentMethod.ePayment:
+        return '電子支付';
+    }
+  }
+}
+
+enum PlaceCategory { mtr, busStop, minibusStop, landmark }
+
+extension PlaceCategoryX on PlaceCategory {
+  String get label {
+    switch (this) {
+      case PlaceCategory.mtr:
+        return '港鐵站';
+      case PlaceCategory.busStop:
+        return '巴士站';
+      case PlaceCategory.minibusStop:
+        return '小巴站';
+      case PlaceCategory.landmark:
+        return '地址/地標';
+    }
+  }
+}
+
+/// Real stop from official HK DATA.GOV.HK database (13,609 stops)
+class DbStop {
+  final int idx;
+  final String stopId;
+  final String nameZh;
+  final String nameEn;
+  final double lat;
+  final double lng;
+  final int mask; // KMB=1, CTB=2, MTR=4, LWB=8, GMB=16
+
+  const DbStop({
+    required this.idx,
+    required this.stopId,
+    required this.nameZh,
+    required this.nameEn,
+    required this.lat,
+    required this.lng,
+    required this.mask,
+  });
+
+  bool get isKmb => (mask & 1) != 0;
+  bool get isCtb => (mask & 2) != 0;
+  bool get isMtr => (mask & 4) != 0;
+  bool get isLwb => (mask & 8) != 0;
+  bool get isGmb => (mask & 16) != 0;
+  bool get isLrt => (mask & 32) != 0;
+  bool get isMtrBus => (mask & 64) != 0;
+  bool get isNlb => (mask & 128) != 0;
+  bool get isStarFerry => (mask & 256) != 0;
+  bool get isFerry => (mask & 512) != 0;
+  bool get isTram => (mask & 1024) != 0;
+
+  PlaceCategory get primaryCategory {
+    if (isMtr || isLrt) return PlaceCategory.mtr;
+    if (isGmb && !isKmb && !isCtb && !isLwb && !isMtrBus && !isNlb && !isTram) {
+      return PlaceCategory.minibusStop;
+    }
+    return PlaceCategory.busStop;
+  }
+
+  String get operatorSummary {
+    final parts = <String>[];
+    if (isMtr) parts.add('港鐵');
+    if (isLrt) parts.add('輕鐵');
+    if (isTram) parts.add('電車');
+    if (isKmb) parts.add('九巴');
+    if (isCtb) parts.add('城巴');
+    if (isLwb) parts.add('龍運');
+    if (isMtrBus) parts.add('港鐵巴士');
+    if (isNlb) parts.add('大嶼山巴士');
+    if (isGmb) parts.add('專線小巴');
+    if (isStarFerry) parts.add('天星小輪');
+    if (isFerry) parts.add('渡輪');
+    return parts.join(' / ');
+  }
+}
+
+/// Lightweight accessor allowing [DbRoute.boardableAt] to look up [DbStop] names
+/// from the loaded [TransitDatabase] without introducing a circular library import.
+class TransitDatabaseAccessor {
+  TransitDatabaseAccessor._();
+  static List<DbStop> Function()? stopsGetter;
+}
+
+/// Real directional route from official HK DATA.GOV.HK database (3,283 routes)
+class DbRoute {
+  final int idx;
+  final int opCode;
+  final TransportMode mode;
+  final String routeNo;
+  final String bound;
+  final String serviceType;
+  final String origZh;
+  final String destZh;
+  final int jtMin;
+  final List<int> stopIndices;
+  final List<double> fares;
+  final String gtfsId;
+  /// Compressed operating intervals: [dayMask, startMin, endMin]
+  /// dayMask: bit 0 = Sun/PH, bit 1 = Mon, ..., bit 6 = Sat
+  final List<List<int>> schedules;
+
+  const DbRoute({
+    required this.idx,
+    required this.opCode,
+    required this.mode,
+    required this.routeNo,
+    required this.bound,
+    required this.serviceType,
+    required this.origZh,
+    required this.destZh,
+    required this.jtMin,
+    required this.stopIndices,
+    required this.fares,
+    required this.gtfsId,
+    this.schedules = const [],
+  });
+
+  double fareAtPosition(int pos) {
+    if (fares.isEmpty) return 0.0;
+    if (fares.length == 1) return fares[0];
+    if (pos >= 0 && pos < fares.length) return fares[pos];
+    return fares.first;
+  }
+
+  Color get badgeColor => mode == TransportMode.mtr
+      ? TransportModeX.mtrLineColor(routeNo)
+      : mode.color;
+
+  Color get badgeTextColor => mode == TransportMode.mtr
+      ? TransportModeX.mtrLineTextColor(routeNo)
+      : mode.textColor;
+
+  bool get hasSectionFares {
+    if (mode == TransportMode.mtr || fares.length <= 1) return false;
+    final full = fares.first;
+    return fares.any((f) => f > 0 && f < full - 0.05);
+  }
+
+  /// Checks whether this directional route is actually operating at [hkTime]
+  /// (accounting for HK day-of-week, public holidays, overnight wrap, and mid-route boarding margin)
+  bool isOperatingAt(
+    DateTime hkTime,
+    Set<String> holidays, {
+    int boardGraceMin = 25,
+  }) {
+    if (schedules.isEmpty) return true;
+
+    final yyyymmdd =
+        '${hkTime.year}${hkTime.month.toString().padLeft(2, "0")}${hkTime.day.toString().padLeft(2, "0")}';
+    final isHoliday = holidays.contains(yyyymmdd);
+    // Dart weekday: Mon=1..Sat=6, Sun=7 -> our bit index: Sun/PH=0, Mon=1..Sat=6
+    final dayBit = isHoliday ? 0 : (hkTime.weekday == 7 ? 0 : hkTime.weekday);
+    final prevDate = hkTime.subtract(const Duration(days: 1));
+    final prevYyyymmdd =
+        '${prevDate.year}${prevDate.month.toString().padLeft(2, "0")}${prevDate.day.toString().padLeft(2, "0")}';
+    final isPrevHoliday = holidays.contains(prevYyyymmdd);
+    final prevDayBit =
+        (isPrevHoliday || prevDate.weekday == 7) ? 0 : prevDate.weekday;
+    final curMin = hkTime.hour * 60 + hkTime.minute;
+
+    for (final iv in schedules) {
+      if (iv.length < 3) continue;
+      final mask = iv[0];
+      final startM = iv[1];
+      final endM = iv[2] + boardGraceMin;
+
+      // Same-day window (allow 15 min lead before first departure)
+      if ((mask & (1 << dayBit)) != 0) {
+        if (curMin >= startM - 15 && curMin <= endM) {
+          return true;
+        }
+      }
+      // Overnight wrap from previous day (e.g. 23:30..25:00 = 1410..1500 checked at 00:30 = 30)
+      if (endM >= 1440 && (mask & (1 << prevDayBit)) != 0) {
+        final wrappedEnd = endM - 1440;
+        if (curMin <= wrappedEnd) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  static String _fmtMin(int m) {
+    final norm = m % 1440;
+    final hh = (norm ~/ 60).toString().padLeft(2, '0');
+    final mm = (norm % 60).toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
+  /// Concise Cantonese operating hours badge (e.g. "平日繁忙 07:05–08:40", "每日 05:10–00:05")
+  String get scheduleSummary {
+    if (mode == TransportMode.mtr) return '每日 05:50–00:55';
+    if (schedules.isEmpty) return '常規服務';
+
+    int combinedMask = 0;
+    int minStart = 9999;
+    int maxEnd = 0;
+    for (final iv in schedules) {
+      if (iv.length < 3) continue;
+      combinedMask |= iv[0];
+      if (iv[1] < minStart) minStart = iv[1];
+      if (iv[2] > maxEnd) maxEnd = iv[2];
+    }
+    if (minStart == 9999) return '常規服務';
+
+    String dayStr;
+    if (combinedMask == 127) {
+      dayStr = '每日';
+    } else if (combinedMask == 62) {
+      dayStr = '星期一至五';
+    } else if (combinedMask == 126) {
+      dayStr = '星期一至六';
+    } else if (combinedMask == 1) {
+      dayStr = '星期日及公眾假期';
+    } else if (combinedMask == 65) {
+      dayStr = '星期六、日及假期';
+    } else if (combinedMask == 64) {
+      dayStr = '星期六';
+    } else {
+      dayStr = '指定日子';
+    }
+
+    return '$dayStr ${_fmtMin(minStart)}–${_fmtMin(maxEnd)}';
+  }
+
+  static final RegExp _terminusCodeParenRe = RegExp(r'\([A-Za-z]{2}\d{3}\)');
+  static final RegExp _terminusNoiseParenRe = RegExp(
+    r'\(\s*(?:往|向|去|方向|只供|上客|落客|上落客|落客站|上客站|總站|巴士總站|月台|站位|stop|platform|to\s)[^()]*\)',
+    caseSensitive: false,
+  );
+  static final RegExp _terminusPunctRe = RegExp(
+    r'[\s\-–—/／,，.。:：;；!！?？\x27"「」『』【】\[\]]+',
+  );
+
+  /// Normalizes a stop or destination name to its canonical terminus stem
+  /// (e.g. "沙田站巴士總站" / "上水轉車站 - 上水站" / "藍田站 (落客站)" -> "沙田" / "上水" / "藍田").
+  static String normalizeTerminusStem(String raw) {
+    var s = raw
+        .replaceAll('（', '(')
+        .replaceAll('）', ')')
+        .replaceAll('\u3000', ' ')
+        .toLowerCase()
+        .trim();
+    s = s.replaceAll(_terminusCodeParenRe, '');
+    s = s.replaceAll(_terminusNoiseParenRe, '');
+    if (s.contains(' - ')) {
+      s = s.split(' - ').last.trim();
+    }
+    const replacements = [
+      ('港鐵站', '站'),
+      ('鐵路站', '站'),
+      ('巴士總站', '總站'),
+      ('小巴總站', '總站'),
+      ('公共小巴總站', '總站'),
+      ('專綫小巴總站', '總站'),
+      ('專線小巴總站', '總站'),
+      ('公共交通交匯處', '公共運輸交匯處'),
+      ('公共交通總站', '總站'),
+    ];
+    for (final (from, to) in replacements) {
+      s = s.replaceAll(from, to);
+    }
+    s = s.replaceAll(_terminusPunctRe, '');
+    for (final suffix in const ['公共運輸交匯處', '巴士總站', '總站', '站']) {
+      if (s.endsWith(suffix) && s.length > suffix.length) {
+        s = s.substring(0, s.length - suffix.length);
+      }
+    }
+    return s;
+  }
+
+  /// Whether this route is a circular loop route (no opposite-bound counterpart)
+  bool get isCircular =>
+      destZh.contains('循環') ||
+      origZh.contains('循環') ||
+      (origZh.isNotEmpty && origZh == destZh) ||
+      (stopIndices.length >= 2 && stopIndices.first == stopIndices.last);
+
+  /// Whether passengers can board this route at [stopIdx].
+  ///
+  /// Returns `false` when:
+  /// - [stopIdx] is not in [stopIndices];
+  /// - [stopIdx] is an explicit alighting-only stop (`落客` / `只供落客`);
+  /// - [stopIdx] only appears in the trailing arrival terminus segment of this route
+  ///   (including the final stop `stopIndices.last`, consecutive trailing stops at the
+  ///   same destination terminus such as alighting bay + parking bay at 沙田站/屯門站/大埔墟站/上水/藍田站,
+  ///   or 1-stop terminal tail loops such as 皇后山總站 -> 山麗苑 -> 皇后山總站),
+  ///   except for true circular routes where [stopIdx] is only at the turnaround end if no origin stop exists.
+  bool boardableAt(int stopIdx, [List<DbStop>? allStops]) {
+    if (stopIndices.isEmpty) return false;
+    final stopsList = allStops ??
+        (TransitDatabaseAccessor.stopsGetter != null
+            ? TransitDatabaseAccessor.stopsGetter!()
+            : const <DbStop>[]);
+
+    String stopNameOf(int idx) =>
+        (idx >= 0 && idx < stopsList.length) ? stopsList[idx].nameZh : '';
+
+    final targetName = stopNameOf(stopIdx);
+    if (targetName.contains('落客')) {
+      return false;
+    }
+
+    // For circular routes where the final listed stop is NOT a separate alighting-only
+    // duplicate of the origin terminus (e.g. Light Rail circular loops 705/706/610P or
+    // synthetic circular routes [100, 200, 300] where firstStem != lastStem),
+    // all stops on the circular route are boardable.
+    final firstIdx = stopIndices.first;
+    final lastIdx = stopIndices.last;
+    final firstName = stopNameOf(firstIdx);
+    final lastName = stopNameOf(lastIdx);
+    final firstStem =
+        firstName.isNotEmpty ? normalizeTerminusStem(firstName) : '';
+    final lastStem =
+        lastName.isNotEmpty ? normalizeTerminusStem(lastName) : '';
+    if (isCircular &&
+        firstIdx != lastIdx &&
+        (firstStem.isEmpty || lastStem.isEmpty || firstStem != lastStem) &&
+        !lastName.contains('落客')) {
+      return stopIndices.contains(stopIdx);
+    }
+
+    int endExclusive = stopIndices.length - 1;
+    if (endExclusive <= 0) return false;
+
+    // Strip consecutive trailing stops belonging to the same arrival terminus
+    // (e.g. penultimate alighting stop + final parking bay at 沙田站/屯門站/大埔墟站/朗屏邨/上水/藍田站/九龍城碼頭/機場地面運輸中心).
+    while (endExclusive > 1) {
+      final prevIdx = stopIndices[endExclusive - 1];
+      final prevName = stopNameOf(prevIdx);
+      final sameAsLast = prevIdx == lastIdx ||
+          prevName.contains('落客') ||
+          (lastStem.isNotEmpty &&
+              normalizeTerminusStem(prevName) == lastStem);
+      if (sameAsLast) {
+        endExclusive--;
+      } else {
+        break;
+      }
+    }
+
+    // Handle 1-stop terminal tail loops on non-circular routes (e.g. 278A/78A/78B at
+    // [皇后山總站, 山麗苑, 皇后山總站], E28 at [將軍澳工業邨, TVB, 將軍澳工業邨],
+    // 252/63 at [屯門公路轉車站, 大欖涌, 屯門公路轉車站], T277 at [上水站, 翠麗花園, 上水總站],
+    // 56A/78C/79/79P/79X/979 at [皇后山邨, 山麗苑, 皇后山邨]).
+    if (!isCircular &&
+        endExclusive >= 2 &&
+        stopIndices.length >= 4 &&
+        endExclusive == stopIndices.length - 1) {
+      final preLoopIdx = stopIndices[endExclusive - 2];
+      final preLoopName = stopNameOf(preLoopIdx);
+      final isTailLoop = preLoopIdx == lastIdx ||
+          (lastStem.isNotEmpty &&
+              normalizeTerminusStem(preLoopName) == lastStem);
+      if (isTailLoop &&
+          (stopIdx == preLoopIdx ||
+              (lastStem.isNotEmpty &&
+                  normalizeTerminusStem(targetName) == lastStem))) {
+        // Check if stopIdx only appears at/after endExclusive - 2
+        bool appearsBeforeTailLoop = false;
+        for (int i = 0; i < endExclusive - 2; i++) {
+          if (stopIndices[i] == stopIdx) {
+            appearsBeforeTailLoop = true;
+            break;
+          }
+        }
+        if (!appearsBeforeTailLoop) return false;
+      }
+    }
+
+    for (int i = 0; i < endExclusive; i++) {
+      if (stopIndices[i] == stopIdx) return true;
+    }
+    return false;
+  }
+
+  /// Earliest first departure time string (e.g. "06:30")
+  String get firstDepartureStr {
+    if (mode == TransportMode.mtr) return '05:50';
+    int minStart = 9999;
+    for (final iv in schedules) {
+      if (iv.length >= 3 && iv[1] < minStart) minStart = iv[1];
+    }
+    return minStart == 9999 ? '06:00' : _fmtMin(minStart);
+  }
+
+  /// Compact service hours range (e.g. "06:30–00:45")
+  String get serviceHoursRange {
+    if (mode == TransportMode.mtr) return '05:50–00:55';
+    int minStart = 9999;
+    int maxEnd = 0;
+    for (final iv in schedules) {
+      if (iv.length < 3) continue;
+      if (iv[1] < minStart) minStart = iv[1];
+      if (iv[2] > maxEnd) maxEnd = iv[2];
+    }
+    if (minStart == 9999) return '常規服務';
+    return '${_fmtMin(minStart)}–${_fmtMin(maxEnd)}';
+  }
+
+  /// Estimated headway frequency for the given Hong Kong time-of-day
+  String estimatedHeadway(DateTime hkTime) {
+    final h = hkTime.hour;
+    final isWeekday = hkTime.weekday >= 1 && hkTime.weekday <= 5;
+    final isPeak = isWeekday && ((h >= 7 && h <= 9) || (h >= 17 && h <= 19));
+    final isLate = h >= 23 || h < 6;
+
+    if (mode == TransportMode.mtr) {
+      if (routeNo == 'AEL') return '約 10 分鐘一班';
+      if (routeNo == 'DRL') return '約 10–20 分鐘一班';
+      if (isPeak) return '約 2–4 分鐘一班';
+      if (isLate) return '約 6–10 分鐘一班';
+      return '約 4–6 分鐘一班';
+    }
+
+    if (routeNo.startsWith('N')) {
+      return '約 20–30 分鐘一班';
+    }
+
+    // Special peak-only short-window routes
+    if (serviceType != '1') {
+      return '約 15–20 分鐘一班';
+    }
+
+    if (mode == TransportMode.tram) {
+      if (isPeak) return '約 2–4 分鐘一班';
+      if (isLate) return '約 10–15 分鐘一班';
+      return '約 4–8 分鐘一班';
+    }
+
+    if (mode == TransportMode.lrt) {
+      if (isPeak) return '約 4–8 分鐘一班';
+      if (isLate) return '約 12–18 分鐘一班';
+      return '約 6–12 分鐘一班';
+    }
+
+    if (mode == TransportMode.mtrBus) {
+      if (isPeak) return '約 6–10 分鐘一班';
+      if (isLate) return '約 15–20 分鐘一班';
+      return '約 10–15 分鐘一班';
+    }
+
+    if (mode == TransportMode.nlb) {
+      if (isPeak) return '約 15–20 分鐘一班';
+      if (isLate) return '約 30–40 分鐘一班';
+      return '約 20–30 分鐘一班';
+    }
+
+    if (mode == TransportMode.starFerry) {
+      if (isPeak) return '約 6–8 分鐘一班';
+      if (isLate) return '約 10–12 分鐘一班';
+      return '約 8–10 分鐘一班';
+    }
+
+    if (mode == TransportMode.ferry) {
+      if (isPeak) return '約 25–35 分鐘一班';
+      return '約 30–45 分鐘一班';
+    }
+
+    if (mode == TransportMode.gmb) {
+      if (isPeak) return '約 6–10 分鐘一班';
+      if (isLate) return '約 15–20 分鐘一班';
+      return '約 10–15 分鐘一班';
+    }
+
+    if (isPeak) return '約 8–12 分鐘一班';
+    if (isLate) return '約 18–25 分鐘一班';
+    return '約 12–18 分鐘一班';
+  }
+
+  /// Unified service status + official operating hours + headway string
+  String statusAndScheduleBanner(DateTime hkTime, Set<String> holidays) {
+    final running = isOperatingAt(hkTime, holidays);
+    final range = serviceHoursRange;
+    if (running) {
+      return '服務中 · $range · ${estimatedHeadway(hkTime)}';
+    }
+    return '現已收車 · 頭班車 $firstDepartureStr（$range）';
+  }
+}
+
+/// Unified selectable location (either a real DB stop or a geocoded HK address)
+class TransitPlace {
+  final String id;
+  final String nameZh;
+  final String nameEn;
+  final double lat;
+  final double lng;
+  final PlaceCategory category;
+  final String subtitle;
+  final int? dbStopIdx;
+  final bool isGps;
+
+  const TransitPlace({
+    required this.id,
+    required this.nameZh,
+    required this.nameEn,
+    required this.lat,
+    required this.lng,
+    required this.category,
+    required this.subtitle,
+    this.dbStopIdx,
+    this.isGps = false,
+  });
+
+  factory TransitPlace.fromDbStop(DbStop s, {String? routePreview}) {
+    final sub = routePreview != null && routePreview.isNotEmpty
+        ? '${s.operatorSummary} · $routePreview'
+        : '${s.operatorSummary} · ${s.nameEn}';
+    return TransitPlace(
+      id: 'stop-${s.stopId}',
+      nameZh: s.isMtr ? '${s.nameZh}站 (港鐵)' : s.nameZh,
+      nameEn: s.nameEn,
+      lat: s.lat,
+      lng: s.lng,
+      category: s.primaryCategory,
+      subtitle: sub,
+      dbStopIdx: s.idx,
+    );
+  }
+}
+
+class MtrFareTuple {
+  final double adult;
+  final double student;
+  final double joyYou60;
+  final double child;
+
+  const MtrFareTuple(this.adult, this.student, this.joyYou60, this.child);
+
+  double forPassenger(PassengerType type) {
+    switch (type) {
+      case PassengerType.adult:
+        return adult;
+      case PassengerType.student:
+        return student;
+      case PassengerType.elderly:
+        return joyYou60;
+      case PassengerType.child:
+        return child;
+    }
+  }
+}
+
+class EtaEntry {
+  final int minutes;
+  final String remark;
+  final String? operatorTag; // e.g. '九巴' or '城巴' for joint cross-harbour routes
+  final String? platform;
+  final bool isLive;
+
+  const EtaEntry({
+    required this.minutes,
+    this.remark = '',
+    this.operatorTag,
+    this.platform,
+    this.isLive = true,
+  });
+
+  String formatShort() {
+    final base = minutes == 0 ? '即將到站' : '$minutes分鐘';
+    if (operatorTag != null && operatorTag!.isNotEmpty) {
+      return '$base($operatorTag)';
+    }
+    if (remark.isNotEmpty && remark != '原定班次' && remark.length <= 8) {
+      return '$base($remark)';
+    }
+    return base;
+  }
+}
+
+class FirstLegEtaMatch {
+  final int walkMin;
+  final int waitMin;
+  final int matchedEtaMin;
+  final bool isTight;
+
+  const FirstLegEtaMatch({
+    required this.walkMin,
+    required this.waitMin,
+    required this.matchedEtaMin,
+    required this.isTight,
+  });
+}
+
+class RouteLeg {
+  final TransportMode mode;
+  final int? routeIdx;
+  final int? stopIdx;
+  final String routeNo;
+  final String routeDisplay;
+  final String fromName;
+  final String toName;
+  final int stopsCount;
+  final int durationMin;
+  final double adultFare;
+  final double fullAdultFare;
+  final String note;
+  // Real DATA.GOV.HK identifiers for live ETA queries
+  final String? stopId;
+  final String? bound;
+  final String? serviceType;
+  final String? gtfsId;
+  final String? mtrLine;
+  final String? mtrFromSta;
+  final String? mtrToSta;
+  final MtrFareTuple? exactMtrFare;
+  List<EtaEntry> etas;
+  // Structured walk & transfer wait metadata for unified cumulative timeline calculation
+  final bool isTransferLeg;
+  final int? walkMin;
+  final int? walkMeters;
+  final String? walkDetailExtra;
+  final int? estimatedWaitMin;
+  final String? headwayHint;
+  final int? liveWaitMin;
+  final int? matchedEtaMin;
+  final bool isTightConnection;
+  final int? rideMin;
+  final int? arriveStopMin;
+
+  RouteLeg({
+    required this.mode,
+    this.routeIdx,
+    this.stopIdx,
+    required this.routeNo,
+    required this.routeDisplay,
+    required this.fromName,
+    required this.toName,
+    required this.stopsCount,
+    required this.durationMin,
+    required this.adultFare,
+    double? fullAdultFare,
+    required this.note,
+    this.stopId,
+    this.bound,
+    this.serviceType,
+    this.gtfsId,
+    this.mtrLine,
+    this.mtrFromSta,
+    this.mtrToSta,
+    this.exactMtrFare,
+    this.etas = const [],
+    this.isTransferLeg = false,
+    this.walkMin,
+    this.walkMeters,
+    this.walkDetailExtra,
+    this.estimatedWaitMin,
+    this.headwayHint,
+    this.liveWaitMin,
+    this.matchedEtaMin,
+    this.isTightConnection = false,
+    this.rideMin,
+    this.arriveStopMin,
+  }) : fullAdultFare = fullAdultFare ?? adultFare;
+
+  RouteLeg copyWith({
+    int? durationMin,
+    String? note,
+    List<EtaEntry>? etas,
+    bool? isTransferLeg,
+    int? walkMin,
+    int? walkMeters,
+    String? walkDetailExtra,
+    int? estimatedWaitMin,
+    String? headwayHint,
+    int? liveWaitMin,
+    bool clearLiveWait = false,
+    int? matchedEtaMin,
+    bool clearMatchedEta = false,
+    bool? isTightConnection,
+    int? rideMin,
+    int? arriveStopMin,
+  }) {
+    return RouteLeg(
+      mode: mode,
+      routeIdx: routeIdx,
+      stopIdx: stopIdx,
+      routeNo: routeNo,
+      routeDisplay: routeDisplay,
+      fromName: fromName,
+      toName: toName,
+      stopsCount: stopsCount,
+      durationMin: durationMin ?? this.durationMin,
+      adultFare: adultFare,
+      fullAdultFare: fullAdultFare,
+      note: note ?? this.note,
+      stopId: stopId,
+      bound: bound,
+      serviceType: serviceType,
+      gtfsId: gtfsId,
+      mtrLine: mtrLine,
+      mtrFromSta: mtrFromSta,
+      mtrToSta: mtrToSta,
+      exactMtrFare: exactMtrFare,
+      etas: etas ?? this.etas,
+      isTransferLeg: isTransferLeg ?? this.isTransferLeg,
+      walkMin: walkMin ?? this.walkMin,
+      walkMeters: walkMeters ?? this.walkMeters,
+      walkDetailExtra: walkDetailExtra ?? this.walkDetailExtra,
+      estimatedWaitMin: estimatedWaitMin ?? this.estimatedWaitMin,
+      headwayHint: headwayHint ?? this.headwayHint,
+      liveWaitMin: clearLiveWait ? null : (liveWaitMin ?? this.liveWaitMin),
+      matchedEtaMin: clearMatchedEta ? null : (matchedEtaMin ?? this.matchedEtaMin),
+      isTightConnection: isTightConnection ?? this.isTightConnection,
+      rideMin: rideMin ?? this.rideMin,
+      arriveStopMin: arriveStopMin ?? this.arriveStopMin,
+    );
+  }
+
+  Color get badgeColor => mode == TransportMode.mtr
+      ? TransportModeX.mtrLineColor(mtrLine ?? routeNo)
+      : mode.color;
+
+  Color get badgeTextColor => mode == TransportMode.mtr
+      ? TransportModeX.mtrLineTextColor(mtrLine ?? routeNo)
+      : mode.textColor;
+
+  bool get isSectionFare =>
+      mode != TransportMode.walk &&
+      mode != TransportMode.mtr &&
+      fullAdultFare > adultFare + 0.05;
+}
+
+class RouteOption {
+  final String id;
+  final String title;
+  final List<RouteLeg> legs;
+  final int totalTimeMin;
+  final double originalAdultFare;
+  final double discountedAdultFare;
+  final String? discountDescription;
+  final bool hasLiveEta;
+  final bool isHigherFareFallback;
+
+  const RouteOption({
+    required this.id,
+    required this.title,
+    required this.legs,
+    required this.totalTimeMin,
+    required this.originalAdultFare,
+    required this.discountedAdultFare,
+    this.discountDescription,
+    this.hasLiveEta = false,
+    this.isHigherFareFallback = false,
+  });
+
+  int get transfers {
+    final transitLegs = legs.where((l) => l.mode != TransportMode.walk).length;
+    return transitLegs > 0 ? transitLegs - 1 : 0;
+  }
+
+  bool get hasSectionFare => legs.any((l) => l.isSectionFare);
+
+  /// Matches the earliest catchable live ETA (T_valid >= W1) for the first transit leg.
+  /// Returns null if there are no live ETAs or all ETAs are earlier than initial walk W1.
+  FirstLegEtaMatch? firstLegEtaMatch() {
+    int walkBeforeFirstTransit = 0;
+    for (final l in legs) {
+      if (l.mode == TransportMode.walk) {
+        walkBeforeFirstTransit += l.durationMin;
+      } else {
+        if (l.etas.isEmpty) return null;
+        int? bestCatchableEta;
+        for (final eta in l.etas) {
+          final etaMin = eta.minutes.clamp(0, 90);
+          if (etaMin >= walkBeforeFirstTransit) {
+            if (bestCatchableEta == null || etaMin < bestCatchableEta) {
+              bestCatchableEta = etaMin;
+            }
+          }
+        }
+        if (bestCatchableEta == null) return null;
+        final wait = (bestCatchableEta - walkBeforeFirstTransit).clamp(0, 90);
+        return FirstLegEtaMatch(
+          walkMin: walkBeforeFirstTransit,
+          waitMin: wait,
+          matchedEtaMin: bestCatchableEta,
+          isTight: bestCatchableEta == walkBeforeFirstTransit &&
+              walkBeforeFirstTransit > 0,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// Additional waiting minutes at the first transit stop after accounting for
+  /// the initial walk time to reach that stop.
+  ///
+  /// Live ETAs are measured from departure ("now"), so the initial walk happens
+  /// in parallel with the vehicle approaching the stop:
+  /// e.g. walk 8 min + bus ETA 15 min -> extra wait at stop is 7 min, so time
+  /// from departure to boarding is 15 min (not 8 + 15 = 23 min).
+  /// If an earlier ETA is shorter than the walk time (un-catchable), selects
+  /// the earliest catchable ETA >= initial walk time.
+  int firstLegExtraWaitMin() {
+    return firstLegEtaMatch()?.waitMin ?? 0;
+  }
+
+  /// Effective total trip duration (minutes) including waiting time.
+  /// Once [RoutePlanner.recalculateRouteTimeline] has baked wait time into every
+  /// transit leg (indicated by `rideMin != null`), [totalTimeMin] already equals
+  /// the full effective trip duration without double-counting.
+  int effectiveTotalTimeMin({bool includeLiveWait = true}) {
+    for (final l in legs) {
+      if (l.mode != TransportMode.walk) {
+        if (l.rideMin != null) {
+          return totalTimeMin;
+        }
+        break;
+      }
+    }
+    if (!includeLiveWait) return totalTimeMin;
+    return totalTimeMin + firstLegExtraWaitMin();
+  }
+}

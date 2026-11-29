@@ -1,0 +1,710 @@
+import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import '../controllers/planner_controller.dart';
+import '../l10n/app_strings.dart';
+import '../models/transit_models.dart';
+import '../services/app_prefs.dart';
+import '../services/transit_database.dart';
+import '../widgets/planner_search_card.dart';
+import '../widgets/route_option_card.dart';
+import '../widgets/settings_sheet.dart';
+import 'nearby_map_screen.dart';
+import 'route_search_screen.dart';
+import 'traffic_news_screen.dart';
+
+class TransitHomePage extends StatefulWidget {
+  const TransitHomePage({super.key});
+
+  @override
+  State<TransitHomePage> createState() => _TransitHomePageState();
+}
+
+class _TransitHomePageState extends State<TransitHomePage>
+    with WidgetsBindingObserver {
+  final PlannerController _ctrl = PlannerController();
+  final ScrollController _plannerScrollCtrl = ScrollController();
+  final GlobalKey _routeListKey = GlobalKey();
+
+  int _currentTab = 0; // 0: 規劃, 1: 路線, 2: 地圖, 3: 消息
+  int _mapInitialSubTab = 0; // 0: 附近車站, 1: 服務路線, 2: 特惠站
+  bool _showBackToTop = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    AppPrefs.instance.addListener(_onStateChanged);
+    _ctrl.addListener(_onStateChanged);
+    _plannerScrollCtrl.addListener(_onPlannerScroll);
+    _ctrl.initDatabase();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _ctrl.flushPersistedInputs();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _plannerScrollCtrl.removeListener(_onPlannerScroll);
+    _plannerScrollCtrl.dispose();
+    _ctrl.removeListener(_onStateChanged);
+    _ctrl.dispose();
+    AppPrefs.instance.removeListener(_onStateChanged);
+    super.dispose();
+  }
+
+  void _onPlannerScroll() {
+    if (!_plannerScrollCtrl.hasClients) return;
+    final show = _plannerScrollCtrl.offset > 220;
+    if (show != _showBackToTop && mounted) {
+      setState(() => _showBackToTop = show);
+    }
+  }
+
+  void _scrollToPlannerTop() {
+    if (!_plannerScrollCtrl.hasClients) return;
+    _plannerScrollCtrl.animateTo(
+      0,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _onStateChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _focusHighlightedRoute({
+    required String sortKey,
+    required RouteOption target,
+  }) {
+    _ctrl.focusHighlightedRoute(sortKey: sortKey, target: target);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _routeListKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
+          alignment: 0.04,
+        );
+      }
+    });
+  }
+
+  Future<void> _pickDepartureTime() async {
+    final now = TransitDatabase.nowHongKong();
+    final current = _ctrl.customDepartureHk ?? now;
+
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                '選擇出發時間（自動過濾該日及時段不服務路線）',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.access_time_filled),
+              title: const Text('現在出發'),
+              subtitle: const Text('使用即時香港時間及實時到站時間'),
+              onTap: () => Navigator.pop(ctx, 'NOW'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.calendar_month),
+              title: const Text('自訂日期及時間'),
+              subtitle: const Text('可選擇今日或其他日子（星期一至日／公眾假期）及出發時間'),
+              onTap: () => Navigator.pop(ctx, 'CUSTOM'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+
+    if (choice == null || !mounted) return;
+    if (choice == 'NOW') {
+      _ctrl.setCustomDeparture(null);
+    } else if (choice == 'CUSTOM') {
+      final todayLocal = DateTime(now.year, now.month, now.day);
+      final initialDate = DateTime(current.year, current.month, current.day);
+      final pickedDate = await showDatePicker(
+        context: context,
+        initialDate:
+            initialDate.isBefore(todayLocal.subtract(const Duration(days: 7)))
+                ? todayLocal
+                : initialDate,
+        firstDate: todayLocal.subtract(const Duration(days: 7)),
+        lastDate: todayLocal.add(const Duration(days: 90)),
+        helpText: '選擇出發日期',
+      );
+      if (pickedDate == null || !mounted) return;
+
+      final pickedTime = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay(hour: current.hour, minute: current.minute),
+        helpText: '選擇出發時間',
+      );
+      if (pickedTime == null || !mounted) return;
+
+      _ctrl.setCustomDeparture(
+        DateTime.utc(
+          pickedDate.year,
+          pickedDate.month,
+          pickedDate.day,
+          pickedTime.hour,
+          pickedTime.minute,
+        ),
+      );
+    }
+  }
+
+  Future<void> _planRoutes({bool explicitRefresh = false}) async {
+    final ok = await _ctrl.planRoutes(explicitRefresh: explicitRefresh);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('路線規劃發生錯誤，請稍後再試')),
+      );
+    }
+  }
+
+  Future<void> _fetchLiveEtaForSingleRoute(RouteOption opt) async {
+    final anyLive = await _ctrl.fetchLiveEtaForSingleRoute(opt);
+    if (anyLive == false && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('暫時未有即時到站班次資料（可能非服務時段或網絡繁忙）'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _useGpsAsOrigin() async {
+    final res = await _ctrl.useGpsAsOrigin();
+    if (res == null || !mounted) return;
+    if (res.place != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res.isCoarse
+                ? '${AppStrings.locationCoarseNotice}：${res.place!.nameZh}'
+                : '已用 GPS 設定起點：${res.place!.nameZh}',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.errorMessage ?? 'GPS 定位失敗'),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  void _setPlaceFromSubTab(TransitPlace place, bool isOrigin) {
+    if (isOrigin) {
+      _ctrl.setOrigin(place);
+    } else {
+      _ctrl.setDest(place);
+    }
+    setState(() => _currentTab = 0);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('已將「${place.nameZh}」設為${isOrigin ? "起點" : "目的地"}'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _openSettings() {
+    showAppSettingsSheet(
+      context,
+      onCacheCleared: () {
+        if (!mounted) return;
+        _ctrl.clearEtaChecked();
+        if (_ctrl.origin != null && _ctrl.dest != null) {
+          _planRoutes(explicitRefresh: true);
+        }
+      },
+      onResetPlannerInputs: () async {
+        if (!mounted) return;
+        await _ctrl.resetInputsToDefaults();
+      },
+    );
+  }
+
+  bool _mapTabMounted = false;
+  bool _newsTabMounted = false;
+
+  Widget _buildActiveBody(BuildContext context) {
+    if (_currentTab == 2) {
+      _mapTabMounted = true;
+    } else if (_currentTab == 3) {
+      _newsTabMounted = true;
+    }
+    return IndexedStack(
+      index: _currentTab,
+      children: [
+        _buildPlannerTab(context),
+        RouteSearchTab(
+          userGpsLocation: _ctrl.userGpsLocation,
+          onPickPlaceForPlanner: _setPlaceFromSubTab,
+        ),
+        _mapTabMounted
+            ? NearbyMapTab(
+                initialCenter: LatLng(
+                  _ctrl.origin?.lat ?? 22.3193,
+                  _ctrl.origin?.lng ?? 114.1694,
+                ),
+                userGpsLocation: _ctrl.userGpsLocation,
+                searchRadiusMeters: _ctrl.searchRadiusMeters,
+                initialBottomTab: _mapInitialSubTab,
+                isVisible: _currentTab == 2,
+                onRadiusChanged: _ctrl.setSearchRadius,
+                onUserGpsUpdated: _ctrl.setUserGpsLocation,
+                onPickPlaceForPlanner: _setPlaceFromSubTab,
+              )
+            : const SizedBox.shrink(),
+        _newsTabMounted
+            ? TrafficNewsTab(isVisible: _currentTab == 3)
+            : const SizedBox.shrink(),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ctrl.dbError != null) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, size: 42, color: Colors.red),
+                const SizedBox(height: 12),
+                Text(_ctrl.dbError!, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: _ctrl.initDatabase,
+                  child: const Text('重試'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (!_ctrl.dbReady) {
+      return const Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(strokeWidth: 2.5),
+              SizedBox(height: 14),
+              Text('載入車站資料中...', style: TextStyle(fontSize: 13)),
+            ],
+          ),
+        ),
+      );
+    }
+
+    const tabTitles = [
+      'HK Commute',
+      '路線及車站',
+      '附近地圖',
+      '特別交通消息',
+    ];
+    final prefs = AppPrefs.instance;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: 52,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_currentTab == 0) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: Image.asset(
+                  'assets/images/app_logo.png',
+                  width: 26,
+                  height: 26,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Text(
+              tabTitles[_currentTab],
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 17,
+                letterSpacing: -0.2,
+              ),
+            ),
+          ],
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(0.8),
+          child: Divider(
+            height: 0.8,
+            thickness: 0.8,
+            color: colorScheme.outlineVariant,
+          ),
+        ),
+        actions: [
+          if (_currentTab == 0)
+            IconButton(
+              tooltip: prefs.avoidHighFareRoutes
+                  ? '${AppStrings.avoidHighFareRoutesTitle()}（已開啟）'
+                  : '${AppStrings.avoidHighFareRoutesTitle()}（已關閉）',
+              icon: Icon(
+                prefs.avoidHighFareRoutes
+                    ? Icons.savings
+                    : Icons.savings_outlined,
+                size: 20,
+                color: prefs.avoidHighFareRoutes
+                    ? const Color(0xFF059669)
+                    : colorScheme.onSurfaceVariant,
+              ),
+              onPressed: () {
+                AppPrefs.instance
+                    .setAvoidHighFareRoutes(!prefs.avoidHighFareRoutes);
+              },
+            ),
+          IconButton(
+            tooltip: AppStrings.autoEcoActiveTooltip,
+            icon: Icon(
+              prefs.ecoDataSaver ? Icons.eco : Icons.eco_outlined,
+              size: 20,
+              color: prefs.ecoDataSaver
+                  ? const Color(0xFF059669)
+                  : colorScheme.onSurfaceVariant,
+            ),
+            onPressed: () {
+              AppPrefs.instance.setEcoDataSaver(!prefs.ecoDataSaver);
+            },
+          ),
+          IconButton(
+            tooltip: '顯示及設定（字體：${prefs.fontSize.label}）',
+            icon: const Icon(Icons.tune, size: 20),
+            onPressed: _openSettings,
+          ),
+          if (_currentTab == 0 && _ctrl.hasSearched)
+            IconButton(
+              tooltip: '更新班次',
+              icon: const Icon(Icons.refresh, size: 20),
+              onPressed: () => _planRoutes(explicitRefresh: true),
+            ),
+        ],
+      ),
+      body: _buildActiveBody(context),
+      floatingActionButton: (_currentTab == 0 && _showBackToTop)
+          ? FloatingActionButton.small(
+              heroTag: 'planner_back_to_top',
+              tooltip: '返回最頂搜尋卡片',
+              onPressed: _scrollToPlannerTop,
+              child: const Icon(Icons.arrow_upward),
+            )
+          : null,
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: colorScheme.outlineVariant, width: 0.8),
+          ),
+        ),
+        child: NavigationBar(
+          selectedIndex: _currentTab,
+          onDestinationSelected: (idx) => setState(() {
+            if (idx == 2 && _currentTab != 2) {
+              _mapInitialSubTab = 0;
+            }
+            _currentTab = idx;
+          }),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.alt_route_outlined),
+              selectedIcon: Icon(Icons.alt_route),
+              label: '規劃',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.directions_bus_outlined),
+              selectedIcon: Icon(Icons.directions_bus),
+              label: '路線',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.map_outlined),
+              selectedIcon: Icon(Icons.map),
+              label: '地圖',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.notifications_none),
+              selectedIcon: Icon(Icons.notifications),
+              label: '消息',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlannerTab(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final prefs = AppPrefs.instance;
+    final visibleRoutes = _ctrl.getFilteredSortedRoutes();
+    final highlights = _ctrl.cheapestAndFastest(visibleRoutes);
+    final cheapest = highlights.cheapest;
+    final fastest = highlights.fastest;
+
+    return RefreshIndicator(
+      onRefresh: () => _planRoutes(explicitRefresh: true),
+      child: ListView(
+        controller: _plannerScrollCtrl,
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 20),
+        children: [
+          PlannerSearchCard(
+            controller: _ctrl,
+            onInlineSelectOrigin: (place) {
+              _ctrl.setOrigin(place);
+            },
+            onInlineSelectDest: (place) {
+              _ctrl.setDest(place);
+            },
+            onSwapPlaces: () {
+              _ctrl.swapPlaces();
+              if (_ctrl.hasSearched && _ctrl.origin != null && _ctrl.dest != null) {
+                _planRoutes();
+              }
+            },
+            onUseGps: _useGpsAsOrigin,
+            onPickDepartureTime: _pickDepartureTime,
+            onPlanRoutes: () =>
+                _planRoutes(explicitRefresh: _ctrl.hasSearched),
+            onToggleAllModes: () {
+              final shouldReplan = _ctrl.toggleAllModes();
+              if (shouldReplan) _planRoutes();
+            },
+            onToggleBusModes: (val) {
+              final shouldReplan = _ctrl.toggleBusModes(val);
+              if (shouldReplan) _planRoutes();
+            },
+            onToggleMtrModes: (val) {
+              final shouldReplan = _ctrl.toggleMtrModes(val);
+              if (shouldReplan) _planRoutes();
+            },
+            onToggleFerryModes: (val) {
+              final shouldReplan = _ctrl.toggleFerryModes(val);
+              if (shouldReplan) _planRoutes();
+            },
+            onToggleMode: (m, val) {
+              final shouldReplan = _ctrl.toggleMode(m, val);
+              if (shouldReplan) _planRoutes();
+            },
+          ),
+
+          // Recent search history
+          if (prefs.recentTrips.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text(
+                  '最近搜尋',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: prefs.clearRecentTrips,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  child: const Text('清除', style: TextStyle(fontSize: 11.5)),
+                ),
+              ],
+            ),
+            ShaderMask(
+              shaderCallback: (Rect bounds) {
+                return const LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [Colors.white, Colors.white, Colors.transparent],
+                  stops: [0.0, 0.90, 1.0],
+                ).createShader(bounds);
+              },
+              blendMode: BlendMode.dstIn,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(right: 20),
+                child: Row(
+                  children: prefs.recentTrips.map((rec) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          '${rec.origin.nameZh} → ${rec.dest.nameZh}',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        onPressed: () {
+                          _ctrl.setOrigin(rec.origin);
+                          _ctrl.setDest(rec.dest);
+                          _planRoutes();
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+
+          if (_ctrl.hasSearched) ...[
+            if (!_ctrl.isPlanning && cheapest != null && fastest != null) ...[
+              Builder(builder: (context) {
+                final depTime = _ctrl.effectiveDepartureHk();
+                final cheapestMin = _ctrl.effectiveTimeMin(cheapest);
+                final fastestMin = _ctrl.effectiveTimeMin(fastest);
+                final cheapestArr =
+                    PlannerController.formatArrivalTime(depTime, cheapestMin);
+                final fastestArr =
+                    PlannerController.formatArrivalTime(depTime, fastestMin);
+                return Row(
+                  children: [
+                    Expanded(
+                      child: PlannerHighlightCard(
+                        icon: Icons.savings_outlined,
+                        title: '最平',
+                        routeTitle: cheapest.title,
+                        bigStat:
+                            '\$${_ctrl.fareFor(cheapest).toStringAsFixed(1)}',
+                        secondaryStat: '約 $cheapestMin 分鐘',
+                        subStat: '預計 $cheapestArr 到達',
+                        accent: const Color(0xFF059669),
+                        isSelected: _ctrl.sortBy == 'cheapest',
+                        onTap: () => _focusHighlightedRoute(
+                          sortKey: 'cheapest',
+                          target: cheapest,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: PlannerHighlightCard(
+                        icon: Icons.bolt,
+                        title: '最快',
+                        routeTitle: fastest.title,
+                        bigStat: '$fastestMin 分鐘',
+                        secondaryStat:
+                            '\$${_ctrl.fareFor(fastest).toStringAsFixed(1)}',
+                        subStat: '預計 $fastestArr 到達',
+                        accent: const Color(0xFF2563EB),
+                        isSelected: _ctrl.sortBy == 'fastest',
+                        onTap: () => _focusHighlightedRoute(
+                          sortKey: 'fastest',
+                          target: fastest,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }),
+              const SizedBox(height: 10),
+            ],
+            Container(
+              key: _routeListKey,
+              child: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                    value: 'less_walk',
+                    label: Text('少步行', style: TextStyle(fontSize: 12)),
+                  ),
+                  ButtonSegment(
+                    value: 'cheapest',
+                    label: Text('最平', style: TextStyle(fontSize: 12)),
+                  ),
+                  ButtonSegment(
+                    value: 'fastest',
+                    label: Text('最快', style: TextStyle(fontSize: 12)),
+                  ),
+                  ButtonSegment(
+                    value: 'transfers',
+                    label: Text('少轉車', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+                selected: {_ctrl.sortBy},
+                onSelectionChanged: (s) => _ctrl.setSortBy(s.first),
+              ),
+            ),
+            if (_ctrl.lastUpdated != null && !_ctrl.isPlanning)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 8),
+                child: Text(
+                  '${_ctrl.formatDepartureLabel()} · ${_ctrl.paymentMethod.shortLabel} · 共 ${visibleRoutes.length} 個方案',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.right,
+                ),
+              )
+            else
+              const SizedBox(height: 10),
+            if (_ctrl.isPlanning)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child:
+                    Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
+              )
+            else if (visibleRoutes.isEmpty)
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+                child: Center(
+                  child: Text(
+                    '此條件下暫無合適路線，可嘗試放寬步行範圍或調整交通工具篩選。',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              )
+            else
+              ...visibleRoutes.map((r) => RouteOptionCard(
+                    route: r,
+                    controller: _ctrl,
+                    isCheapest: r.id == cheapest?.id,
+                    isFastest: r.id == fastest?.id,
+                    onRefreshLiveEta: () => _fetchLiveEtaForSingleRoute(r),
+                    onPickPlaceForPlanner: _setPlaceFromSubTab,
+                  )),
+          ],
+        ],
+      ),
+    );
+  }
+}

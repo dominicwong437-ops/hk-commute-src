@@ -1,0 +1,2914 @@
+import 'dart:collection';
+import 'dart:math';
+import '../data/mtr_guide_data.dart';
+import '../models/transit_models.dart';
+import 'app_prefs.dart';
+import 'bbi_rule_engine.dart';
+import 'fare_calculator.dart';
+import 'hk_gov_api.dart';
+import 'ferry_fare_service.dart';
+import 'mtr_status_service.dart';
+import 'transit_database.dart';
+import 'zone_service.dart';
+
+class _MtrEdge {
+  final int toIdx;
+  final String line;
+  final String bound;
+  final int costMin;
+  final bool isWalkTransfer;
+
+  const _MtrEdge({
+    required this.toIdx,
+    required this.line,
+    required this.bound,
+    required this.costMin,
+    this.isWalkTransfer = false,
+  });
+}
+
+class _MtrPathResult {
+  final List<RouteLeg> legs;
+  final int totalRideMin;
+  final MtrFareTuple? fareTuple;
+
+  const _MtrPathResult({
+    required this.legs,
+    required this.totalRideMin,
+    required this.fareTuple,
+  });
+}
+
+class RoutePlanner {
+  static Map<int, List<_MtrEdge>>? _mtrGraph;
+
+  /// Realistic Hong Kong walking minutes (crowded sidewalks + crossings + detour)
+  static int _quickWalkMinutes(double straightMeters) {
+    final streetM = straightMeters * 1.28;
+    return max(1, (streetM / 55.0 + (streetM >= 120 ? 1.0 : 0.4)).ceil());
+  }
+
+  static int _segmentRideMinutes(
+    TransitDatabase db,
+    DbRoute r,
+    int fromPos,
+    int toPos,
+  ) {
+    final totalSegs = max(1, r.stopIndices.length - 1);
+    final segs = max(1, toPos - fromPos);
+
+    double totalPathM = 0.0;
+    double segPathM = 0.0;
+    double highwayDistKm = 0.0;
+    double urbanDistKm = 0.0;
+
+    for (int k = 0; k < totalSegs; k++) {
+      final a = db.stops[r.stopIndices[k]];
+      final b = db.stops[r.stopIndices[k + 1]];
+      final hopM = TransitDatabase.distanceMeters(a.lat, a.lng, b.lat, b.lng);
+      totalPathM += hopM;
+      if (k >= fromPos && k < toPos) {
+        segPathM += hopM;
+        if (hopM >= 1800.0) {
+          highwayDistKm += hopM / 1000.0;
+        } else {
+          urbanDistKm += hopM / 1000.0;
+        }
+      }
+    }
+
+    final distRatio = totalPathM > 100.0 ? (segPathM / totalPathM) : (segs / totalSegs);
+    final stopRatio = segs / totalSegs;
+    final weightedRatio = 0.65 * distRatio + 0.35 * stopRatio;
+    final jtEst = r.jtMin > 0 ? (r.jtMin * weightedRatio) : 0.0;
+
+    final urbanKmh = r.mode == TransportMode.gmb
+        ? 25.0
+        : (r.routeNo.startsWith('A') || r.routeNo.startsWith('9') ? 28.0 : 24.0);
+    final distEst = (highwayDistKm / 55.0 + urbanDistKm / urbanKmh) * 60.0 + segs * 0.35;
+
+    final blended = jtEst > 0 ? ((jtEst + distEst) / 2.0).round() : distEst.round();
+    final upper = r.jtMin > 0 ? max(3, r.jtMin) : 120;
+    return blended.clamp(3, upper);
+  }
+
+  static String _busModeDedupKey(TransitDatabase db, DbRoute r) =>
+      _isJointKmbCtbRoute(db, r) ? 'KMB_CTB' : r.mode.name;
+
+  static bool _isJointKmbCtbRoute(TransitDatabase db, DbRoute r) {
+    if (r.mode == TransportMode.kmbCtb) return true;
+    if (r.mode != TransportMode.kmb && r.mode != TransportMode.ctb) {
+      return false;
+    }
+    final list = db.routesByNo[r.routeNo];
+    if (list == null || list.length < 2) return false;
+    bool hasKmb = false, hasCtb = false;
+    for (final idx in list) {
+      final cand = db.routes[idx];
+      if (cand.mode == TransportMode.kmbCtb) return true;
+      if (cand.destZh == r.destZh || cand.origZh == r.origZh) {
+        if (cand.mode == TransportMode.kmb) hasKmb = true;
+        if (cand.mode == TransportMode.ctb) hasCtb = true;
+      }
+    }
+    return hasKmb && hasCtb;
+  }
+
+  /// Estimates realistic waiting time (3..12 min) for a second-leg bus/GMB transfer
+  /// based on half of the route's current time-of-day [DbRoute.estimatedHeadway].
+  /// Resolves exact fare (and optional [MtrFareTuple] for Light Rail OD pairs)
+  /// for a non-heavy-rail [DbRoute] leg from [boardPos] to [alightPos].
+  static (double fare, double fullFare, MtrFareTuple? lrtTuple) _resolveDbLegFare(
+    TransitDatabase db,
+    DbRoute r,
+    int boardPos,
+    int alightPos,
+  ) {
+    if (r.mode == TransportMode.lrt &&
+        boardPos >= 0 &&
+        boardPos < r.stopIndices.length &&
+        alightPos >= 0 &&
+        alightPos < r.stopIndices.length) {
+      final sFrom = db.stops[r.stopIndices[boardPos]];
+      final sTo = db.stops[r.stopIndices[alightPos]];
+      final tuple = db.lookupLrtFare(sFrom.stopId, sTo.stopId);
+      if (tuple != null) {
+        return (tuple.adult, tuple.adult, tuple);
+      }
+    }
+    final fare = r.fareAtPosition(boardPos);
+    final full = r.fares.isNotEmpty ? r.fares.first : fare;
+    return (fare, full, null);
+  }
+
+  static int _estimateTransferWaitMinutes(DbRoute r, DateTime hkTime) {
+    final headwayStr = r.estimatedHeadway(hkTime);
+    final nums = RegExp(r'\d+')
+        .allMatches(headwayStr)
+        .map((m) => int.tryParse(m.group(0)!) ?? 12)
+        .toList();
+    if (nums.isEmpty) return 5;
+    final int halfHeadway = nums.first >= 20
+        ? (nums.first ~/ 2)
+        : ((nums.first + nums.last) ~/ 4);
+    return halfHeadway.clamp(3, 12);
+  }
+
+  /// Realistic MTR platform waiting time (line- and time-of-day-aware).
+  static int _estimateMtrWaitMinutes(DateTime hkTime, {String? line}) {
+    final code = line?.toUpperCase();
+    if (code == 'AEL') return 5;
+    if (code == 'DRL') return 7;
+    final h = hkTime.hour;
+    final isWeekday = hkTime.weekday >= 1 && hkTime.weekday <= 5;
+    final isPeak = isWeekday && ((h >= 7 && h <= 9) || (h >= 17 && h <= 19));
+    final isLate = h >= 23 || h < 6;
+    if (isPeak) return 2;
+    if (isLate) return 4;
+    return 3;
+  }
+
+  /// Estimates fallback waiting minutes for any transit [RouteLeg] based on its
+  /// mode, route headway, and Hong Kong time-of-day.
+  static int estimateWaitMinutesForLeg(RouteLeg leg, DateTime hkTime) {
+    if (leg.mode == TransportMode.walk) return 0;
+    if (leg.mode == TransportMode.mtr) {
+      return _estimateMtrWaitMinutes(hkTime, line: leg.mtrLine ?? leg.routeNo);
+    }
+    final h = hkTime.hour;
+    final isWeekday = hkTime.weekday >= 1 && hkTime.weekday <= 5;
+    final isPeak = isWeekday && ((h >= 7 && h <= 9) || (h >= 17 && h <= 19));
+    final isLate = h >= 23 || h < 6;
+    final db = TransitDatabase.instance;
+    if (db.isLoaded &&
+        leg.routeIdx != null &&
+        leg.routeIdx! >= 0 &&
+        leg.routeIdx! < db.routes.length) {
+      return _estimateTransferWaitMinutes(db.routes[leg.routeIdx!], hkTime);
+    }
+    if (leg.mode == TransportMode.gmb) {
+      if (isPeak) return 4;
+      if (isLate) return 8;
+      return 6;
+    }
+    if (isPeak) return 5;
+    if (isLate) return 10;
+    return 7;
+  }
+
+  /// Retains concourse/platform escalator access time even when origin/dest is <= 45m from an exit
+  /// of a deep underground station ([MtrGuideData.deepStationExtraMin]) or general underground station.
+  static bool _needsMtrAccessWalk(double distM, String stationCode) {
+    if (distM > 45) return true;
+    if (MtrGuideData.deepStationExtraMin.containsKey(stationCode)) return true;
+    return !MtrGuideData.surfaceOrElevatedStations.contains(stationCode);
+  }
+
+  /// Checks whether two MTR stations share a direct single-line MTR ride without in-station transfer.
+  static bool _sharesDirectMtrLine(
+    TransitDatabase db,
+    int mtrStopIdxA,
+    int mtrStopIdxB,
+  ) {
+    if (mtrStopIdxA == mtrStopIdxB) return false;
+    final graph = _getMtrGraph(db);
+    final edgesA = graph[mtrStopIdxA];
+    final edgesB = graph[mtrStopIdxB];
+    if (edgesA == null || edgesB == null) return false;
+    final linesA = <String>{
+      for (final e in edgesA)
+        if (!e.isWalkTransfer && e.line != 'AEL') e.line,
+    };
+    for (final e in edgesB) {
+      if (!e.isWalkTransfer && e.line != 'AEL' && linesA.contains(e.line)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static RouteLeg _makeRealisticWalkLeg({
+    required String fromName,
+    required String toName,
+    required double fromLat,
+    required double fromLng,
+    required double toLat,
+    required double toLng,
+    double? overrideStraightMeters,
+    String? mtrStationCode,
+    String? prefix,
+  }) {
+    final est = MtrGuideData.estimateHkWalk(
+      fromLat: fromLat,
+      fromLng: fromLng,
+      toLat: toLat,
+      toLng: toLng,
+      overrideStraightMeters: overrideStraightMeters,
+      mtrStationCode: mtrStationCode,
+      badWeatherMode: AppPrefs.instance.badWeatherMode,
+    );
+    final note = prefix != null && prefix.isNotEmpty
+        ? '$prefix · ${est.detailNote}'
+        : est.detailNote;
+    return RouteLeg(
+      mode: TransportMode.walk,
+      routeNo: '步行',
+      routeDisplay: '步行',
+      fromName: fromName,
+      toName: toName,
+      stopsCount: 0,
+      durationMin: est.minutes,
+      adultFare: 0,
+      note: note,
+      walkMin: est.minutes,
+      walkMeters: est.walkMeters,
+      walkDetailExtra: est.tagSummary,
+    );
+  }
+
+  /// Formats transfer walking leg description (walking distance, duration, and tags).
+  /// Waiting time is displayed on the corresponding transit leg.
+  static String formatTransferNote({
+    required int walkMin,
+    int? walkMeters,
+    String? walkDetailExtra,
+    int? estimatedWaitMin,
+    String? headwayHint,
+    int? liveWaitMin,
+    int? matchedEtaMin,
+    bool isTightConnection = false,
+  }) {
+    final extra = walkDetailExtra?.trim() ?? '';
+    if (walkMin > 0 && walkMeters != null && walkMeters > 0) {
+      final extraSuffix = extra.isNotEmpty ? '，$extra' : '';
+      return '實際步行：約 $walkMeters 米（$walkMin 分鐘$extraSuffix）';
+    } else if (walkMin > 0) {
+      final extraSuffix = extra.isNotEmpty ? '（$extra）' : '';
+      return '實際步行：$walkMin 分鐘$extraSuffix';
+    }
+    return '同站轉乘（0 分鐘）';
+  }
+
+  /// Unified cumulative timeline recalculation for a [RouteOption].
+  ///
+  /// Applies identical wait-time accounting to **every** transit leg regardless
+  /// of transport mode (MTR, KMB, CTB, LWB, GMB, KMB/CTB, Red Van) or position
+  /// (first leg, in-station MTR interchange, cross-mode transfer, bus transfer):
+  ///
+  /// 1. First transit leg: T_arrive_stop = W1 (initial walk before first transit).
+  ///    Matches earliest live ETA T_valid >= W1 -> Actual_Wait = T_valid - W1,
+  ///    otherwise falls back to headway-based [estimatedWaitMin].
+  ///    Stores rideMin, arriveStopMin, wait metadata, and durationMin = rideMin + waitMin.
+  /// 2. Each transfer walking leg (including MTR 站內轉線 / 站內長隧道):
+  ///    Keeps only W_xfer (`durationMin = W_xfer`), never includes wait time.
+  /// 3. Each subsequent transit leg (2nd, 3rd, ...):
+  ///    T_arrive_stop = cumulativeMin (sum of all preceding walks, waits, and rides).
+  ///    Applies +1 min boarding/alighting buffer: matches earliest live ETA
+  ///    T_valid >= T_arrive_stop + 1 -> Actual_Wait = T_valid - T_arrive_stop,
+  ///    otherwise falls back to headway-based [estimatedWaitMin].
+  ///    Stores rideMin, arriveStopMin, wait metadata, and durationMin = rideMin + waitMin.
+  /// 4. Recomputes totalTimeMin = sum(leg.durationMin) so the leg-sum invariant
+  ///    always holds and matches the displayed total & arrival time exactly.
+  static RouteOption recalculateRouteTimeline(
+    RouteOption opt, {
+    bool useLiveEta = true,
+    DateTime? departureTimeHk,
+  }) {
+    final refTime = departureTimeHk ?? TransitDatabase.nowHongKong();
+    final updatedLegs = <RouteLeg>[];
+    int cumulativeMin = 0;
+    bool seenFirstTransit = false;
+
+    int? pendingEstWaitMin;
+    String? pendingHeadwayHint;
+    bool pendingHasWalk = false;
+
+    for (int i = 0; i < opt.legs.length; i++) {
+      final leg = opt.legs[i];
+
+      if (!seenFirstTransit) {
+        if (leg.mode == TransportMode.walk) {
+          updatedLegs.add(leg);
+          cumulativeMin += leg.durationMin;
+        } else {
+          seenFirstTransit = true;
+          final w1 = cumulativeMin;
+          final baseRide = leg.rideMin ?? leg.durationMin;
+          final estWait =
+              leg.estimatedWaitMin ?? estimateWaitMinutesForLeg(leg, refTime);
+
+          int? tValid;
+          if (useLiveEta && leg.etas.isNotEmpty) {
+            for (final eta in leg.etas) {
+              final m = eta.minutes.clamp(0, 90);
+              if (m >= w1) {
+                if (tValid == null || m < tValid) {
+                  tValid = m;
+                }
+              }
+            }
+          }
+
+          final RouteLeg updatedFirstLeg;
+          if (tValid != null) {
+            final actualWait = (tValid - w1).clamp(0, 90);
+            updatedFirstLeg = leg.copyWith(
+              rideMin: baseRide,
+              durationMin: baseRide + actualWait,
+              arriveStopMin: w1,
+              estimatedWaitMin: estWait,
+              liveWaitMin: actualWait,
+              matchedEtaMin: tValid,
+              isTightConnection: (tValid == w1) && w1 > 0,
+            );
+          } else {
+            updatedFirstLeg = leg.copyWith(
+              rideMin: baseRide,
+              durationMin: baseRide + estWait,
+              arriveStopMin: w1,
+              estimatedWaitMin: estWait,
+              clearLiveWait: true,
+              clearMatchedEta: true,
+              isTightConnection: false,
+            );
+          }
+
+          updatedLegs.add(updatedFirstLeg);
+          cumulativeMin += updatedFirstLeg.durationMin;
+        }
+        continue;
+      }
+
+      if (leg.isTransferLeg) {
+        final wXfer = leg.walkMin ?? leg.durationMin;
+        final estWait = leg.estimatedWaitMin ?? max(0, leg.durationMin - wXfer);
+        final walkNote = formatTransferNote(
+          walkMin: wXfer,
+          walkMeters: leg.walkMeters,
+          walkDetailExtra: leg.walkDetailExtra,
+        );
+        final updatedWalkLeg = leg.copyWith(
+          durationMin: wXfer,
+          walkMin: wXfer,
+          estimatedWaitMin: estWait,
+          note: walkNote,
+          clearLiveWait: true,
+          clearMatchedEta: true,
+          isTightConnection: false,
+        );
+
+        pendingEstWaitMin = estWait;
+        pendingHeadwayHint = leg.headwayHint;
+        pendingHasWalk = wXfer > 0;
+
+        updatedLegs.add(updatedWalkLeg);
+        cumulativeMin += updatedWalkLeg.durationMin;
+      } else if (leg.mode == TransportMode.walk) {
+        updatedLegs.add(leg);
+        cumulativeMin += leg.durationMin;
+        if (leg.durationMin > 0) {
+          pendingHasWalk = true;
+        }
+      } else {
+        // Any 2nd / 3rd / Nth transit leg (MTR interchange, Bus->MTR, MTR->Bus, Bus->Bus, etc.)
+        final tArriveStop = cumulativeMin;
+        final minCatchableEta = tArriveStop + 1; // +1 min boarding/alighting buffer
+        final baseRide = leg.rideMin ?? leg.durationMin;
+        final estWait = pendingEstWaitMin ??
+            leg.estimatedWaitMin ??
+            estimateWaitMinutesForLeg(leg, refTime);
+
+        int? tValid;
+        if (useLiveEta && leg.etas.isNotEmpty) {
+          for (final eta in leg.etas) {
+            final m = eta.minutes.clamp(0, 90);
+            if (m >= minCatchableEta) {
+              if (tValid == null || m < tValid) {
+                tValid = m;
+              }
+            }
+          }
+        }
+
+        final RouteLeg updatedTransitLeg;
+        if (tValid != null) {
+          final actualWait = (tValid - tArriveStop).clamp(0, 90);
+          updatedTransitLeg = leg.copyWith(
+            rideMin: baseRide,
+            durationMin: baseRide + actualWait,
+            arriveStopMin: tArriveStop,
+            estimatedWaitMin: estWait,
+            headwayHint: pendingHeadwayHint ?? leg.headwayHint,
+            liveWaitMin: actualWait,
+            matchedEtaMin: tValid,
+            isTightConnection: (tValid == minCatchableEta) && pendingHasWalk,
+          );
+        } else {
+          updatedTransitLeg = leg.copyWith(
+            rideMin: baseRide,
+            durationMin: baseRide + estWait,
+            arriveStopMin: tArriveStop,
+            estimatedWaitMin: estWait,
+            headwayHint: pendingHeadwayHint ?? leg.headwayHint,
+            clearLiveWait: true,
+            clearMatchedEta: true,
+            isTightConnection: false,
+          );
+        }
+
+        pendingEstWaitMin = null;
+        pendingHeadwayHint = null;
+        pendingHasWalk = false;
+
+        updatedLegs.add(updatedTransitLeg);
+        cumulativeMin += updatedTransitLeg.durationMin;
+      }
+    }
+
+    final newTotalMin = updatedLegs.fold<int>(0, (s, l) => s + l.durationMin);
+    final anyLive = useLiveEta &&
+        updatedLegs.any((l) => l.mode != TransportMode.walk && l.etas.isNotEmpty);
+
+    return RouteOption(
+      id: opt.id,
+      title: opt.title,
+      legs: updatedLegs,
+      totalTimeMin: newTotalMin,
+      originalAdultFare: opt.originalAdultFare,
+      discountedAdultFare: opt.discountedAdultFare,
+      discountDescription: opt.discountDescription,
+      hasLiveEta: anyLive,
+    );
+  }
+
+  /// Find MTR stations within [maxRadiusM] using nearest actual exit coordinates
+  /// (+550m rough pre-filter ensures sprawling stations like HKU / Sai Ying Pun never miss exits)
+  static List<(int stopIdx, double exitDistM, MtrExitInfo? exit)> _findNearbyMtrByExit(
+    TransitDatabase db,
+    double lat,
+    double lng,
+    double maxRadiusM,
+  ) {
+    final rough = db.findNearbyStops(lat, lng, maxRadiusM + 550);
+    final out = <(int, double, MtrExitInfo?)>[];
+    for (final entry in rough) {
+      final s = db.stops[entry.$1];
+      if (!s.isMtr) continue;
+      final nearest = MtrGuideData.nearestExitTo(s.stopId, lat, lng);
+      final actualDist = nearest != null ? min(entry.$2, nearest.$2) : entry.$2;
+      if (actualDist <= maxRadiusM) {
+        out.add((entry.$1, actualDist, nearest?.$1));
+      }
+    }
+    out.sort((a, b) => a.$2.compareTo(b.$2));
+    return out;
+  }
+
+  static double _mtrLineSpeedKmh(String line) {
+    switch (line) {
+      case 'AEL':
+        return 85.0;
+      case 'TCL':
+        return 72.0;
+      case 'TML':
+        return 64.0;
+      case 'EAL':
+        return 62.0;
+      case 'DRL':
+        return 55.0;
+      case 'SIL':
+        return 52.0;
+      case 'TKL':
+        return 50.0;
+      default:
+        return 42.0; // TWL, KTL, ISL urban lines
+    }
+  }
+
+  static Map<int, List<_MtrEdge>> _getMtrGraph(TransitDatabase db) {
+    if (_mtrGraph != null) return _mtrGraph!;
+    final g = <int, List<_MtrEdge>>{};
+
+    for (final r in db.routes) {
+      if (r.mode != TransportMode.mtr) continue;
+      final speedKmh = _mtrLineSpeedKmh(r.routeNo);
+      for (int i = 0; i < r.stopIndices.length - 1; i++) {
+        final u = r.stopIndices[i];
+        final v = r.stopIndices[i + 1];
+        final su = db.stops[u];
+        final sv = db.stops[v];
+        final distKm =
+            TransitDatabase.distanceMeters(su.lat, su.lng, sv.lat, sv.lng) / 1000.0;
+        final segMin = max(2, (distKm / speedKmh * 60.0 + 0.65).round());
+        (g[u] ??= []).add(_MtrEdge(
+          toIdx: v,
+          line: r.routeNo,
+          bound: r.bound,
+          costMin: segMin,
+        ));
+      }
+    }
+
+    void addPaidWalk(String aCode, String bCode, int mins) {
+      final a = db.stopIdToIdx[aCode];
+      final b = db.stopIdToIdx[bCode];
+      if (a != null && b != null) {
+        (g[a] ??= []).add(_MtrEdge(
+          toIdx: b,
+          line: 'WALK',
+          bound: '',
+          costMin: mins,
+          isWalkTransfer: true,
+        ));
+        (g[b] ??= []).add(_MtrEdge(
+          toIdx: a,
+          line: 'WALK',
+          bound: '',
+          costMin: mins,
+          isWalkTransfer: true,
+        ));
+      }
+    }
+
+    // Realistic underground interchange tunnels (ONLY usable as part of an actual MTR ride!)
+    addPaidWalk('CEN', 'HOK', 8);
+    addPaidWalk('TST', 'ETS', 10);
+
+    _mtrGraph = g;
+    return g;
+  }
+
+  static _MtrPathResult? _findMtrPath(
+    TransitDatabase db,
+    int startStopIdx,
+    int endStopIdx, {
+    DateTime? depTime,
+  }) {
+    if (startStopIdx == endStopIdx) return null;
+    final graph = _getMtrGraph(db);
+    if (!graph.containsKey(startStopIdx) || !graph.containsKey(endStopIdx)) {
+      return null;
+    }
+
+    final refTime = depTime ?? TransitDatabase.nowHongKong();
+    final startCode = db.stops[startStopIdx].stopId;
+    final endCode = db.stops[endStopIdx].stopId;
+    final allowAel = startCode == 'AIR' ||
+        startCode == 'AWE' ||
+        endCode == 'AIR' ||
+        endCode == 'AWE';
+
+    final bestCost = <String, int>{};
+    final prevState = <String, (String? prevKey, int fromIdx, _MtrEdge edge)>{};
+    final queue = Queue<(int cost, int stopIdx, String line)>();
+
+    const startKey = 'START';
+    queue.add((0, startStopIdx, ''));
+    bestCost['$startStopIdx|'] = 0;
+
+    String? goalKey;
+    int goalBest = 1 << 30;
+
+    while (queue.isNotEmpty) {
+      final cur = queue.removeFirst();
+      final cost = cur.$1;
+      final u = cur.$2;
+      final curLine = cur.$3;
+      final curKey = '$u|$curLine';
+      if (cost > (bestCost[curKey] ?? (1 << 30))) continue;
+      if (cost >= goalBest) continue;
+
+      if (u == endStopIdx) {
+        goalBest = cost;
+        goalKey = curKey;
+        continue;
+      }
+
+      final stationCode = db.stops[u].stopId;
+      for (final edge in (graph[u] ?? const <_MtrEdge>[])) {
+        // Domestic MTR journeys never board the separate-fare Airport Express (AEL)
+        if (edge.line == 'AEL' && !allowAel) continue;
+        // Avoid redundant back-to-back tunnel walk edges
+        if (edge.isWalkTransfer && curLine == 'WALK') continue;
+
+        final nextLine = edge.isWalkTransfer ? 'WALK' : edge.line;
+        int transferPenalty = 0;
+        if (curLine == 'WALK' && !edge.isWalkTransfer) {
+          // Boarding wait for next train after walking through interchange tunnel
+          transferPenalty = 3;
+        } else if (curLine.isNotEmpty &&
+            curLine != 'WALK' &&
+            !edge.isWalkTransfer &&
+            curLine != edge.line) {
+          // Walk time between platforms + realistic ~3 min train wait penalty
+          transferPenalty =
+              MtrGuideData.lookupInterchange(stationCode, curLine, edge.line)
+                      .walkMinutes +
+                  3;
+        }
+        final nextCost = cost + edge.costMin + transferPenalty;
+        final nextKey = '${edge.toIdx}|$nextLine';
+
+        if (nextCost < (bestCost[nextKey] ?? (1 << 30)) && nextCost < goalBest) {
+          bestCost[nextKey] = nextCost;
+          prevState[nextKey] =
+              (curKey == '$startStopIdx|' ? startKey : curKey, u, edge);
+          queue.add((nextCost, edge.toIdx, nextLine));
+        }
+      }
+    }
+
+    if (goalKey == null) return null;
+
+    final edges = <(int fromIdx, _MtrEdge edge)>[];
+    String? cursor = goalKey;
+    while (cursor != null && cursor != startKey) {
+      final rec = prevState[cursor];
+      if (rec == null) break;
+      edges.add((rec.$2, rec.$3));
+      cursor = rec.$1;
+    }
+    final ordered = edges.reversed.toList();
+    if (ordered.isEmpty) return null;
+
+    // Group edges into continuous line segments or tunnel walks
+    final rawSegments = <({
+      bool isWalk,
+      int fromIdx,
+      int toIdx,
+      String line,
+      String bound,
+      int stopsCnt,
+      int durMin,
+    })>[];
+
+    int i = 0;
+    while (i < ordered.length) {
+      final first = ordered[i];
+      if (first.$2.isWalkTransfer) {
+        rawSegments.add((
+          isWalk: true,
+          fromIdx: first.$1,
+          toIdx: first.$2.toIdx,
+          line: 'WALK',
+          bound: '',
+          stopsCnt: 0,
+          durMin: first.$2.costMin,
+        ));
+        i++;
+        continue;
+      }
+
+      final line = first.$2.line;
+      final bound = first.$2.bound;
+      final legStartIdx = first.$1;
+      int legEndIdx = first.$2.toIdx;
+      int stopsCnt = 1;
+      int dur = first.$2.costMin;
+      int j = i + 1;
+      while (j < ordered.length &&
+          !ordered[j].$2.isWalkTransfer &&
+          ordered[j].$2.line == line) {
+        legEndIdx = ordered[j].$2.toIdx;
+        stopsCnt++;
+        dur += ordered[j].$2.costMin;
+        j++;
+      }
+      rawSegments.add((
+        isWalk: false,
+        fromIdx: legStartIdx,
+        toIdx: legEndIdx,
+        line: line,
+        bound: bound,
+        stopsCnt: stopsCnt,
+        durMin: max(3, dur),
+      ));
+      i = j;
+    }
+
+    // CRITICAL VALIDATION:
+    // Never return an MTR path that has NO actual MTR train ride (e.g. HOK <-> CEN
+    // or TST <-> ETS walk-only!), while ALLOWING genuine train journeys that begin/end
+    // via an interchange tunnel (e.g. TUM -> TCL -> HOK-CEN -> CEN, or HOK-CEN -> ISL -> CAB).
+    if (rawSegments.every((s) => s.isWalk)) return null;
+
+    final legs = <RouteLeg>[];
+    final exactFare = db.mtrFares['$startCode|$endCode'];
+    final hasAel = ordered.any((e) => e.$2.line == 'AEL');
+
+    MtrFareTuple aelFareTuple(String a, String b) {
+      final pair = {a, b};
+      double adult;
+      if (pair.contains('HOK') || pair.contains('CEN')) {
+        adult = 120.0;
+      } else if (pair.contains('KOW')) {
+        adult = 105.0;
+      } else if (pair.contains('TSY')) {
+        adult = 73.0;
+      } else if (pair.contains('AIR') && pair.contains('AWE')) {
+        adult = 6.5;
+      } else {
+        adult = 73.0;
+      }
+      final half = double.parse((adult * 0.5).toStringAsFixed(1));
+      return MtrFareTuple(adult, half, adult, half);
+    }
+
+    final domesticTrainSegs =
+        rawSegments.where((s) => !s.isWalk && s.line != 'AEL').toList();
+    MtrFareTuple? domesticExactFare;
+    double domesticFallbackFare = 0.0;
+    if (hasAel && domesticTrainSegs.isNotEmpty) {
+      final domStart = db.stops[domesticTrainSegs.first.fromIdx].stopId;
+      final domEnd = db.stops[domesticTrainSegs.last.toIdx].stopId;
+      domesticExactFare = db.mtrFares['$domStart|$domEnd'];
+      final totalDomStops =
+          domesticTrainSegs.fold<int>(0, (s, seg) => s + seg.stopsCnt);
+      domesticFallbackFare = double.parse(
+        (4.9 + totalDomStops * 1.1).clamp(4.9, 25.0).toStringAsFixed(1),
+      );
+    }
+    bool assignedDomesticFare = false;
+
+    for (int sIdx = 0; sIdx < rawSegments.length; sIdx++) {
+      final seg = rawSegments[sIdx];
+      final fromS = db.stops[seg.fromIdx];
+      final toS = db.stops[seg.toIdx];
+
+      if (seg.isWalk) {
+        final isBetweenTrains =
+            sIdx > 0 && sIdx + 1 < rawSegments.length && !rawSegments[sIdx + 1].isWalk;
+        final nextWaitMin = isBetweenTrains
+            ? _estimateMtrWaitMinutes(refTime, line: rawSegments[sIdx + 1].line)
+            : 0;
+        const tunnelExtra = '港鐵站內長行人隧道，不另收費';
+        legs.add(RouteLeg(
+          mode: TransportMode.walk,
+          routeNo: '站內轉線',
+          routeDisplay: '站內長隧道',
+          fromName: '${fromS.nameZh}站',
+          toName: '${toS.nameZh}站',
+          stopsCount: 0,
+          durationMin: seg.durMin + nextWaitMin,
+          adultFare: 0.0,
+          note: isBetweenTrains
+              ? formatTransferNote(
+                  walkMin: seg.durMin,
+                  walkDetailExtra: tunnelExtra,
+                )
+              : '港鐵站內長行人隧道（步行約 ${seg.durMin} 分鐘，不另收費）',
+          isTransferLeg: isBetweenTrains,
+          walkMin: seg.durMin,
+          walkDetailExtra: tunnelExtra,
+          estimatedWaitMin: isBetweenTrains ? nextWaitMin : null,
+          headwayHint: isBetweenTrains ? '港鐵班次' : null,
+        ));
+        continue;
+      }
+
+      final lineZh = TransitDatabase.mtrLineNames[seg.line] ?? seg.line;
+      final lineEstWait = _estimateMtrWaitMinutes(refTime, line: seg.line);
+      double legAdultFare = 0.0;
+      MtrFareTuple? legTuple;
+      if (hasAel) {
+        if (seg.line == 'AEL') {
+          legTuple = aelFareTuple(fromS.stopId, toS.stopId);
+          legAdultFare = legTuple.adult;
+        } else if (!assignedDomesticFare) {
+          assignedDomesticFare = true;
+          if (domesticExactFare != null) {
+            legAdultFare = domesticExactFare.adult;
+            legTuple = domesticExactFare;
+          } else {
+            legAdultFare = domesticFallbackFare;
+          }
+        }
+      } else if (legs.where((l) => l.mode == TransportMode.mtr).isEmpty) {
+        if (exactFare != null) {
+          legAdultFare = exactFare.adult;
+          legTuple = exactFare;
+        } else {
+          legAdultFare = double.parse(
+            (4.9 + seg.stopsCnt * 1.1).clamp(4.9, 25.0).toStringAsFixed(1),
+          );
+        }
+      }
+
+      legs.add(RouteLeg(
+        mode: TransportMode.mtr,
+        routeNo: seg.line,
+        routeDisplay: lineZh,
+        fromName: '${fromS.nameZh}站',
+        toName: '${toS.nameZh}站',
+        stopsCount: seg.stopsCnt,
+        durationMin: seg.durMin,
+        adultFare: legAdultFare,
+        mtrLine: seg.line,
+        mtrFromSta: fromS.stopId,
+        mtrToSta: toS.stopId,
+        bound: seg.bound,
+        exactMtrFare: legTuple,
+        note: '$lineZh（共 ${seg.stopsCnt} 個站）',
+        estimatedWaitMin: lineEstWait,
+        headwayHint: '港鐵班次',
+      ));
+
+      // Always add an explicit in-station transfer leg so leg durations ALWAYS equal totalTimeMin!
+      final hasNextSeg = sIdx + 1 < rawSegments.length;
+      if (hasNextSeg && !rawSegments[sIdx + 1].isWalk) {
+        final nextLine = rawSegments[sIdx + 1].line;
+        final guide =
+            MtrGuideData.lookupInterchange(toS.stopId, seg.line, nextLine);
+        final nextWaitMin = _estimateMtrWaitMinutes(refTime, line: nextLine);
+        final xferExtra = guide.isCrossPlatform ? '同層對面月台' : '港鐵站內轉乘';
+        legs.add(RouteLeg(
+          mode: TransportMode.walk,
+          routeNo: '站內轉線',
+          routeDisplay: '站內轉線',
+          fromName: '${toS.nameZh}站（$lineZh）',
+          toName:
+              '${toS.nameZh}站（${TransitDatabase.mtrLineNames[nextLine] ?? nextLine}）',
+          stopsCount: 0,
+          durationMin: guide.walkMinutes + nextWaitMin,
+          adultFare: 0.0,
+          note: formatTransferNote(
+            walkMin: guide.walkMinutes,
+            walkDetailExtra: xferExtra,
+          ),
+          isTransferLeg: true,
+          walkMin: guide.walkMinutes,
+          walkDetailExtra: xferExtra,
+          estimatedWaitMin: nextWaitMin,
+          headwayHint: '港鐵班次',
+        ));
+      }
+    }
+
+    final totalRide = legs.fold<int>(0, (s, l) => s + l.durationMin);
+
+    return _MtrPathResult(
+      legs: legs,
+      totalRideMin: totalRide,
+      fareTuple: exactFare,
+    );
+  }
+
+
+  static bool isLegRestricted({
+    required RouteLeg leg,
+    required TransitPlace origin,
+    required TransitPlace dest,
+    required TransitDatabase db,
+    PassengerType passengerType = PassengerType.adult,
+    PaymentMethod paymentMethod = PaymentMethod.octopus,
+  }) {
+    if (leg.mode == TransportMode.walk) return false;
+
+    final zs = ZoneService.instance;
+    final oz = zs.zoneOf(origin.lat, origin.lng);
+    final dz = zs.zoneOf(dest.lat, dest.lng);
+
+    // R7: Flat concession fare (elderly Octopus on non-excluded routes) -> no restriction
+    if (passengerType == PassengerType.elderly &&
+        paymentMethod == PaymentMethod.octopus) {
+      if (leg.mode == TransportMode.mtr) {
+        if (leg.mtrLine != 'AEL') return false;
+      } else if (!FareCalculator.isElderlyConcessionExcluded(leg)) {
+        return false;
+      }
+    }
+
+    // R5: Exempt ordinary MTR lines (only AEL is restricted by R3)
+    if (leg.mode == TransportMode.mtr) {
+      if (leg.mtrLine == 'AEL') {
+        final destInAp = zs.isInAirportArea(
+          dest.lat,
+          dest.lng,
+          nameZh: dest.nameZh,
+          nameEn: dest.nameEn,
+        );
+        return !destInAp;
+      }
+      return false;
+    }
+
+    final rIdx = leg.routeIdx;
+    if (rIdx == null || rIdx < 0 || rIdx >= db.routes.length) return false;
+    final r = db.routes[rIdx];
+    final flags = zs.flagsForRoute(rIdx);
+
+    // R3: Airport bus restriction (applies even for mixed zones R8)
+    final destInAp = zs.isInAirportArea(
+      dest.lat,
+      dest.lng,
+      nameZh: dest.nameZh,
+      nameEn: dest.nameEn,
+    );
+    if (!destInAp && (flags?.isAirport ?? false)) {
+      final lastStop =
+          r.stopIndices.isNotEmpty ? db.stops[r.stopIndices.last] : null;
+      final routeDestInAp = lastStop != null &&
+          zs.isInAirportArea(
+            lastStop.lat,
+            lastStop.lng,
+            nameZh: r.destZh,
+          );
+      if (routeDestInAp) return true;
+    }
+
+    // R4: Border bus restriction (applies even for mixed zones R8)
+    final destInBd = zs.isInBorderArea(
+      dest.lat,
+      dest.lng,
+      nameZh: dest.nameZh,
+      nameEn: dest.nameEn,
+    );
+    if (!destInBd && (flags?.isBorder ?? false)) {
+      final lastStop =
+          r.stopIndices.isNotEmpty ? db.stops[r.stopIndices.last] : null;
+      final routeDestInBd = lastStop != null &&
+          zs.isInBorderArea(
+            lastStop.lat,
+            lastStop.lng,
+            nameZh: r.destZh,
+          );
+      if (routeDestInBd) return true;
+    }
+
+    // R6: Island-exempt endpoints skip R1 & R2
+    final exempt = zs.isIslandExempt(
+          origin.lat,
+          origin.lng,
+          nameZh: origin.nameZh,
+          nameEn: origin.nameEn,
+        ) ||
+        zs.isIslandExempt(
+          dest.lat,
+          dest.lng,
+          nameZh: dest.nameZh,
+          nameEn: dest.nameEn,
+        );
+    if (exempt) return false;
+
+    // R8: Mixed zones have no hard harbour restriction
+    if (oz != dz) return false;
+
+    // R1 (oz == A && dz == A) & R2 (oz == B && dz == B)
+    final isCrossHarbour = flags?.isCrossHarbour ?? false;
+    if (!isCrossHarbour) {
+      // Also check if any stop in this leg enters the opposite zone
+      final sIdx = leg.stopIdx;
+      if (sIdx != null) {
+        final bPos = r.stopIndices.indexOf(sIdx);
+        if (bPos != -1) {
+          final aPos = min(r.stopIndices.length - 1, bPos + leg.stopsCount);
+          for (int k = bPos; k <= aPos; k++) {
+            final s = db.stops[r.stopIndices[k]];
+            if (zs.zoneOf(s.lat, s.lng) != oz) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    // Cross-harbour bus: check direction using route destination zone & ha
+    final lastStop =
+        r.stopIndices.isNotEmpty ? db.stops[r.stopIndices.last] : null;
+    final routeDestZone =
+        lastStop != null ? zs.zoneOf(lastStop.lat, lastStop.lng) : oz;
+    // If route's destination is in the opposite zone, it's heading toward
+    // the tunnel (high full-fare pre-crossing section) -> exclude!
+    if (routeDestZone != oz) return true;
+
+    // If route's destination is in the same zone (post-crossing), check whether
+    // the boarding stop is before or after the harbour crossing (ha).
+    final ha = flags?.harbourCrossAfterStopPos ?? -1;
+    final sIdx = leg.stopIdx;
+    if (ha > 0 && sIdx != null) {
+      final bPos = r.stopIndices.indexOf(sIdx);
+      if (bPos != -1 && bPos < ha) return true;
+    }
+    return false;
+  }
+
+  static bool _isLegRestrictedFast({
+    required RouteLeg leg,
+    required TransitDatabase db,
+    required ZoneService zs,
+    required bool ozIsB,
+    required bool dzIsB,
+    required bool destInAp,
+    required bool destInBd,
+    required bool isExempt,
+    required PassengerType passengerType,
+    required PaymentMethod paymentMethod,
+  }) {
+    if (leg.mode == TransportMode.walk) return false;
+
+    // R7: Flat concession fare (elderly Octopus on non-excluded routes) -> no restriction
+    if (passengerType == PassengerType.elderly &&
+        paymentMethod == PaymentMethod.octopus) {
+      if (leg.mode == TransportMode.mtr) {
+        if (leg.mtrLine != 'AEL') return false;
+      } else if (!FareCalculator.isElderlyConcessionExcluded(leg)) {
+        return false;
+      }
+    }
+
+    // R5: Exempt ordinary MTR lines (only AEL is restricted by R3)
+    if (leg.mode == TransportMode.mtr) {
+      return leg.mtrLine == 'AEL' && !destInAp;
+    }
+
+    final rIdx = leg.routeIdx;
+    if (rIdx == null || rIdx < 0 || rIdx >= db.routes.length) return false;
+    final r = db.routes[rIdx];
+    final flags = zs.flagsForRoute(rIdx);
+
+    // R3: Airport bus restriction (applies even for mixed zones R8)
+    if (!destInAp && (flags?.isAirport ?? false)) {
+      if (r.stopIndices.isNotEmpty &&
+          zs.stopInAirportArea(r.stopIndices.last)) {
+        return true;
+      }
+    }
+
+    // R4: Border bus restriction (applies even for mixed zones R8)
+    if (!destInBd && (flags?.isBorder ?? false)) {
+      if (r.stopIndices.isNotEmpty &&
+          zs.stopInBorderArea(r.stopIndices.last)) {
+        return true;
+      }
+    }
+
+    // R6: Island-exempt endpoints skip R1 & R2
+    if (isExempt) return false;
+
+    // R8: Mixed zones have no hard harbour restriction
+    if (ozIsB != dzIsB) return false;
+
+    // R1 (oz == A && dz == A) & R2 (oz == B && dz == B)
+    final isCrossHarbour = flags?.isCrossHarbour ?? false;
+    if (!isCrossHarbour) {
+      final sIdx = leg.stopIdx;
+      if (sIdx != null) {
+        final bPos = r.stopIndices.indexOf(sIdx);
+        if (bPos != -1) {
+          final aPos = min(r.stopIndices.length - 1, bPos + leg.stopsCount);
+          for (int k = bPos; k <= aPos; k++) {
+            if (zs.stopIsZoneB(r.stopIndices[k]) != ozIsB) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    // Cross-harbour bus: check direction using route destination zone & ha
+    final routeDestIsB = r.stopIndices.isNotEmpty
+        ? zs.stopIsZoneB(r.stopIndices.last)
+        : ozIsB;
+    if (routeDestIsB != ozIsB) return true;
+
+    final ha = flags?.harbourCrossAfterStopPos ?? -1;
+    final sIdx = leg.stopIdx;
+    if (ha > 0 && sIdx != null) {
+      final bPos = r.stopIndices.indexOf(sIdx);
+      if (bPos != -1 && bPos < ha) return true;
+    }
+    return false;
+  }
+
+  static Future<List<RouteOption>> planRoutes(
+    TransitPlace origin,
+    TransitPlace dest, {
+    double searchRadiusMeters = 400,
+    DateTime? departureTimeHk,
+    PaymentMethod paymentMethod = PaymentMethod.octopus,
+    PassengerType passengerType = PassengerType.adult,
+    bool? avoidHighFareRoutesOverride,
+    Set<TransportMode>? enabledModes,
+    bool fetchLiveEta = true,
+    bool forceRefreshEta = false,
+    Future<List<EtaEntry>> Function(RouteLeg leg)? liveEtaFetcherOverride,
+  }) async {
+    if (enabledModes != null && enabledModes.isEmpty) {
+      return [];
+    }
+    final db = TransitDatabase.instance;
+    await db.ensureLoaded();
+    await ZoneService.instance.load();
+    await MtrStatusService.ensureLoaded();
+    await FerryFareService.instance.ensureLoaded();
+
+    bool isMtrLegInServiceHours(RouteLeg leg, DateTime boardTimeHk) {
+      if (leg.mode != TransportMode.mtr) return true;
+      final code = (leg.mtrLine ?? leg.routeNo).toUpperCase();
+      for (final line in MtrStatusService.lines) {
+        if (line.code.toUpperCase() == code) {
+          final b = (leg.bound ?? '').toUpperCase();
+          if (b == 'UT' || b == 'O' || b.endsWith('-UT')) {
+            return line.upWindow.isOpenAt(boardTimeHk);
+          }
+          if (b == 'DT' || b == 'I' || b.endsWith('-DT')) {
+            return line.downWindow.isOpenAt(boardTimeHk);
+          }
+          return MtrStatusService.isWithinServiceHours(line, boardTimeHk);
+        }
+      }
+      return true;
+    }
+
+    final depTime = departureTimeHk ?? TransitDatabase.nowHongKong();
+    final isNowQuery =
+        TransitDatabase.nowHongKong().difference(depTime).inMinutes.abs() <= 20;
+
+    final straightDist =
+        TransitDatabase.distanceMeters(origin.lat, origin.lng, dest.lat, dest.lng);
+    if (straightDist < 80) {
+      return [];
+    }
+
+    // Walking search radius supported up to 1 km (1000m)
+    final radius = searchRadiusMeters.clamp(150.0, 1000.0);
+    final isMtrOnly = enabledModes != null &&
+        enabledModes.length == 1 &&
+        enabledModes.contains(TransportMode.mtr);
+    final mtrRadius = isMtrOnly ? max(radius, 800.0) : radius;
+    final origNearby = db.findNearbyStops(origin.lat, origin.lng, radius);
+    final destNearby = db.findNearbyStops(dest.lat, dest.lng, radius);
+
+    final origDistMap = <int, double>{for (final e in origNearby) e.$1: e.$2};
+    final destDistMap = <int, double>{for (final e in destNearby) e.$1: e.$2};
+    if (origin.dbStopIdx != null) origDistMap[origin.dbStopIdx!] = 0.0;
+    if (dest.dbStopIdx != null) destDistMap[dest.dbStopIdx!] = 0.0;
+
+    final candidates = <RouteOption>[];
+    final seenSignatures = <String, RouteOption>{};
+    final fallbackSignatures = <String, RouteOption>{};
+    final applyHighFareRules =
+        avoidHighFareRoutesOverride ?? AppPrefs.instance.avoidHighFareRoutes;
+    final zs = ZoneService.instance;
+    bool ozIsB = false;
+    bool dzIsB = false;
+    bool destInAp = false;
+    bool destInBd = false;
+    bool isExempt = false;
+    if (applyHighFareRules) {
+      zs.precomputeForDatabase(db);
+      ozIsB = zs.zoneOf(origin.lat, origin.lng) == 'B';
+      dzIsB = zs.zoneOf(dest.lat, dest.lng) == 'B';
+      destInAp = zs.isInAirportArea(
+        dest.lat,
+        dest.lng,
+        nameZh: dest.nameZh,
+        nameEn: dest.nameEn,
+      );
+      destInBd = zs.isInBorderArea(
+        dest.lat,
+        dest.lng,
+        nameZh: dest.nameZh,
+        nameEn: dest.nameEn,
+      );
+      isExempt = zs.isIslandExempt(
+            origin.lat,
+            origin.lng,
+            nameZh: origin.nameZh,
+            nameEn: origin.nameEn,
+          ) ||
+          zs.isIslandExempt(
+            dest.lat,
+            dest.lng,
+            nameZh: dest.nameZh,
+            nameEn: dest.nameEn,
+          );
+    }
+
+    void addCandidate(String sig, RouteOption opt) {
+      var legBoardTime = depTime;
+      for (final leg in opt.legs) {
+        if (leg.mode == TransportMode.mtr &&
+            !isMtrLegInServiceHours(leg, legBoardTime)) {
+          return;
+        }
+        legBoardTime = legBoardTime.add(Duration(minutes: leg.durationMin));
+      }
+      bool hasRestricted = false;
+      if (applyHighFareRules) {
+        for (final leg in opt.legs) {
+          final restricted = zs.isPrecomputed
+              ? _isLegRestrictedFast(
+                  leg: leg,
+                  db: db,
+                  zs: zs,
+                  ozIsB: ozIsB,
+                  dzIsB: dzIsB,
+                  destInAp: destInAp,
+                  destInBd: destInBd,
+                  isExempt: isExempt,
+                  passengerType: passengerType,
+                  paymentMethod: paymentMethod,
+                )
+              : isLegRestricted(
+                  leg: leg,
+                  origin: origin,
+                  dest: dest,
+                  db: db,
+                  passengerType: passengerType,
+                  paymentMethod: paymentMethod,
+                );
+          if (restricted) {
+            hasRestricted = true;
+            break;
+          }
+        }
+      }
+      if (hasRestricted) {
+        final tagged = RouteOption(
+          id: opt.id,
+          title: opt.title,
+          legs: opt.legs,
+          totalTimeMin: opt.totalTimeMin,
+          originalAdultFare: opt.originalAdultFare,
+          discountedAdultFare: opt.discountedAdultFare,
+          discountDescription: opt.discountDescription,
+          hasLiveEta: opt.hasLiveEta,
+          isHigherFareFallback: true,
+        );
+        final exFb = fallbackSignatures[sig];
+        if (exFb == null || tagged.totalTimeMin < exFb.totalTimeMin) {
+          fallbackSignatures[sig] = tagged;
+        }
+        return;
+      }
+      final existing = seenSignatures[sig];
+      if (existing == null) {
+        seenSignatures[sig] = opt;
+        return;
+      }
+      final newScore = opt.totalTimeMin + opt.discountedAdultFare * 1.25;
+      final oldScore = existing.totalTimeMin + existing.discountedAdultFare * 1.25;
+      if (newScore < oldScore - 0.05 ||
+          ((newScore - oldScore).abs() <= 0.05 &&
+              opt.discountedAdultFare < existing.discountedAdultFare)) {
+        seenSignatures[sig] = opt;
+      }
+    }
+
+    // 0. DIRECT PUBLIC-STREET WALKING OPTION when destination is within 1 km
+    // (e.g. IFC -> Central Station is ~410m via public footbridge/streets, NOT paid MTR tunnel!)
+    if (straightDist <= 1000) {
+      final walkLeg = _makeRealisticWalkLeg(
+        fromName: origin.nameZh,
+        toName: dest.nameZh,
+        fromLat: origin.lat,
+        fromLng: origin.lng,
+        toLat: dest.lat,
+        toLng: dest.lng,
+        overrideStraightMeters: straightDist,
+        prefix: '經公眾街道／行人天橋直達',
+      );
+      addCandidate(
+        'WALK_DIRECT',
+        RouteOption(
+          id: 'walk-direct',
+          title: '直接步行前往（免費）',
+          legs: [walkLeg],
+          totalTimeMin: walkLeg.durationMin,
+          originalAdultFare: 0.0,
+          discountedAdultFare: 0.0,
+        ),
+      );
+    }
+
+    final depMin = depTime.hour * 60 + depTime.minute;
+    final mtrOperating = depMin >= 345 || depMin <= 65;
+
+    // A. MTR ROUTING (requires at least 1 actual MTR train ride; never paid-area walk only!)
+    final origMtrs = mtrOperating
+        ? _findNearbyMtrByExit(db, origin.lat, origin.lng, mtrRadius).take(3).toList()
+        : <(int, double, MtrExitInfo?)>[];
+    final destMtrs = mtrOperating
+        ? _findNearbyMtrByExit(db, dest.lat, dest.lng, mtrRadius).take(3).toList()
+        : <(int, double, MtrExitInfo?)>[];
+
+    if (mtrOperating && origin.dbStopIdx != null && db.stops[origin.dbStopIdx!].isMtr) {
+      if (!origMtrs.any((e) => e.$1 == origin.dbStopIdx!)) {
+        origMtrs.insert(0, (origin.dbStopIdx!, 0.0, null));
+      }
+    }
+    if (mtrOperating && dest.dbStopIdx != null && db.stops[dest.dbStopIdx!].isMtr) {
+      if (!destMtrs.any((e) => e.$1 == dest.dbStopIdx!)) {
+        destMtrs.insert(0, (dest.dbStopIdx!, 0.0, null));
+      }
+    }
+
+    for (final om in origMtrs) {
+      for (final dm in destMtrs) {
+        if (om.$1 == dm.$1) continue;
+        // Skip trivial MTR trip if total walk to/from stations exceeds direct walk
+        if (straightDist < 900 && (om.$2 + dm.$2) >= straightDist * 0.95) {
+          continue;
+        }
+        final mtrPath = _findMtrPath(db, om.$1, dm.$1, depTime: depTime);
+        if (mtrPath == null) continue;
+
+        final origMtrStop = db.stops[om.$1];
+        final destMtrStop = db.stops[dm.$1];
+        final legs = <RouteLeg>[];
+        if (_needsMtrAccessWalk(om.$2, origMtrStop.stopId)) {
+          final exitLabel = '';
+          legs.add(_makeRealisticWalkLeg(
+            fromName: origin.nameZh,
+            toName: '${origMtrStop.nameZh}站$exitLabel',
+            fromLat: origin.lat,
+            fromLng: origin.lng,
+            toLat: om.$3?.lat ?? origMtrStop.lat,
+            toLng: om.$3?.lng ?? origMtrStop.lng,
+            overrideStraightMeters: om.$2,
+            mtrStationCode: origMtrStop.stopId,
+            prefix: '往港鐵${origMtrStop.nameZh}站$exitLabel',
+          ));
+        }
+        legs.addAll(mtrPath.legs);
+        if (_needsMtrAccessWalk(dm.$2, destMtrStop.stopId)) {
+          final exitLabel = '';
+          legs.add(_makeRealisticWalkLeg(
+            fromName: '${destMtrStop.nameZh}站$exitLabel',
+            toName: dest.nameZh,
+            fromLat: dm.$3?.lat ?? destMtrStop.lat,
+            fromLng: dm.$3?.lng ?? destMtrStop.lng,
+            toLat: dest.lat,
+            toLng: dest.lng,
+            overrideStraightMeters: dm.$2,
+            mtrStationCode: destMtrStop.stopId,
+            prefix: '出站步行往目的地',
+          ));
+        }
+
+        final bbi = FareCalculator.calculateAdultWithBbi(
+          legs,
+          paymentMethod: paymentMethod,
+        );
+        // Exact sum of all leg durations — zero hidden mystery minutes!
+        final totalMin = legs.fold<int>(0, (s, l) => s + l.durationMin);
+        final lineSeq = mtrPath.legs
+            .where((l) => l.mode == TransportMode.mtr)
+            .map((l) => l.routeDisplay)
+            .join(' → ');
+        if (lineSeq.isEmpty) continue;
+
+        addCandidate(
+          'MTR|$lineSeq',
+          RouteOption(
+            id: 'mtr-${om.$1}-${dm.$1}',
+            title: '港鐵 $lineSeq',
+            legs: legs,
+            totalTimeMin: totalMin,
+            originalAdultFare: bbi.originalFare,
+            discountedAdultFare: bbi.discountedFare,
+            discountDescription: bbi.description,
+          ),
+        );
+      }
+    }
+
+    bool routeModeAllowed(DbRoute r) {
+      if (enabledModes == null || enabledModes.isEmpty) return true;
+      if (r.mode == TransportMode.kmbCtb || _isJointKmbCtbRoute(db, r)) {
+        return enabledModes.contains(TransportMode.kmb) ||
+            enabledModes.contains(TransportMode.ctb);
+      }
+      return enabledModes.contains(r.mode);
+    }
+
+    // Filter to ONLY routes operating at depTime, allowed by enabledModes, and boardable at sIdx
+    final origRouteIndices = <int>{};
+    for (final sIdx in origDistMap.keys) {
+      for (final rIdx in db.stopToRoutes[sIdx]) {
+        final r = db.routes[rIdx];
+        if (r.mode != TransportMode.mtr &&
+            routeModeAllowed(r) &&
+            r.boardableAt(sIdx) &&
+            db.isRouteOperating(r, depTime)) {
+          origRouteIndices.add(rIdx);
+        }
+      }
+    }
+    final destRouteIndices = <int>{};
+    for (final sIdx in destDistMap.keys) {
+      for (final rIdx in db.stopToRoutes[sIdx]) {
+        final r = db.routes[rIdx];
+        if (r.mode != TransportMode.mtr &&
+            routeModeAllowed(r) &&
+            db.isRouteOperating(r, depTime)) {
+          destRouteIndices.add(rIdx);
+        }
+      }
+    }
+
+    // B. DIRECT OPERATING BUS / GMB ROUTES
+    final directRouteIndices = origRouteIndices.intersection(destRouteIndices);
+    for (final rIdx in directRouteIndices) {
+      final r = db.routes[rIdx];
+
+      int bestI = -1;
+      int bestJ = -1;
+      double bestScore = 1e18;
+
+      for (int i = 0; i < r.stopIndices.length; i++) {
+        final sIdx = r.stopIndices[i];
+        if (db.stops[sIdx].nameZh.contains('落客站')) continue;
+        final dOrig = origDistMap[sIdx];
+        if (dOrig == null) continue;
+        for (int j = i + 1; j < r.stopIndices.length; j++) {
+          final dDest = destDistMap[r.stopIndices[j]];
+          if (dDest == null) continue;
+          final ride = _segmentRideMinutes(db, r, i, j);
+          final score = (dOrig + dDest) * 4.5 / 55.0 + ride;
+          if (score < bestScore) {
+            bestScore = score;
+            bestI = i;
+            bestJ = j;
+          }
+        }
+      }
+
+      if (bestI == -1 || bestJ == -1) continue;
+
+      final sFrom = db.stops[r.stopIndices[bestI]];
+      final sTo = db.stops[r.stopIndices[bestJ]];
+      final dOrig = origDistMap[sFrom.idx]!;
+      final dDest = destDistMap[sTo.idx]!;
+
+      // Skip absurd bus rides where walking to/from stops is already as far as walking straight there!
+      if (straightDist < 900 && (dOrig + dDest) >= straightDist * 0.95) {
+        continue;
+      }
+
+      final rideMin = _segmentRideMinutes(db, r, bestI, bestJ);
+      final (fare, fullFare, lrtTuple) =
+          _resolveDbLegFare(db, r, bestI, bestJ);
+      if (fare <= 0) continue;
+
+      final legs = <RouteLeg>[];
+      if (dOrig > 45) {
+        legs.add(_makeRealisticWalkLeg(
+          fromName: origin.nameZh,
+          toName: sFrom.nameZh,
+          fromLat: origin.lat,
+          fromLng: origin.lng,
+          toLat: sFrom.lat,
+          toLng: sFrom.lng,
+          overrideStraightMeters: dOrig,
+          prefix: '往車站',
+        ));
+      }
+
+      final isJoint = _isJointKmbCtbRoute(db, r);
+      final modeLabel = isJoint ? '九巴/城巴' : r.mode.label;
+      final modeKey = _busModeDedupKey(db, r);
+
+      legs.add(RouteLeg(
+        mode: isJoint ? TransportMode.kmbCtb : r.mode,
+        routeIdx: r.idx,
+        stopIdx: sFrom.idx,
+        routeNo: r.routeNo,
+        routeDisplay: '$modeLabel ${r.routeNo}',
+        fromName: sFrom.nameZh,
+        toName: sTo.nameZh,
+        stopsCount: bestJ - bestI,
+        durationMin: rideMin,
+        adultFare: fare,
+        fullAdultFare: fullFare,
+        stopId: sFrom.stopId,
+        bound: r.bound,
+        serviceType: r.serviceType,
+        gtfsId: r.gtfsId,
+        note: '往 ${r.destZh}（途經 ${bestJ - bestI} 個站 · ${r.scheduleSummary}）',
+      ));
+
+      if (dDest > 45) {
+        legs.add(_makeRealisticWalkLeg(
+          fromName: sTo.nameZh,
+          toName: dest.nameZh,
+          fromLat: sTo.lat,
+          fromLng: sTo.lng,
+          toLat: dest.lat,
+          toLng: dest.lng,
+          overrideStraightMeters: dDest,
+          prefix: '落車往目的地',
+        ));
+      }
+
+      final totalMin = legs.fold<int>(0, (s, l) => s + l.durationMin);
+      addCandidate(
+        'DIRECT|$modeKey|${r.routeNo}|${r.destZh}',
+        RouteOption(
+          id: 'dir-$rIdx-$bestI-$bestJ',
+          title: '$modeLabel ${r.routeNo}（往${r.destZh}）直達',
+          legs: legs,
+          totalTimeMin: totalMin,
+          originalAdultFare: fare,
+          discountedAdultFare: fare,
+        ),
+      );
+    }
+
+    // C & D: 1-TRANSFER ROUTES (only for trips >= 650m; never suggest 2-vehicle transfers for short walks!)
+    final maxDetourDist = straightDist * 1.45 + 2200.0;
+
+    bool isCircularRoute(DbRoute r) =>
+        r.destZh.contains('循環') ||
+        (r.stopIndices.length >= 2 && r.stopIndices.first == r.stopIndices.last);
+
+    /// Returns valid boarding positions (never the final terminus).
+    /// For circular routes, returns best stop in BOTH outbound half and return half
+    /// so boarding near the terminus never traps a passenger at the end of the loop.
+    List<(int pos, double walkM)> findBoardPositions(
+      DbRoute r, {
+      required bool scoreWithFare,
+    }) {
+      final n = r.stopIndices.length;
+      if (n < 2) return const [];
+      if (!isCircularRoute(r)) {
+        int bestPos = -1;
+        double bestScore = 1e9;
+        double bestWalk = 1e9;
+        for (int i = 0; i < n - 1; i++) {
+          final sIdx = r.stopIndices[i];
+          if (db.stops[sIdx].nameZh.contains('落客站')) continue;
+          final d = origDistMap[sIdx];
+          if (d == null) continue;
+          final sc = scoreWithFare
+              ? d / 55.0 + r.fareAtPosition(i) * 1.1
+              : d;
+          if (sc < bestScore) {
+            bestScore = sc;
+            bestPos = i;
+            bestWalk = d;
+          }
+        }
+        return bestPos == -1 ? const [] : [(bestPos, bestWalk)];
+      }
+
+      final mid = n ~/ 2;
+      final out = <(int, double)>[];
+      for (final (start, end) in [(0, mid), (mid, n - 1)]) {
+        int bestPos = -1;
+        double bestScore = 1e9;
+        double bestWalk = 1e9;
+        for (int i = start; i < end; i++) {
+          final sIdx = r.stopIndices[i];
+          if (db.stops[sIdx].nameZh.contains('落客站')) continue;
+          final d = origDistMap[sIdx];
+          if (d == null) continue;
+          final sc = scoreWithFare
+              ? d / 55.0 + r.fareAtPosition(i) * 1.1
+              : d;
+          if (sc < bestScore) {
+            bestScore = sc;
+            bestPos = i;
+            bestWalk = d;
+          }
+        }
+        if (bestPos != -1) out.add((bestPos, bestWalk));
+      }
+      return out;
+    }
+
+    /// Returns valid alighting positions (NEVER index 0!).
+    /// For circular routes (166 HK routes like 296A/98/98A where stop[0] == stop.last),
+    /// returns best alighting stop in BOTH outbound half (1..mid) and return half (mid+1..n-1)
+    /// so returning to the terminus is never discarded!
+    List<(int pos, double walkM)> findAlightPositions(DbRoute r) {
+      final n = r.stopIndices.length;
+      if (n < 2) return const [];
+      if (!isCircularRoute(r)) {
+        int bestPos = -1;
+        double bestWalk = 1e9;
+        for (int j = 1; j < n; j++) {
+          final d = destDistMap[r.stopIndices[j]];
+          if (d != null && d < bestWalk) {
+            bestWalk = d;
+            bestPos = j;
+          }
+        }
+        return bestPos == -1 ? const [] : [(bestPos, bestWalk)];
+      }
+
+      final mid = n ~/ 2;
+      final out = <(int, double)>[];
+      for (final (start, end) in [(1, mid + 1), (mid + 1, n)]) {
+        int bestPos = -1;
+        double bestWalk = 1e9;
+        for (int j = start; j < end; j++) {
+          final d = destDistMap[r.stopIndices[j]];
+          if (d != null && d < bestWalk) {
+            bestWalk = d;
+            bestPos = j;
+          }
+        }
+        if (bestPos != -1) out.add((bestPos, bestWalk));
+      }
+      return out;
+    }
+
+    if (straightDist >= 650 &&
+        destMtrs.isNotEmpty &&
+        !(origMtrs.isNotEmpty && origMtrs.first.$2 <= 450)) {
+      final mtrWaitMin = _estimateMtrWaitMinutes(depTime);
+      for (final dm in destMtrs.take(2)) {
+        final destMtrStop = db.stops[dm.$1];
+        for (final rIdx in origRouteIndices) {
+          final r = db.routes[rIdx];
+          final modeKey = _busModeDedupKey(db, r);
+          for (final (boardPos, boardWalk) in findBoardPositions(r, scoreWithFare: false)) {
+            final sFrom = db.stops[r.stopIndices[boardPos]];
+            final (fare1, fullFare1, lrtTuple1) =
+                _resolveDbLegFare(db, r, boardPos, r.stopIndices.length - 1);
+            if (fare1 <= 0) continue;
+
+            // Track 4 candidate categories:
+            // 1) quickest-boarding MTR station
+            // 2) station closest to destination (cheapest MTR fare)
+            // 3) station with direct single-line MTR ride to dm.$1 (no in-station transfer)
+            // 4) station with official Bus<->MTR BBI discount
+            int fastAlightPos = -1, fastMtrIdx = -1, fastScore = 1 << 30;
+            double fastDist = 1e9;
+            MtrExitInfo? fastExit;
+
+            int cheapAlightPos = -1, cheapMtrIdx = -1;
+            double cheapDistToDest = 1e9, cheapWalkDist = 1e9;
+            MtrExitInfo? cheapExit;
+
+            int directAlightPos = -1, directMtrIdx = -1, directScore = 1 << 30;
+            double directDist = 1e9;
+            MtrExitInfo? directExit;
+
+            int bbiAlightPos = -1, bbiMtrIdx = -1, bbiScore = 1 << 30;
+            double bbiDist = 1e9;
+            MtrExitInfo? bbiExit;
+
+            for (int k = boardPos + 1; k < r.stopIndices.length; k++) {
+              final s = db.stops[r.stopIndices[k]];
+              final busSegmentDist = TransitDatabase.distanceMeters(
+                sFrom.lat,
+                sFrom.lng,
+                s.lat,
+                s.lng,
+              );
+              if (busSegmentDist < 400) continue;
+              final distToDest = TransitDatabase.distanceMeters(s.lat, s.lng, dest.lat, dest.lng);
+              final viaDist =
+                  TransitDatabase.distanceMeters(origin.lat, origin.lng, s.lat, s.lng) + distToDest;
+              if (viaDist > maxDetourDist) continue;
+              final nearMtr = _findNearbyMtrByExit(db, s.lat, s.lng, 300);
+              if (nearMtr.isEmpty) continue;
+              final ride1 = _segmentRideMinutes(db, r, boardPos, k);
+              if (ride1 > 48) continue;
+
+              for (final nearEntry in nearMtr.take(2)) {
+                final mIdx = nearEntry.$1;
+                if (mIdx == dm.$1) continue;
+                final walkD = nearEntry.$2;
+                final exitInfo = nearEntry.$3;
+                final mtrStop = db.stops[mIdx];
+                final origToMtrStation = TransitDatabase.distanceMeters(
+                  origin.lat,
+                  origin.lng,
+                  mtrStop.lat,
+                  mtrStop.lng,
+                );
+                final origToMtrExit = exitInfo != null
+                    ? TransitDatabase.distanceMeters(
+                        origin.lat,
+                        origin.lng,
+                        exitInfo.lat,
+                        exitInfo.lng,
+                      )
+                    : origToMtrStation;
+                final origToMtrDist = min(origToMtrStation, origToMtrExit);
+                if (origToMtrDist <= 600 || origToMtrDist <= boardWalk + 200) {
+                  continue;
+                }
+                final score = ride1 + _quickWalkMinutes(walkD) + mtrWaitMin;
+
+                if (score < fastScore) {
+                  fastScore = score;
+                  fastAlightPos = k;
+                  fastMtrIdx = mIdx;
+                  fastDist = walkD;
+                  fastExit = exitInfo;
+                }
+                if (distToDest < cheapDistToDest) {
+                  cheapDistToDest = distToDest;
+                  cheapAlightPos = k;
+                  cheapMtrIdx = mIdx;
+                  cheapWalkDist = walkD;
+                  cheapExit = exitInfo;
+                }
+                if (score < directScore &&
+                    _sharesDirectMtrLine(db, mIdx, dm.$1)) {
+                  directScore = score;
+                  directAlightPos = k;
+                  directMtrIdx = mIdx;
+                  directDist = walkD;
+                  directExit = exitInfo;
+                }
+                if (score < bbiScore &&
+                    (r.mode == TransportMode.gmb ||
+                        BbiRuleEngine.instance.hasMtrBbiAtStation(
+                          r.routeNo,
+                          r.mode,
+                          db.stops[mIdx].nameZh,
+                        ))) {
+                  bbiScore = score;
+                  bbiAlightPos = k;
+                  bbiMtrIdx = mIdx;
+                  bbiDist = walkD;
+                  bbiExit = exitInfo;
+                }
+              }
+            }
+
+            final picks = <(int alightPos, int mtrIdx, double walkM, MtrExitInfo? exit)>[];
+            final seenMtrPicks = <int>{};
+            void addPick(int pos, int mIdx, double wM, MtrExitInfo? ex) {
+              if (pos != -1 && mIdx != -1 && seenMtrPicks.add(mIdx)) {
+                picks.add((pos, mIdx, wM, ex));
+              }
+            }
+
+            addPick(fastAlightPos, fastMtrIdx, fastDist, fastExit);
+            addPick(cheapAlightPos, cheapMtrIdx, cheapWalkDist, cheapExit);
+            addPick(directAlightPos, directMtrIdx, directDist, directExit);
+            addPick(bbiAlightPos, bbiMtrIdx, bbiDist, bbiExit);
+
+            for (final pick in picks) {
+              final bestAlightPos = pick.$1;
+              final bestMtrIdx = pick.$2;
+              final bestBusToMtrDist = pick.$3;
+              final bestTransferExit = pick.$4;
+              final mtrPath = _findMtrPath(db, bestMtrIdx, dm.$1, depTime: depTime);
+              if (mtrPath == null) continue;
+
+              final sAlight = db.stops[r.stopIndices[bestAlightPos]];
+              final mtrBoardStop = db.stops[bestMtrIdx];
+              final ride1 = _segmentRideMinutes(db, r, boardPos, bestAlightPos);
+              final wait1Min = _estimateTransferWaitMinutes(r, depTime);
+
+              final isJoint1 = _isJointKmbCtbRoute(db, r);
+              final mode1 = isJoint1 ? TransportMode.kmbCtb : r.mode;
+              final label1 = isJoint1 ? '九巴/城巴' : r.mode.label;
+
+              final legs = <RouteLeg>[];
+              if (boardWalk > 45) {
+                legs.add(_makeRealisticWalkLeg(
+                  fromName: origin.nameZh,
+                  toName: sFrom.nameZh,
+                  fromLat: origin.lat,
+                  fromLng: origin.lng,
+                  toLat: sFrom.lat,
+                  toLng: sFrom.lng,
+                  overrideStraightMeters: boardWalk,
+                  prefix: '往車站',
+                ));
+              }
+              legs.add(RouteLeg(
+                mode: mode1,
+                routeIdx: r.idx,
+                stopIdx: sFrom.idx,
+                routeNo: r.routeNo,
+                routeDisplay: '$label1 ${r.routeNo}',
+                fromName: sFrom.nameZh,
+                toName: sAlight.nameZh,
+                stopsCount: bestAlightPos - boardPos,
+                durationMin: ride1,
+                adultFare: fare1,
+                fullAdultFare: fullFare1,
+                stopId: sFrom.stopId,
+                bound: r.bound,
+                serviceType: r.serviceType,
+                gtfsId: r.gtfsId,
+                note: '往 ${r.destZh}，於 ${sAlight.nameZh} 落車轉港鐵',
+                estimatedWaitMin: wait1Min,
+              ));
+              final exitSuffix =
+                  bestTransferExit != null ? '（${bestTransferExit.code} 出口）' : '';
+              final xferWalkLeg = _makeRealisticWalkLeg(
+                fromName: sAlight.nameZh,
+                toName: '${mtrBoardStop.nameZh}站$exitSuffix',
+                fromLat: sAlight.lat,
+                fromLng: sAlight.lng,
+                toLat: bestTransferExit?.lat ?? mtrBoardStop.lat,
+                toLng: bestTransferExit?.lng ?? mtrBoardStop.lng,
+                overrideStraightMeters: bestBusToMtrDist,
+                mtrStationCode: mtrBoardStop.stopId,
+                prefix: '巴士站往港鐵入閘',
+              );
+              final xferWalkMin = xferWalkLeg.walkMin ?? xferWalkLeg.durationMin;
+              legs.add(RouteLeg(
+                mode: TransportMode.walk,
+                routeNo: '步行',
+                routeDisplay: '步行',
+                fromName: xferWalkLeg.fromName,
+                toName: xferWalkLeg.toName,
+                stopsCount: 0,
+                durationMin: xferWalkMin + mtrWaitMin,
+                adultFare: 0.0,
+                note: formatTransferNote(
+                  walkMin: xferWalkMin,
+                  walkMeters: xferWalkLeg.walkMeters,
+                  walkDetailExtra: xferWalkLeg.walkDetailExtra,
+                  estimatedWaitMin: mtrWaitMin,
+                  headwayHint: '港鐵班次',
+                ),
+                isTransferLeg: true,
+                walkMin: xferWalkMin,
+                walkMeters: xferWalkLeg.walkMeters,
+                walkDetailExtra: xferWalkLeg.walkDetailExtra,
+                estimatedWaitMin: mtrWaitMin,
+                headwayHint: '港鐵班次',
+              ));
+              int mtrSegElapsed =
+                  legs.fold<int>(0, (s, l) => s + l.durationMin) + wait1Min;
+              bool mtrStillOperating = true;
+              for (final ml in mtrPath.legs) {
+                if (ml.mode == TransportMode.mtr) {
+                  final segBoardTime =
+                      depTime.add(Duration(minutes: mtrSegElapsed));
+                  final segBoardMin =
+                      segBoardTime.hour * 60 + segBoardTime.minute;
+                  if (!(segBoardMin >= 345 || segBoardMin <= 65)) {
+                    mtrStillOperating = false;
+                    break;
+                  }
+                  if (ml.routeIdx != null) {
+                    if (!db.isRouteOperating(
+                        db.routes[ml.routeIdx!], segBoardTime)) {
+                      mtrStillOperating = false;
+                      break;
+                    }
+                  } else {
+                    final lineCode = ml.mtrLine ?? ml.routeNo;
+                    final lineRoutes = db.routes.where(
+                      (rt) =>
+                          rt.mode == TransportMode.mtr &&
+                          rt.routeNo == lineCode,
+                    );
+                    if (lineRoutes.isNotEmpty &&
+                        !lineRoutes
+                            .any((rt) => db.isRouteOperating(rt, segBoardTime))) {
+                      mtrStillOperating = false;
+                      break;
+                    }
+                  }
+                }
+                mtrSegElapsed += ml.durationMin;
+              }
+              if (!mtrStillOperating) continue;
+
+              legs.addAll(mtrPath.legs);
+              if (_needsMtrAccessWalk(dm.$2, destMtrStop.stopId)) {
+                final exitLabel = '';
+                legs.add(_makeRealisticWalkLeg(
+                  fromName: '${destMtrStop.nameZh}站$exitLabel',
+                  toName: dest.nameZh,
+                  fromLat: dm.$3?.lat ?? destMtrStop.lat,
+                  fromLng: dm.$3?.lng ?? destMtrStop.lng,
+                  toLat: dest.lat,
+                  toLng: dest.lng,
+                  overrideStraightMeters: dm.$2,
+                  mtrStationCode: destMtrStop.stopId,
+                  prefix: '出站往目的地',
+                ));
+              }
+
+              final bbi = FareCalculator.calculateAdultWithBbi(
+                legs,
+                paymentMethod: paymentMethod,
+              );
+              final totalMin = legs.fold<int>(0, (s, l) => s + l.durationMin);
+              addCandidate(
+                'FEEDER_MTR|$modeKey|${r.routeNo}|${r.destZh}|$bestMtrIdx',
+                RouteOption(
+                  id: 'fm-$rIdx-$bestMtrIdx-${dm.$1}',
+                  title: '$label1 ${r.routeNo} → 港鐵（${mtrBoardStop.nameZh}站）',
+                  legs: legs,
+                  totalTimeMin: totalMin,
+                  originalAdultFare: bbi.originalFare,
+                  discountedAdultFare: bbi.discountedFare,
+                  discountDescription: bbi.description,
+                ),
+              );
+            }
+          }
+        }
+      }
+    }
+
+    if (straightDist >= 650 &&
+        origMtrs.isNotEmpty &&
+        !(destMtrs.isNotEmpty && destMtrs.first.$2 <= 450)) {
+      for (final om in origMtrs.take(2)) {
+        final origMtrStop = db.stops[om.$1];
+        for (final rIdx in destRouteIndices) {
+          final r = db.routes[rIdx];
+          final modeKey = _busModeDedupKey(db, r);
+          final wait2Min = _estimateTransferWaitMinutes(r, depTime);
+          for (final (alightPos, alightWalk) in findAlightPositions(r)) {
+            // Track 4 candidate categories:
+            // 1) shortest bus leg + walk
+            // 2) closest-to-origin MTR alight (cheapest MTR fare)
+            // 3) station with direct single-line MTR ride from om.$1 (no in-station transfer)
+            // 4) station with official MTR<->Bus/GMB BBI discount
+            int fastBoardPos = -1, fastMtrIdx = -1, fastRide2 = 1 << 30, fastScore = 1 << 30;
+            double fastDist = 1e9;
+            MtrExitInfo? fastExit;
+
+            int cheapBoardPos = -1, cheapMtrIdx = -1, cheapRide2 = 1 << 30;
+            double cheapDistFromOrig = 1e9, cheapWalkDist = 1e9;
+            MtrExitInfo? cheapExit;
+
+            int directBoardPos = -1, directMtrIdx = -1, directRide2 = 1 << 30, directScore = 1 << 30;
+            double directDist = 1e9;
+            MtrExitInfo? directExit;
+
+            int bbiBoardPos = -1, bbiMtrIdx = -1, bbiRide2 = 1 << 30, bbiScore = 1 << 30;
+            double bbiDist = 1e9;
+            MtrExitInfo? bbiExit;
+
+            final sAlightStop = db.stops[r.stopIndices[alightPos]];
+            for (int k = 0; k < alightPos; k++) {
+              final s = db.stops[r.stopIndices[k]];
+              if (s.nameZh.contains('落客站')) continue;
+              final busSegmentDist = TransitDatabase.distanceMeters(
+                s.lat,
+                s.lng,
+                sAlightStop.lat,
+                sAlightStop.lng,
+              );
+              if (busSegmentDist < 400) continue;
+              final distFromOrig = TransitDatabase.distanceMeters(origin.lat, origin.lng, s.lat, s.lng);
+              final viaDist =
+                  distFromOrig + TransitDatabase.distanceMeters(s.lat, s.lng, dest.lat, dest.lng);
+              if (viaDist > maxDetourDist) continue;
+              final nearMtr = _findNearbyMtrByExit(db, s.lat, s.lng, 300);
+              if (nearMtr.isEmpty) continue;
+              final ride2 = _segmentRideMinutes(db, r, k, alightPos);
+              if (ride2 > 48) continue;
+
+              for (final nearEntry in nearMtr.take(2)) {
+                final mIdx = nearEntry.$1;
+                if (mIdx == om.$1) continue;
+                final walkD = nearEntry.$2;
+                final exitInfo = nearEntry.$3;
+                final mtrStop = db.stops[mIdx];
+                final mtrToDestStation = TransitDatabase.distanceMeters(
+                  mtrStop.lat,
+                  mtrStop.lng,
+                  dest.lat,
+                  dest.lng,
+                );
+                final mtrToDestExit = exitInfo != null
+                    ? TransitDatabase.distanceMeters(
+                        exitInfo.lat,
+                        exitInfo.lng,
+                        dest.lat,
+                        dest.lng,
+                      )
+                    : mtrToDestStation;
+                final mtrToDestDist = min(mtrToDestStation, mtrToDestExit);
+                if (mtrToDestDist <= 600 || mtrToDestDist <= alightWalk + 200) {
+                  continue;
+                }
+                final score = ride2 + _quickWalkMinutes(walkD) + wait2Min;
+
+                if (score < fastScore) {
+                  fastScore = score;
+                  fastRide2 = ride2;
+                  fastBoardPos = k;
+                  fastMtrIdx = mIdx;
+                  fastDist = walkD;
+                  fastExit = exitInfo;
+                }
+                if (distFromOrig < cheapDistFromOrig) {
+                  cheapDistFromOrig = distFromOrig;
+                  cheapRide2 = ride2;
+                  cheapBoardPos = k;
+                  cheapMtrIdx = mIdx;
+                  cheapWalkDist = walkD;
+                  cheapExit = exitInfo;
+                }
+                if (score < directScore &&
+                    _sharesDirectMtrLine(db, om.$1, mIdx)) {
+                  directScore = score;
+                  directRide2 = ride2;
+                  directBoardPos = k;
+                  directMtrIdx = mIdx;
+                  directDist = walkD;
+                  directExit = exitInfo;
+                }
+                if (score < bbiScore &&
+                    (r.mode == TransportMode.gmb ||
+                        BbiRuleEngine.instance.hasMtrBbiAtStation(
+                          r.routeNo,
+                          r.mode,
+                          db.stops[mIdx].nameZh,
+                        ))) {
+                  bbiScore = score;
+                  bbiRide2 = ride2;
+                  bbiBoardPos = k;
+                  bbiMtrIdx = mIdx;
+                  bbiDist = walkD;
+                  bbiExit = exitInfo;
+                }
+              }
+            }
+
+            final picks = <(int boardPos, int mtrIdx, int ride2, double walkM, MtrExitInfo? exit)>[];
+            final seenMtrPicks = <int>{};
+            void addPick(int pos, int mIdx, int r2Min, double wM, MtrExitInfo? ex) {
+              if (pos != -1 && mIdx != -1 && seenMtrPicks.add(mIdx)) {
+                picks.add((pos, mIdx, r2Min, wM, ex));
+              }
+            }
+
+            addPick(fastBoardPos, fastMtrIdx, fastRide2, fastDist, fastExit);
+            addPick(cheapBoardPos, cheapMtrIdx, cheapRide2, cheapWalkDist, cheapExit);
+            addPick(directBoardPos, directMtrIdx, directRide2, directDist, directExit);
+            addPick(bbiBoardPos, bbiMtrIdx, bbiRide2, bbiDist, bbiExit);
+
+            final sAlight = db.stops[r.stopIndices[alightPos]];
+            for (final pick in picks) {
+              final bestBoardPos = pick.$1;
+              final bestMtrIdx = pick.$2;
+              final bestRide2 = pick.$3;
+              final bestMtrToBusDist = pick.$4;
+              final bestTransferExit = pick.$5;
+
+              final mtrPath = _findMtrPath(db, om.$1, bestMtrIdx, depTime: depTime);
+              if (mtrPath == null) continue;
+
+              final sBoard = db.stops[r.stopIndices[bestBoardPos]];
+              final mtrAlightStop = db.stops[bestMtrIdx];
+              final (fare2, fullFare2, lrtTuple2) =
+                  _resolveDbLegFare(db, r, bestBoardPos, alightPos);
+              if (fare2 <= 0) continue;
+
+              final isJoint2 = _isJointKmbCtbRoute(db, r);
+              final mode2 = isJoint2 ? TransportMode.kmbCtb : r.mode;
+              final label2 = isJoint2 ? '九巴/城巴' : r.mode.label;
+
+              final legs = <RouteLeg>[];
+              if (_needsMtrAccessWalk(om.$2, origMtrStop.stopId)) {
+                final exitLabel = '';
+                legs.add(_makeRealisticWalkLeg(
+                  fromName: origin.nameZh,
+                  toName: '${origMtrStop.nameZh}站$exitLabel',
+                  fromLat: origin.lat,
+                  fromLng: origin.lng,
+                  toLat: om.$3?.lat ?? origMtrStop.lat,
+                  toLng: om.$3?.lng ?? origMtrStop.lng,
+                  overrideStraightMeters: om.$2,
+                  mtrStationCode: origMtrStop.stopId,
+                  prefix: '往港鐵入閘',
+                ));
+              }
+              legs.addAll(mtrPath.legs);
+              final exitSuffix =
+                  bestTransferExit != null ? '（${bestTransferExit.code} 出口）' : '';
+              final xferWalkLeg = _makeRealisticWalkLeg(
+                fromName: '${mtrAlightStop.nameZh}站$exitSuffix',
+                toName: sBoard.nameZh,
+                fromLat: bestTransferExit?.lat ?? mtrAlightStop.lat,
+                fromLng: bestTransferExit?.lng ?? mtrAlightStop.lng,
+                toLat: sBoard.lat,
+                toLng: sBoard.lng,
+                overrideStraightMeters: bestMtrToBusDist,
+                mtrStationCode: mtrAlightStop.stopId,
+                prefix: '出閘往巴士／小巴站',
+              );
+              final xferWalkMin = xferWalkLeg.walkMin ?? xferWalkLeg.durationMin;
+              final headwayHint = r.estimatedHeadway(depTime);
+              legs.add(RouteLeg(
+                mode: TransportMode.walk,
+                routeNo: '步行',
+                routeDisplay: '步行',
+                fromName: xferWalkLeg.fromName,
+                toName: xferWalkLeg.toName,
+                stopsCount: 0,
+                durationMin: xferWalkMin + wait2Min,
+                adultFare: 0.0,
+                note: formatTransferNote(
+                  walkMin: xferWalkMin,
+                  walkMeters: xferWalkLeg.walkMeters,
+                  walkDetailExtra: xferWalkLeg.walkDetailExtra,
+                  estimatedWaitMin: wait2Min,
+                  headwayHint: headwayHint,
+                ),
+                isTransferLeg: true,
+                walkMin: xferWalkMin,
+                walkMeters: xferWalkLeg.walkMeters,
+                walkDetailExtra: xferWalkLeg.walkDetailExtra,
+                estimatedWaitMin: wait2Min,
+                headwayHint: headwayHint,
+              ));
+              final firstMtrWait = mtrPath.legs
+                      .firstWhere(
+                        (l) => l.mode == TransportMode.mtr,
+                        orElse: () => mtrPath.legs.first,
+                      )
+                      .estimatedWaitMin ??
+                  _estimateMtrWaitMinutes(depTime);
+              final elapsedBeforeBus2 =
+                  legs.fold<int>(0, (s, l) => s + l.durationMin) + firstMtrWait;
+              final bus2BoardTime =
+                  depTime.add(Duration(minutes: elapsedBeforeBus2));
+              if (!db.isRouteOperating(r, bus2BoardTime)) continue;
+
+              legs.add(RouteLeg(
+                mode: mode2,
+                routeIdx: r.idx,
+                stopIdx: sBoard.idx,
+                routeNo: r.routeNo,
+                routeDisplay: '$label2 ${r.routeNo}',
+                fromName: sBoard.nameZh,
+                toName: sAlight.nameZh,
+                stopsCount: alightPos - bestBoardPos,
+                durationMin: bestRide2,
+                adultFare: fare2,
+                fullAdultFare: fullFare2,
+                stopId: sBoard.stopId,
+                bound: r.bound,
+                serviceType: r.serviceType,
+                gtfsId: r.gtfsId,
+                note: '於 ${sBoard.nameZh} 轉乘往 ${r.destZh}',
+              ));
+              if (alightWalk > 45) {
+                legs.add(_makeRealisticWalkLeg(
+                  fromName: sAlight.nameZh,
+                  toName: dest.nameZh,
+                  fromLat: sAlight.lat,
+                  fromLng: sAlight.lng,
+                  toLat: dest.lat,
+                  toLng: dest.lng,
+                  overrideStraightMeters: alightWalk,
+                  prefix: '落車往目的地',
+                ));
+              }
+
+              final bbi = FareCalculator.calculateAdultWithBbi(
+                legs,
+                paymentMethod: paymentMethod,
+              );
+              final totalMin = legs.fold<int>(0, (s, l) => s + l.durationMin);
+              addCandidate(
+                'MTR_FEEDER|$bestMtrIdx|$modeKey|${r.routeNo}|${r.destZh}',
+                RouteOption(
+                  id: 'mf-${om.$1}-$bestMtrIdx-$rIdx',
+                  title: '港鐵 → $label2 ${r.routeNo}（${mtrAlightStop.nameZh}站）',
+                  legs: legs,
+                  totalTimeMin: totalMin,
+                  originalAdultFare: bbi.originalFare,
+                  discountedAdultFare: bbi.discountedFare,
+                  discountDescription: bbi.description,
+                ),
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // D. 1-TRANSFER OPERATING BUS / GMB -> BUS / GMB (complete cross-bay interchange & BBI-aware)
+    if (straightDist >= 650) {
+      final destReachableStops = <int, List<(int rIdx, int boardPos, int alightPos)>>{};
+      for (final rIdx in destRouteIndices) {
+        final r = db.routes[rIdx];
+        final alightList = findAlightPositions(r);
+        if (alightList.isEmpty) continue;
+        // Register each boarding stop k against the earliest valid alightPos > k
+        // (crucial for circular routes like 296A where stop[0] == stop[10]!).
+        final maxAlight = alightList.last.$1;
+        for (int k = 0; k < maxAlight; k++) {
+          final sIdx = r.stopIndices[k];
+          if (db.stops[sIdx].nameZh.contains('落客站')) continue;
+          int chosenAlight = -1;
+          for (final a in alightList) {
+            if (a.$1 > k) {
+              chosenAlight = a.$1;
+              break;
+            }
+          }
+          if (chosenAlight == -1) continue;
+          (destReachableStops[sIdx] ??= []).add((rIdx, k, chosenAlight));
+        }
+      }
+
+      // Cache nearby stops (320m covers adjacent HK bus hubs like 沙田站↔沙田市中心 195m,
+      // 屯門站↔屯門市中心, 荃灣站↔如心廣場, 旺角, 金鐘, 觀塘, plus tunnel interchanges)
+      final nearbyHubCache = <int, List<(int stopIdx, double distM)>>{};
+      List<(int stopIdx, double distM)> getNearbyForTransfer(int stopIdx) {
+        return nearbyHubCache.putIfAbsent(stopIdx, () {
+          final st = db.stops[stopIdx];
+          return db.findNearbyStops(st.lat, st.lng, 320);
+        });
+      }
+
+      for (final r1Idx in origRouteIndices) {
+        final r1 = db.routes[r1Idx];
+
+        for (final (board1, walk1) in findBoardPositions(r1, scoreWithFare: true)) {
+          final (fare1, fullFare1, lrtTuple1) =
+              _resolveDbLegFare(db, r1, board1, r1.stopIndices.length - 1);
+          if (fare1 <= 0) continue;
+
+          for (int k = board1 + 1; k < r1.stopIndices.length; k++) {
+          final midIdx = r1.stopIndices[k];
+          final midStop = db.stops[midIdx];
+          final viaDist =
+              TransitDatabase.distanceMeters(origin.lat, origin.lng, midStop.lat, midStop.lng) +
+                  TransitDatabase.distanceMeters(midStop.lat, midStop.lng, dest.lat, dest.lng);
+          if (viaDist > maxDetourDist) continue;
+
+          // Collect ALL reachable r2 routes across the exact stop AND adjacent interchange hubs (<=320m)
+          final bestPerR2 = <int, (int rIdx, int boardPos, int alightPos, double xferWalkM)>{};
+
+          void registerBay(List<(int rIdx, int boardPos, int alightPos)>? list, double bayDistM) {
+            if (list == null) return;
+            for (final item in list) {
+              final r2Idx = item.$1;
+              final existing = bestPerR2[r2Idx];
+              if (existing == null || bayDistM < existing.$4) {
+                bestPerR2[r2Idx] = (r2Idx, item.$2, item.$3, bayDistM);
+              }
+            }
+          }
+
+          registerBay(destReachableStops[midIdx], 0.0);
+          for (final nb in getNearbyForTransfer(midIdx)) {
+            if (nb.$1 == midIdx) continue;
+            registerBay(destReachableStops[nb.$1], nb.$2);
+          }
+
+          if (bestPerR2.isEmpty) continue;
+
+          final isShingMunStop = midStop.nameZh.contains('城門隧道');
+          final ride1 = _segmentRideMinutes(db, r1, board1, k);
+
+          // Evaluate ALL BBI-eligible connections PLUS top cheapest & fewest-stops non-BBI connections
+          // so cheap cross-operator transfers (e.g. KMB 263 -> CTB 580) are never truncated!
+          final bbiMatches = <(int rIdx, int boardPos, int alightPos, double xferWalkM)>[];
+          final nonBbiMatches = <(int rIdx, int boardPos, int alightPos, double xferWalkM)>[];
+          for (final m in bestPerR2.values) {
+            final r2 = db.routes[m.$1];
+            if (r2.routeNo == r1.routeNo) continue;
+
+            // Skip redundant Bus->Bus when r2 already passes near origin (before the transfer stop)
+            // or r1 already passes near destination (after board1), e.g. 37/30 -> 40 when 40 already
+            // stops at Kwai Fong Estate near Metroplaza.
+            bool r2AlreadyNearOrigin = false;
+            for (int j = 0; j < m.$2; j++) {
+              if (origDistMap.containsKey(r2.stopIndices[j])) {
+                r2AlreadyNearOrigin = true;
+                break;
+              }
+            }
+            if (r2AlreadyNearOrigin) continue;
+
+            bool r1AlreadyNearDest = false;
+            for (int j = board1 + 1; j < r1.stopIndices.length; j++) {
+              if (destDistMap.containsKey(r1.stopIndices[j])) {
+                r1AlreadyNearDest = true;
+                break;
+              }
+            }
+            if (r1AlreadyNearDest) continue;
+
+            final isBbi = (isShingMunStop &&
+                    r1.mode == TransportMode.kmb &&
+                    r2.mode == TransportMode.kmb) ||
+                BbiRuleEngine.instance.hasKmbRuleForPair(r1.routeNo, r2.routeNo);
+            if (isBbi) {
+              bbiMatches.add(m);
+            } else {
+              nonBbiMatches.add(m);
+            }
+          }
+
+          final selectedNonBbi = <(int rIdx, int boardPos, int alightPos, double xferWalkM)>[];
+          if (nonBbiMatches.length <= 24) {
+            selectedNonBbi.addAll(nonBbiMatches);
+          } else {
+            final pickedR2 = <int>{};
+            final byCheapestR2 = [...nonBbiMatches]
+              ..sort((a, b) {
+                final fa = db.routes[a.$1].fareAtPosition(a.$2);
+                final fb = db.routes[b.$1].fareAtPosition(b.$2);
+                final cmp = fa.compareTo(fb);
+                return cmp != 0 ? cmp : (a.$3 - a.$2).compareTo(b.$3 - b.$2);
+              });
+            for (final m in byCheapestR2.take(14)) {
+              if (pickedR2.add(m.$1)) selectedNonBbi.add(m);
+            }
+            final byFastestR2 = [...nonBbiMatches]
+              ..sort((a, b) => (a.$3 - a.$2).compareTo(b.$3 - b.$2));
+            for (final m in byFastestR2.take(14)) {
+              if (pickedR2.add(m.$1)) selectedNonBbi.add(m);
+            }
+          }
+
+          final matchesToEval = [...bbiMatches, ...selectedNonBbi];
+          for (final m in matchesToEval) {
+            final r2 = db.routes[m.$1];
+
+            final ride2 = _segmentRideMinutes(db, r2, m.$2, m.$3);
+            final (fare2, fullFare2, lrtTuple2) =
+                _resolveDbLegFare(db, r2, m.$2, m.$3);
+            if (fare2 <= 0) continue;
+            final sFrom1 = db.stops[r1.stopIndices[board1]];
+            final sBoard2 = db.stops[r2.stopIndices[m.$2]];
+            final sTo2 = db.stops[r2.stopIndices[m.$3]];
+            final walk2 = destDistMap[sTo2.idx] ?? 180.0;
+            final xferWalkM = m.$4;
+
+            final bus1Dist = TransitDatabase.distanceMeters(
+              sFrom1.lat, sFrom1.lng, midStop.lat, midStop.lng,
+            );
+            final bus2Dist = TransitDatabase.distanceMeters(
+              sBoard2.lat, sBoard2.lng, sTo2.lat, sTo2.lng,
+            );
+            if (bus1Dist < 400 || bus2Dist < 400) continue;
+
+            final origToBoard2 = TransitDatabase.distanceMeters(
+              origin.lat, origin.lng, sBoard2.lat, sBoard2.lng,
+            );
+            if (origToBoard2 <= 500 || origToBoard2 <= walk1 + 150) continue;
+
+            final midToDest = TransitDatabase.distanceMeters(
+              midStop.lat, midStop.lng, dest.lat, dest.lng,
+            );
+            if (midToDest <= 500 || midToDest <= walk2 + 150) continue;
+
+            final isJoint1 = _isJointKmbCtbRoute(db, r1);
+            final mode1 = isJoint1 ? TransportMode.kmbCtb : r1.mode;
+            final label1 = isJoint1 ? '九巴/城巴' : r1.mode.label;
+            final isJoint2 = _isJointKmbCtbRoute(db, r2);
+            final mode2 = isJoint2 ? TransportMode.kmbCtb : r2.mode;
+            final label2 = isJoint2 ? '九巴/城巴' : r2.mode.label;
+
+            final legs = <RouteLeg>[];
+            if (walk1 > 45) {
+              legs.add(_makeRealisticWalkLeg(
+                fromName: origin.nameZh,
+                toName: sFrom1.nameZh,
+                fromLat: origin.lat,
+                fromLng: origin.lng,
+                toLat: sFrom1.lat,
+                toLng: sFrom1.lng,
+                overrideStraightMeters: walk1,
+                prefix: '往車站',
+              ));
+            }
+            final wait1Min = _estimateTransferWaitMinutes(r1, depTime);
+            legs.add(RouteLeg(
+              mode: mode1,
+              routeIdx: r1.idx,
+              stopIdx: sFrom1.idx,
+              routeNo: r1.routeNo,
+              routeDisplay: '$label1 ${r1.routeNo}',
+              fromName: sFrom1.nameZh,
+              toName: midStop.nameZh,
+              stopsCount: k - board1,
+              durationMin: ride1,
+              adultFare: fare1,
+              fullAdultFare: fullFare1,
+              stopId: sFrom1.stopId,
+              bound: r1.bound,
+              serviceType: r1.serviceType,
+              gtfsId: r1.gtfsId,
+              note: '往 ${r1.destZh}（${k - board1} 站）',
+              estimatedWaitMin: wait1Min,
+            ));
+            // Explicit transparent transfer / waiting leg so sum(legs) == totalTimeMin!
+            final wait2Min = _estimateTransferWaitMinutes(r2, depTime);
+            final headwayHint2 = r2.estimatedHeadway(depTime);
+            if (xferWalkM > 35) {
+              final est = MtrGuideData.estimateHkWalk(
+                fromLat: midStop.lat,
+                fromLng: midStop.lng,
+                toLat: sBoard2.lat,
+                toLng: sBoard2.lng,
+                overrideStraightMeters: xferWalkM,
+                badWeatherMode: AppPrefs.instance.badWeatherMode,
+              );
+              legs.add(RouteLeg(
+                mode: TransportMode.walk,
+                routeNo: '轉車',
+                routeDisplay: '轉車候車',
+                fromName: midStop.nameZh,
+                toName: sBoard2.nameZh,
+                stopsCount: 0,
+                durationMin: est.minutes + wait2Min,
+                adultFare: 0.0,
+                note: formatTransferNote(
+                  walkMin: est.minutes,
+                  walkMeters: est.walkMeters,
+                  walkDetailExtra: est.tagSummary,
+                  estimatedWaitMin: wait2Min,
+                  headwayHint: headwayHint2,
+                ),
+                isTransferLeg: true,
+                walkMin: est.minutes,
+                walkMeters: est.walkMeters,
+                walkDetailExtra: est.tagSummary,
+                estimatedWaitMin: wait2Min,
+                headwayHint: headwayHint2,
+              ));
+            } else {
+              legs.add(RouteLeg(
+                mode: TransportMode.walk,
+                routeNo: '轉車',
+                routeDisplay: '同站候車',
+                fromName: midStop.nameZh,
+                toName: sBoard2.nameZh,
+                stopsCount: 0,
+                durationMin: wait2Min,
+                adultFare: 0.0,
+                note: formatTransferNote(
+                  walkMin: 0,
+                  walkMeters: 0,
+                  estimatedWaitMin: wait2Min,
+                  headwayHint: headwayHint2,
+                ),
+                isTransferLeg: true,
+                walkMin: 0,
+                walkMeters: 0,
+                estimatedWaitMin: wait2Min,
+                headwayHint: headwayHint2,
+              ));
+            }
+            final elapsedBeforeBus2 =
+                legs.fold<int>(0, (s, l) => s + l.durationMin) + wait1Min;
+            final bus2BoardTime =
+                depTime.add(Duration(minutes: elapsedBeforeBus2));
+            if (!db.isRouteOperating(r2, bus2BoardTime)) continue;
+
+            legs.add(RouteLeg(
+              mode: mode2,
+              routeIdx: r2.idx,
+              stopIdx: sBoard2.idx,
+              routeNo: r2.routeNo,
+              routeDisplay: '$label2 ${r2.routeNo}',
+              fromName: sBoard2.nameZh,
+              toName: sTo2.nameZh,
+              stopsCount: m.$3 - m.$2,
+              durationMin: ride2,
+              adultFare: fare2,
+              fullAdultFare: fullFare2,
+              stopId: sBoard2.stopId,
+              bound: r2.bound,
+              serviceType: r2.serviceType,
+              gtfsId: r2.gtfsId,
+              note: '於 ${sBoard2.nameZh} 轉乘往 ${r2.destZh}（${m.$3 - m.$2} 站）',
+            ));
+            if (walk2 > 45) {
+              legs.add(_makeRealisticWalkLeg(
+                fromName: sTo2.nameZh,
+                toName: dest.nameZh,
+                fromLat: sTo2.lat,
+                fromLng: sTo2.lng,
+                toLat: dest.lat,
+                toLng: dest.lng,
+                overrideStraightMeters: walk2,
+                prefix: '落車往目的地',
+              ));
+            }
+
+            final bbi = FareCalculator.calculateAdultWithBbi(
+              legs,
+              paymentMethod: paymentMethod,
+            );
+            final totalMin = legs.fold<int>(0, (s, l) => s + l.durationMin);
+            final modeKey1 = _busModeDedupKey(db, r1);
+            final modeKey2 = _busModeDedupKey(db, r2);
+            final bbiTag =
+                bbi.discountedFare < bbi.originalFare - 0.05 ? 'BBI' : 'STD';
+            addCandidate(
+              'XFER|$modeKey1|${r1.routeNo}|${r1.destZh}|$modeKey2|${r2.routeNo}|${r2.destZh}|$bbiTag',
+              RouteOption(
+                id: 'xf-$r1Idx-${m.$1}-$k',
+                title: '$label1 ${r1.routeNo} → $label2 ${r2.routeNo}',
+                legs: legs,
+                totalTimeMin: totalMin,
+                originalAdultFare: bbi.originalFare,
+                discountedAdultFare: bbi.discountedFare,
+                discountDescription: bbi.description,
+              ),
+            );
+          }
+        }
+        }
+      }
+    }
+
+    bool modeAllowed(TransportMode m) {
+      if (enabledModes == null || enabledModes.isEmpty) return true;
+      if (m == TransportMode.walk) return true;
+      if (m == TransportMode.kmbCtb) {
+        return enabledModes.contains(TransportMode.kmb) ||
+            enabledModes.contains(TransportMode.ctb);
+      }
+      return enabledModes.contains(m);
+    }
+
+    // Keep both BBI and STD transfer variants when STD is strictly faster than BBI;
+    // prune STD when BBI is both cheaper AND at least as fast (Pareto dominance).
+    final dominatedStdKeys = <String>[];
+    for (final entry in seenSignatures.entries) {
+      if (entry.key.startsWith('XFER|') && entry.key.endsWith('|STD')) {
+        final bbiKey = '${entry.key.substring(0, entry.key.length - 4)}|BBI';
+        final bbiOpt = seenSignatures[bbiKey];
+        if (bbiOpt != null &&
+            bbiOpt.discountedAdultFare <= entry.value.discountedAdultFare &&
+            entry.value.totalTimeMin >= bbiOpt.totalTimeMin) {
+          dominatedStdKeys.add(entry.key);
+        }
+      }
+    }
+    for (final k in dominatedStdKeys) {
+      seenSignatures.remove(k);
+    }
+
+    final filteredCandidates = pruneRedundantTransfers(
+      (seenSignatures.isNotEmpty
+              ? seenSignatures.values
+              : fallbackSignatures.values)
+          .where((opt) => opt.legs.every((l) => modeAllowed(l.mode)))
+          .toList(),
+    );
+    candidates.addAll(filteredCandidates);
+    if (candidates.isEmpty) return [];
+
+    // E. SELECT DIVERSE TOP ROUTES (pool of 15 when fetching live ETAs, else 10)
+    const int etaCandidatePoolSize = 15;
+    const int maxUiResults = 10;
+    final int poolLimit =
+        (isNowQuery && fetchLiveEta) ? etaCandidatePoolSize : maxUiResults;
+    final selected = <RouteOption>[];
+    final pickedIds = <String>{};
+
+    void pickTop(List<RouteOption> list, int count, {bool ignoreCap = false}) {
+      for (final opt in list) {
+        if (selected.length >= poolLimit) return;
+        if (pickedIds.add(opt.id)) {
+          selected.add(opt);
+          count--;
+          if (count <= 0) return;
+        }
+      }
+    }
+
+    int effectiveTotalMin(RouteOption r) => r.effectiveTotalTimeMin();
+
+    final byBalanced = [...candidates]
+      ..sort((a, b) {
+        final sa = effectiveTotalMin(a) + a.discountedAdultFare * 1.3 + a.transfers * 3;
+        final sb = effectiveTotalMin(b) + b.discountedAdultFare * 1.3 + b.transfers * 3;
+        return sa.compareTo(sb);
+      });
+
+    final byFastest = [...candidates]
+      ..sort((a, b) {
+        final ta = effectiveTotalMin(a);
+        final tb = effectiveTotalMin(b);
+        return ta != tb
+            ? ta.compareTo(tb)
+            : a.discountedAdultFare.compareTo(b.discountedAdultFare);
+      });
+
+    final byCheapest = [...candidates]
+      ..sort((a, b) => a.discountedAdultFare != b.discountedAdultFare
+          ? a.discountedAdultFare.compareTo(b.discountedAdultFare)
+          : a.totalTimeMin.compareTo(b.totalTimeMin));
+
+    pickTop(byBalanced, 4);
+    // ALWAYS preserve the best pure-MTR route(s) across ALL 10 MTR lines so cross-line
+    // MTR journeys (e.g. 屯門 -> 旺角/中環/銅鑼灣/觀塘/沙田/將軍澳) are NEVER crowded out by buses!
+    final pureMtr = byFastest
+        .where((r) =>
+            r.legs.any((l) => l.mode == TransportMode.mtr) &&
+            r.legs.every(
+              (l) => l.mode == TransportMode.mtr || l.mode == TransportMode.walk,
+            ))
+        .toList();
+    pickTop(pureMtr, 2, ignoreCap: true);
+    pickTop(byCheapest, 3);
+    pickTop(byFastest, 3);
+    pickTop(byFastest.where((r) => r.transfers == 0).toList(), 3);
+    pickTop(byCheapest.where((r) => r.discountDescription != null).toList(), 3);
+
+    for (final mode in [
+      TransportMode.mtr,
+      TransportMode.kmb,
+      TransportMode.ctb,
+      TransportMode.kmbCtb,
+      TransportMode.lwb,
+      TransportMode.lrt,
+      TransportMode.mtrBus,
+      TransportMode.nlb,
+      TransportMode.gmb,
+      TransportMode.starFerry,
+      TransportMode.ferry,
+    ]) {
+      final pureModeRoutes = byFastest
+          .where((r) =>
+              r.legs.any((l) => l.mode == mode) &&
+              r.legs.every((l) => l.mode == mode || l.mode == TransportMode.walk))
+          .toList();
+      pickTop(pureModeRoutes, 1, ignoreCap: true);
+      final modeRoutes = byFastest
+          .where((r) => r.legs.any((l) => l.mode == mode))
+          .toList();
+      pickTop(modeRoutes, 1, ignoreCap: true);
+    }
+
+    // F. ENRICH WITH LIVE DATA.GOV.HK ETAs (including merged KMB+CTB joint ETAs!)
+    if (!isNowQuery || !fetchLiveEta) {
+      return selected
+          .map(
+            (opt) => recalculateRouteTimeline(
+              opt,
+              useLiveEta: false,
+              departureTimeHk: depTime,
+            ),
+          )
+          .toList();
+    }
+
+    String legEtaKey(RouteLeg leg) =>
+        '${leg.mode.name}|${leg.stopId ?? ""}|${leg.routeNo}|${leg.serviceType ?? ""}|${leg.bound ?? ""}|${leg.mtrLine ?? ""}|${leg.mtrFromSta ?? ""}|${leg.gtfsId ?? ""}';
+
+    final uniqueLegsByKey = <String, RouteLeg>{};
+    for (final opt in selected) {
+      for (final leg in opt.legs) {
+        if (leg.mode == TransportMode.walk) {
+          continue;
+        }
+        uniqueLegsByKey.putIfAbsent(legEtaKey(leg), () => leg);
+      }
+    }
+
+    final fetchedByKey = <String, List<EtaEntry>>{};
+    final entries = uniqueLegsByKey.entries.toList();
+    if (entries.isNotEmpty) {
+      const int maxConcurrentEta = 12;
+      const Duration perLegTimeout = Duration(seconds: 4);
+      const Duration overallDeadline = Duration(seconds: 5);
+      int nextIdx = 0;
+
+      Future<void> worker() async {
+        while (true) {
+          if (nextIdx >= entries.length) return;
+          final entry = entries[nextIdx++];
+          try {
+            final liveEtas = liveEtaFetcherOverride != null
+                ? await liveEtaFetcherOverride(entry.value)
+                : await HkGovApi.fetchEtaForLeg(
+                    entry.value,
+                    forceRefresh: forceRefreshEta,
+                    timeout: perLegTimeout,
+                  );
+            fetchedByKey[entry.key] = liveEtas;
+          } catch (_) {
+            fetchedByKey[entry.key] = const <EtaEntry>[];
+          }
+        }
+      }
+
+      final workerCount = min(maxConcurrentEta, entries.length);
+      await Future.wait(
+        List.generate(workerCount, (_) => worker()),
+      ).timeout(overallDeadline, onTimeout: () => const <void>[]);
+    }
+
+    final enriched = selected.map((opt) {
+      for (final leg in opt.legs) {
+        if (leg.mode == TransportMode.walk) {
+          continue;
+        }
+        final liveEtas = fetchedByKey[legEtaKey(leg)] ?? const <EtaEntry>[];
+        if (liveEtas.isNotEmpty) {
+          leg.etas = List<EtaEntry>.from(liveEtas);
+        }
+      }
+      return recalculateRouteTimeline(
+        opt,
+        useLiveEta: true,
+        departureTimeHk: depTime,
+      );
+    }).toList();
+
+    // Re-sort enriched candidates AFTER live ETAs and transfer waits are populated
+    // so routes with long real-time wait times are ranked accurately behind soon-arriving routes.
+    enriched.sort((a, b) {
+      final sa =
+          effectiveTotalMin(a) + a.discountedAdultFare * 1.3 + a.transfers * 3;
+      final sb =
+          effectiveTotalMin(b) + b.discountedAdultFare * 1.3 + b.transfers * 3;
+      if ((sa - sb).abs() > 0.05) return sa.compareTo(sb);
+      return effectiveTotalMin(a).compareTo(effectiveTotalMin(b));
+    });
+
+    return mergeDuplicateRouteOptions(enriched).take(maxUiResults).toList();
+  }
+
+  /// Merges/deduplicates planned [RouteOption]s that share the same transit leg
+  /// sequence (e.g. identical bus/MTR route numbers in the same order), keeping
+  /// the highest-ranked (fastest / cheapest) representative.
+  static List<RouteOption> mergeDuplicateRouteOptions(
+    List<RouteOption> options,
+  ) {
+    if (options.length <= 1) return options;
+    final seen = <String>{};
+    final out = <RouteOption>[];
+    for (final opt in options) {
+      final transitLegs =
+          opt.legs.where((l) => l.mode != TransportMode.walk).toList();
+      final key = transitLegs.isEmpty
+          ? 'WALK_DIRECT'
+          : transitLegs.map(_transferLegRouteKey).join('->');
+      if (seen.add(key)) {
+        out.add(opt);
+      }
+    }
+    return out;
+  }
+
+  static String _transferLegRouteKey(RouteLeg leg) {
+    final no = leg.routeNo.trim().toUpperCase();
+    switch (leg.mode) {
+      case TransportMode.kmb:
+      case TransportMode.lwb:
+      case TransportMode.ctb:
+      case TransportMode.kmbCtb:
+        return 'BUS|$no';
+      default:
+        return '${leg.mode.name}|$no';
+    }
+  }
+
+  /// Removes pointless transfer options that offer no real benefit over direct
+  /// (0-transfer) routes:
+  /// 1. Same-route transfers (e.g. 49X -> 49X).
+  /// 2. Transfers where a leg is already a direct route (e.g. 49X -> 48X or
+  ///    49X -> 47X when 49X already goes direct), unless strictly cheaper
+  ///    (> $0.10) or meaningfully faster (>= 5 min).
+  /// 3. Non-MTR transfers strictly Pareto-dominated by an existing direct
+  ///    non-MTR route (not cheaper, not faster, and not saving >= 100m walk).
+  static List<RouteOption> pruneRedundantTransfers(
+    List<RouteOption> candidates,
+  ) {
+    if (candidates.isEmpty) return candidates;
+
+    final directOptions = <RouteOption>[];
+    final directByRouteKey = <String, RouteOption>{};
+
+    for (final opt in candidates) {
+      if (opt.transfers != 0) continue;
+      directOptions.add(opt);
+      final transitLegs =
+          opt.legs.where((l) => l.mode != TransportMode.walk).toList();
+      if (transitLegs.length == 1) {
+        final key = _transferLegRouteKey(transitLegs.first);
+        final prev = directByRouteKey[key];
+        if (prev == null ||
+            opt.discountedAdultFare < prev.discountedAdultFare - 0.01 ||
+            ((opt.discountedAdultFare - prev.discountedAdultFare).abs() <= 0.01 &&
+                opt.totalTimeMin < prev.totalTimeMin)) {
+          directByRouteKey[key] = opt;
+        }
+      }
+    }
+
+    final directNonMtr = directOptions
+        .where(
+          (d) => d.legs.every(
+            (l) => l.mode != TransportMode.mtr,
+          ),
+        )
+        .toList();
+
+    final kept = <RouteOption>[];
+    for (final opt in candidates) {
+      if (opt.transfers == 0) {
+        kept.add(opt);
+        continue;
+      }
+
+      final transitLegs =
+          opt.legs.where((l) => l.mode != TransportMode.walk).toList();
+
+      // 1. Prune same-route transfers (consecutive legs with identical route).
+      bool hasSameRouteTransfer = false;
+      for (int i = 0; i < transitLegs.length - 1; i++) {
+        if (_transferLegRouteKey(transitLegs[i]) ==
+            _transferLegRouteKey(transitLegs[i + 1])) {
+          hasSameRouteTransfer = true;
+          break;
+        }
+      }
+      if (hasSameRouteTransfer) continue;
+
+      // Preserve pure-MTR multi-line journeys (e.g. TWL -> TML) so users always
+      // see the rail alternative alongside direct buses.
+      final isPureMtr = transitLegs.isNotEmpty &&
+          transitLegs.every((l) => l.mode == TransportMode.mtr);
+      if (isPureMtr) {
+        kept.add(opt);
+        continue;
+      }
+
+      // 2. Prune transfers whose leg is already a direct route unless cheaper or faster.
+      bool dominatedByOwnDirectLeg = false;
+      for (final leg in transitLegs) {
+        final direct = directByRouteKey[_transferLegRouteKey(leg)];
+        if (direct != null) {
+          final isStrictlyCheaper =
+              opt.discountedAdultFare < direct.discountedAdultFare - 0.10;
+          final isMeaningfullyFaster =
+              opt.totalTimeMin <= direct.totalTimeMin - 5;
+          if (!isStrictlyCheaper && !isMeaningfullyFaster) {
+            dominatedByOwnDirectLeg = true;
+            break;
+          }
+        }
+      }
+      if (dominatedByOwnDirectLeg) continue;
+
+      // 3. Prune non-MTR transfers strictly Pareto-dominated by any direct non-MTR route.
+      final isNonMtrTransfer =
+          transitLegs.every((l) => l.mode != TransportMode.mtr);
+      if (isNonMtrTransfer && directNonMtr.isNotEmpty) {
+        final optWalk = opt.legs.fold<int>(0, (s, l) => s + (l.walkMeters ?? 0));
+        bool dominatedByDirect = false;
+        for (final d in directNonMtr) {
+          final dWalk = d.legs.fold<int>(0, (s, l) => s + (l.walkMeters ?? 0));
+          final notCheaper =
+              opt.discountedAdultFare >= d.discountedAdultFare - 0.05;
+          final notFaster = opt.totalTimeMin >= d.totalTimeMin;
+          final notLessWalk = optWalk >= dWalk - 100;
+          if (notCheaper && notFaster && notLessWalk) {
+            dominatedByDirect = true;
+            break;
+          }
+        }
+        if (dominatedByDirect) continue;
+      }
+
+      kept.add(opt);
+    }
+    return kept;
+  }
+}
