@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/controllers/planner_controller.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/ferry_fare_service.dart';
+import 'package:hk_transit_app/services/planner_input_persistence.dart';
 import 'package:hk_transit_app/widgets/route_option_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -13,6 +15,11 @@ void main() {
   setUpAll(() async {
     FerryFareService.instance.resetForTesting();
     await FerryFareService.instance.ensureLoaded();
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    PlannerInputPersistence.instance.resetForTesting();
   });
 
   RouteOption buildCentralCheungChauOption({
