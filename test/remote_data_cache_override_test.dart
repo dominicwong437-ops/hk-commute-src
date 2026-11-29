@@ -6,13 +6,14 @@ import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/bbi_rule_engine.dart';
 import 'package:hk_transit_app/services/fare_calculator.dart';
 import 'package:hk_transit_app/services/mtr_status_service.dart';
+import 'package:hk_transit_app/services/remote_data_service.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:hk_transit_app/services/zone_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final cacheDir = Directory('${Directory.systemTemp.path}/hk_commute_remote_data');
+  late Directory cacheDir;
 
   Future<void> writeCache(String name, String content) async {
     if (!cacheDir.existsSync()) {
@@ -21,22 +22,17 @@ void main() {
     await File('${cacheDir.path}/$name').writeAsString(content);
   }
 
-  Future<void> removeCache(String name) async {
-    final f = File('${cacheDir.path}/$name');
-    if (f.existsSync()) {
-      await f.delete();
-    }
-  }
+  setUp(() async {
+    cacheDir = await Directory.systemTemp.createTemp(
+      'hk_commute_remote_data_test_',
+    );
+    RemoteDataService.instance.cacheDirProviderForTest = () async => cacheDir;
+  });
 
   tearDown(() async {
-    for (final name in const [
-      'holidays.json',
-      'elderly_concession_exclusions.json',
-      'mtr_first_last_train.json',
-      'hk_island_polygon.json',
-      'bbi_rules_config.json',
-    ]) {
-      await removeCache(name);
+    RemoteDataService.instance.cacheDirProviderForTest = null;
+    if (cacheDir.existsSync()) {
+      await cacheDir.delete(recursive: true);
     }
     TransitDatabase.instance.resetForTest();
     MtrStatusService.resetForTest();

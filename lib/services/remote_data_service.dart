@@ -74,9 +74,13 @@ class RemoteDataService {
     _validators[name] = validator;
   }
 
+  @visibleForTesting
+  Future<Directory> Function()? cacheDirProviderForTest;
+
   Future<Directory> _getCacheDir() async {
-    if (_cacheDirProvider != null) {
-      final dir = await _cacheDirProvider();
+    final provider = cacheDirProviderForTest ?? _cacheDirProvider;
+    if (provider != null) {
+      final dir = await provider();
       if (!dir.existsSync()) {
         dir.createSync(recursive: true);
       }
