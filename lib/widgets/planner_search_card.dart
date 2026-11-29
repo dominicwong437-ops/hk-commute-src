@@ -117,7 +117,6 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       trimmed,
       maxResults: 12,
       landsDepartmentOnly: false,
-      includeNominatim: true,
     );
     if (!mounted) return;
     setState(() {

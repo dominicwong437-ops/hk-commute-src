@@ -910,7 +910,7 @@ class HkGovApi {
 
   /// Search any Hong Kong street/building/estate/landmark via Lands Department
   /// GeoData Location Search API (`geodata.gov.hk/gs/api/v1.0.0/locationSearch`)
-  /// with HK1980 -> WGS84 conversion and fallback to OGCIO ALS + Nominatim HK.
+  /// with HK1980 -> WGS84 conversion and fallback to OGCIO ALS.
   static Future<List<TransitPlace>> searchHkAddress(String query) async {
     return HkLocationSearchService.searchLocations(query);
   }

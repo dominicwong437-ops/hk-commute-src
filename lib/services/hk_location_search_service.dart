@@ -15,7 +15,7 @@ class _CachedGeoResults {
 /// Hong Kong Lands Department GeoData Location Search API
 /// (`https://geodata.gov.hk/gs/api/v1.0.0/locationSearch`), with automatic
 /// HK1980 Grid (EPSG:2326) -> WGS84 (EPSG:4326) coordinate conversion,
-/// in-memory TTL caching, and graceful fallback to OGCIO ALS / Nominatim HK.
+/// in-memory TTL caching, and graceful fallback to OGCIO ALS.
 class HkLocationSearchService {
   HkLocationSearchService._();
 
@@ -24,10 +24,6 @@ class HkLocationSearchService {
   static const String locationSearchPath = '/gs/api/v1.0.0/locationSearch';
   static const Duration defaultDebounce = Duration(milliseconds: 450);
   static const Duration _cacheTtl = Duration(minutes: 10);
-  static const Duration _nominatimCacheTtl = Duration(minutes: 20);
-  static DateTime? _lastNominatimAt;
-  // TODO: Set your contact email here to comply with Nominatim usage policy.
-  static const String kNominatimContactEmail = 'TODO_SET_EMAIL';
 
   static final Map<String, _CachedGeoResults> _cache = {};
 
@@ -359,7 +355,6 @@ class HkLocationSearchService {
     int maxResults = 12,
     bool enableFallbacks = true,
     bool landsDepartmentOnly = false,
-    bool includeNominatim = false,
   }) async {
     final trimmed = query.trim();
     if (!_meetsMinQueryLength(trimmed)) return const [];
@@ -408,15 +403,6 @@ class HkLocationSearchService {
       if (alsResults.isNotEmpty) {
         _cache[cacheKey] = _CachedGeoResults(alsResults, DateTime.now());
         return alsResults;
-      }
-
-      // 4. Fallback: OpenStreetMap Nominatim (HK) — explicit submit only
-      if (includeNominatim) {
-        final osmResults = await _queryNominatimHk(activeClient, trimmed);
-        if (osmResults.isNotEmpty) {
-          _cache[cacheKey] = _CachedGeoResults(osmResults, DateTime.now());
-          return osmResults;
-        }
       }
 
       return const [];
@@ -524,66 +510,6 @@ class HkLocationSearchService {
       return const [];
     }
   }
-
-  static Future<List<TransitPlace>> _queryNominatimHk(
-    http.Client client,
-    String query,
-  ) async {
-    final cacheKey = 'nominatim|${query.trim().toLowerCase()}';
-    final cached = _cache[cacheKey];
-    if (cached != null &&
-        DateTime.now().difference(cached.fetchedAt) < _nominatimCacheTtl) {
-      return cached.data;
-    }
-
-    try {
-      final now = DateTime.now();
-      if (_lastNominatimAt != null) {
-        final elapsed = now.difference(_lastNominatimAt!);
-        if (elapsed < const Duration(seconds: 1)) {
-          await Future.delayed(const Duration(seconds: 1) - elapsed);
-        }
-      }
-      _lastNominatimAt = DateTime.now();
-
-      final isAscii = RegExp(r'^[\x00-\x7F]+$').hasMatch(query);
-      final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-        'q': query,
-        'countrycodes': 'hk',
-        'format': 'json',
-        'accept-language': isAscii ? 'en,zh-HK' : 'zh-HK,en',
-        'limit': '8',
-      });
-      final resp = await client
-          .get(uri, headers: {'User-Agent': 'HKCommute/1.0 (contact: $kNominatimContactEmail)'})
-          .timeout(const Duration(seconds: 5));
-      if (resp.statusCode != 200) return const [];
-      final list = jsonDecode(utf8.decode(resp.bodyBytes)) as List<dynamic>? ?? [];
-      final results = <TransitPlace>[];
-      for (final item in list) {
-        final m = item as Map<String, dynamic>;
-        final lat = double.tryParse((m['lat'] ?? '').toString());
-        final lng = double.tryParse((m['lon'] ?? '').toString());
-        if (lat == null || lng == null) continue;
-        final display = (m['display_name'] ?? '').toString();
-        final shortName = (m['name'] ?? '').toString().isNotEmpty
-            ? m['name'].toString()
-            : display.split(',').first.trim();
-        results.add(TransitPlace(
-          id: 'osm-${m['place_id']}',
-          nameZh: shortName,
-          nameEn: isAscii ? shortName : '',
-          lat: lat,
-          lng: lng,
-          category: PlaceCategory.landmark,
-          subtitle: display,
-        ));
-      }
-      return results;
-    } catch (_) {
-      return const [];
-    }
-  }
 }
 
 /// Manages debounced (300ms) autocomplete queries with true in-flight HTTP
@@ -629,7 +555,6 @@ class CancellableLocationSearchSession {
     required void Function(List<TransitPlace> results) onResults,
     int maxResults = 12,
     bool landsDepartmentOnly = false,
-    bool includeNominatim = false,
   }) {
     if (_disposed) return;
     cancel();
@@ -657,7 +582,6 @@ class CancellableLocationSearchSession {
           client: client,
           maxResults: maxResults,
           landsDepartmentOnly: landsDepartmentOnly,
-          includeNominatim: includeNominatim,
         );
         if (_disposed || seq != _seq) return;
         onLoadingChanged(false);
