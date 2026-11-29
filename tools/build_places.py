@@ -44,8 +44,61 @@ def load_json(path: Path):
         return json.load(f)
 
 
+import math
+import re
+
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    r = 6371000.0
+    dlat = math.radians(lat2 - lat1)
+    dlng = math.radians(lng2 - lng1)
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(dlng / 2) ** 2
+    )
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def map_osm_type(tags: dict) -> str:
+    amenity = tags.get("amenity", "")
+    shop = tags.get("shop", "")
+    tourism = tags.get("tourism", "")
+    leisure = tags.get("leisure", "")
+    landuse = tags.get("landuse", "")
+    place = tags.get("place", "")
+
+    if shop in ("mall", "department_store") or tags.get("building") == "commercial":
+        return "mall"
+    if amenity in ("school", "college", "university", "kindergarten") or "school" in amenity:
+        return "school"
+    if amenity in ("hospital", "clinic", "doctors"):
+        return "hospital"
+    if amenity == "library":
+        return "library"
+    if amenity == "marketplace" or shop == "supermarket":
+        return "market"
+    if amenity in ("community_centre", "social_centre", "social_facility"):
+        return "community"
+    if leisure in ("park", "garden", "playground", "dog_park"):
+        return "park"
+    if leisure in ("sports_centre", "stadium", "swimming_pool", "pitch", "fitness_centre"):
+        return "sports"
+    if tourism in ("attraction", "museum", "theme_park", "viewpoint", "gallery"):
+        return "attraction"
+    if landuse == "residential" or tags.get("building") == "apartments":
+        return "estate"
+    if place in ("suburb", "neighbourhood", "quarter", "village", "town"):
+        return "area"
+    return "area"
+
+
 def add_record(
     records: dict[str, dict],
+    norm_index: dict[str, list[tuple[float, float]]],
     *,
     pid: str,
     zh: str,
@@ -54,28 +107,41 @@ def add_record(
     lng: float,
     ptype: str,
     aliases: list[str] | None = None,
+    require_zh: bool = False,
 ) -> None:
     zh = (zh or "").strip()
     en = (en or "").strip()
+    if require_zh and not zh:
+        return
     if not zh and not en:
         return
     if not in_hk_bbox(lat, lng):
         return
     if pid in records:
         return
+
+    norm_zh = re.sub(r"\s+", "", zh).lower()
+    if norm_zh:
+        for ex_lat, ex_lng in norm_index.get(norm_zh, ()):
+            if haversine_m(lat, lng, ex_lat, ex_lng) <= 50.0:
+                return
+
     rec: dict = {
         "id": pid,
         "zh": zh,
-        "en": en,
-        "lat": round(lat, 6),
-        "lng": round(lng, 6),
+        "lat": round(lat, 5),
+        "lng": round(lng, 5),
         "type": ptype,
     }
+    if en:
+        rec["en"] = en
     if aliases:
         clean_aliases = [a.strip() for a in aliases if a and a.strip()]
         if clean_aliases:
             rec["aliases"] = clean_aliases
     records[pid] = rec
+    if norm_zh:
+        norm_index.setdefault(norm_zh, []).append((lat, lng))
 
 
 def main() -> int:
@@ -87,6 +153,7 @@ def main() -> int:
     )
 
     records: dict[str, dict] = {}
+    norm_index: dict[str, list[tuple[float, float]]] = {}
 
     # 1. hk_landmarks.json
     landmarks = load_json(ASSETS / "hk_landmarks.json") or []
@@ -101,6 +168,7 @@ def main() -> int:
             continue
         add_record(
             records,
+            norm_index,
             pid=str(item.get("id") or f"lm_{i}"),
             zh=str(item.get("zh") or item.get("nameZh") or ""),
             en=str(item.get("en") or item.get("nameEn") or ""),
@@ -128,6 +196,7 @@ def main() -> int:
         en = f"{station_en} Station Exit {exit_code}".strip() if station_en else str(item.get("en") or "")
         add_record(
             records,
+            norm_index,
             pid=str(item.get("id") or f"mtr_exit_{i}"),
             zh=zh,
             en=en,
@@ -148,6 +217,7 @@ def main() -> int:
                 continue
             add_record(
                 records,
+                norm_index,
                 pid=str(item.get("id") or f"pdn_{i}"),
                 zh=str(item.get("zh") or item.get("nameZh") or ""),
                 en=str(item.get("en") or item.get("nameEn") or ""),
@@ -156,10 +226,10 @@ def main() -> int:
                 ptype=str(item.get("type") or "landmark"),
             )
 
-    # 4. Optional external open-data extracts (stubbed paths)
+    # 4. Optional external open-data extracts
     for ext_name, default_type in [
         ("datagovhk_places.json", "facility"),
-        ("osm_hk_places.json", "landmark"),
+        ("osm_hk_places.json", "area"),
     ]:
         ext_path = ROOT / "tools" / "data" / ext_name
         ext_data = load_json(ext_path)
@@ -174,24 +244,21 @@ def main() -> int:
                 lng = el.get("lon") or (el.get("center") or {}).get("lon")
                 if not isinstance(lat, (int, float)) or not isinstance(lng, (int, float)):
                     continue
-                zh = str(tags.get("name:zh") or tags.get("name:zh-Hant") or tags.get("name") or "").strip()
+                raw_name = str(tags.get("name") or "").strip()
+                zh = str(tags.get("name:zh") or tags.get("name:zh-Hant") or "").strip()
+                if not zh and CJK_RE.search(raw_name):
+                    zh = raw_name
                 en = str(tags.get("name:en") or "").strip()
-                ptype = str(
-                    tags.get("amenity")
-                    or tags.get("shop")
-                    or tags.get("tourism")
-                    or tags.get("leisure")
-                    or tags.get("landuse")
-                    or default_type
-                )
                 add_record(
                     records,
+                    norm_index,
                     pid=f"osm_{el.get('type', 'n')}_{el.get('id')}",
                     zh=zh,
                     en=en,
                     lat=float(lat),
                     lng=float(lng),
-                    ptype=ptype,
+                    ptype=map_osm_type(tags),
+                    require_zh=True,
                 )
         elif isinstance(ext_data, list):
             for i, item in enumerate(ext_data):
@@ -203,6 +270,7 @@ def main() -> int:
                     continue
                 add_record(
                     records,
+                    norm_index,
                     pid=str(item.get("id") or f"{ext_name}_{i}"),
                     zh=str(item.get("zh") or ""),
                     en=str(item.get("en") or ""),

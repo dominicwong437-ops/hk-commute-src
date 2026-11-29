@@ -247,4 +247,41 @@ void main() {
     expect(fewLocal.length, lessThan(5));
     expect(LocalPlaceIndex.instance.shouldQueryOnline('沙田第0期', fewLocal), isTrue);
   });
+
+  test('benchmark: 200 queries on final hk_places.json (median/p95 < 30ms, build time, memory)', () async {
+    final rssBefore = ProcessInfo.currentRss;
+    final buildSw = Stopwatch()..start();
+    await LocalPlaceIndex.instance.ensureLoaded();
+    buildSw.stop();
+    final rssAfter = ProcessInfo.currentRss;
+    final estMemMb = ((rssAfter - rssBefore).abs() / (1024 * 1024)).toStringAsFixed(2);
+
+    const baseQueries = [
+      '沙田', '中環', '銅鑼灣', '旺角', '尖沙咀', '太古', '荃灣', '屯門', '元朗', '將軍澳',
+      '醫院', '廣場', '公園', '學校', '圖書館', '體育館', '街市', '中心', '花園', '邨',
+      'sha tin', 'central', 'causeway bay', 'mong kok', 'hospital', 'park', 'school', 'mall',
+      'zzzz_nomatch_1', 'zzzz_nomatch_2', '不存在地點', 'xyz999',
+    ];
+    final timingsMs = <double>[];
+    for (var i = 0; i < 200; i++) {
+      final q = baseQueries[i % baseQueries.length];
+      final sw = Stopwatch()..start();
+      LocalPlaceIndex.instance.search(q);
+      sw.stop();
+      timingsMs.add(sw.elapsedMicroseconds / 1000.0);
+    }
+    timingsMs.sort();
+    final medianMs = timingsMs[timingsMs.length ~/ 2];
+    final p95Ms = timingsMs[(timingsMs.length * 0.95).floor() - 1];
+
+    // ignore: avoid_print
+    print(
+      'LocalPlaceIndex benchmark (${LocalPlaceIndex.instance.length} places): '
+      'build=${buildSw.elapsedMilliseconds}ms, '
+      'median=${medianMs.toStringAsFixed(2)}ms, '
+      'p95=${p95Ms.toStringAsFixed(2)}ms, '
+      'estMemory=${estMemMb}MB',
+    );
+    expect(p95Ms, lessThan(30.0));
+  });
 }
