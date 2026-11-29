@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../models/transit_models.dart';
+import 'error_diagnostics_service.dart';
 import 'remote_data_service.dart';
 import 'transit_database.dart';
 
@@ -146,11 +147,20 @@ int _priorityForType(String type) {
     case 'attraction':
     case 'library':
     case 'sports':
+    case 'peak':
+    case 'hill':
+    case 'beach':
+    case 'island':
+    case 'viewpoint':
       return 40;
     case 'market':
     case 'community':
     case 'park':
+    case 'historic':
+    case 'worship':
       return 20;
+    case 'village':
+      return 10;
     case 'estate':
     case 'area':
     default:
@@ -253,10 +263,13 @@ class LocalPlaceIndex {
         });
       }
     }
+    final sw = Stopwatch()..start();
     _entries = await compute(
       _buildIndexIsolate,
       _BuildIndexInput(rawJson: raw, transitStops: stops),
     );
+    sw.stop();
+    ErrorDiagnosticsService.instance.lastIndexBuildMs = sw.elapsedMilliseconds;
     _loaded = true;
   }
 

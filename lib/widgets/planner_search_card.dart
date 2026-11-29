@@ -1,5 +1,6 @@
 import '../l10n/app_strings.dart';
 import '../services/auto_environment_service.dart';
+import '../services/error_diagnostics_service.dart';
 import '../services/hk_location_search_service.dart';
 import '../services/local_place_index.dart';
 import 'package:flutter/material.dart';
@@ -103,18 +104,31 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       return;
     }
 
+    final localSw = Stopwatch()..start();
     final local = LocalPlaceIndex.instance.search(trimmed, maxResults: 12);
+    localSw.stop();
+    final localMs = localSw.elapsedMilliseconds;
     setState(() {
       _geoSuggestions = local;
       _offlineLocalOnlyHint = false;
     });
 
+    if (!LocalPlaceIndex.instance.isLoaded) {
+      LocalPlaceIndex.instance.ensureLoaded().then((_) {
+        if (!mounted || _searchCtrl.text.trim() != trimmed) return;
+        final refreshed = LocalPlaceIndex.instance.search(trimmed, maxResults: 12);
+        setState(() => _geoSuggestions = refreshed);
+      });
+    }
+
     if (!LocalPlaceIndex.instance.shouldQueryOnline(trimmed, local)) {
       _geoSession.cancel();
       if (_isSearchingGeo) setState(() => _isSearchingGeo = false);
+      ErrorDiagnosticsService.instance.recordSearchTiming(localMs: localMs);
       return;
     }
 
+    final onlineSw = Stopwatch()..start();
     _geoSession.search(
       q,
       maxResults: 12,
@@ -124,6 +138,11 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       },
       onResults: (res) {
         if (!mounted) return;
+        onlineSw.stop();
+        ErrorDiagnosticsService.instance.recordSearchTiming(
+          localMs: localMs,
+          onlineMs: onlineSw.elapsedMilliseconds,
+        );
         setState(() {
           _geoSuggestions = LocalPlaceIndex.mergeResults(
             local,

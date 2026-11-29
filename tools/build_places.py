@@ -70,7 +70,25 @@ def map_osm_type(tags: dict) -> str:
     leisure = tags.get("leisure", "")
     landuse = tags.get("landuse", "")
     place = tags.get("place", "")
+    natural = tags.get("natural", "")
+    historic = tags.get("historic", "")
 
+    if natural == "peak":
+        return "peak"
+    if natural == "hill":
+        return "hill"
+    if natural == "beach":
+        return "beach"
+    if place in ("island", "islet"):
+        return "island"
+    if place == "village":
+        return "village"
+    if tourism == "viewpoint":
+        return "viewpoint"
+    if historic:
+        return "historic"
+    if amenity == "place_of_worship":
+        return "worship"
     if shop in ("mall", "department_store") or tags.get("building") == "commercial":
         return "mall"
     if amenity in ("school", "college", "university", "kindergarten") or "school" in amenity:
@@ -87,11 +105,11 @@ def map_osm_type(tags: dict) -> str:
         return "park"
     if leisure in ("sports_centre", "stadium", "swimming_pool", "pitch", "fitness_centre"):
         return "sports"
-    if tourism in ("attraction", "museum", "theme_park", "viewpoint", "gallery"):
+    if tourism in ("attraction", "museum", "theme_park", "gallery"):
         return "attraction"
     if landuse == "residential" or tags.get("building") == "apartments":
         return "estate"
-    if place in ("suburb", "neighbourhood", "quarter", "village", "town"):
+    if place in ("suburb", "neighbourhood", "quarter", "town"):
         return "area"
     return "area"
 
@@ -230,6 +248,7 @@ def main() -> int:
     for ext_name, default_type in [
         ("datagovhk_places.json", "facility"),
         ("osm_hk_places.json", "area"),
+        ("osm_hk_extra.json", "attraction"),
     ]:
         ext_path = ROOT / "tools" / "data" / ext_name
         ext_data = load_json(ext_path)

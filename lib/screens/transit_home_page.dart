@@ -5,6 +5,7 @@ import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
 import '../services/error_diagnostics_service.dart';
+import '../services/local_place_index.dart';
 import '../services/transit_database.dart';
 import '../widgets/planner_search_card.dart';
 import '../widgets/route_option_card.dart';

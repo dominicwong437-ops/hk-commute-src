@@ -15,6 +15,18 @@ class ErrorDiagnosticsService {
   String currentTab = 'planning';
   int dataVersion = 0;
   String launchContext = 'cold_start';
+  int? lastIndexBuildMs;
+  final List<String> lastSearchTimings = [];
+
+  void recordSearchTiming({required int localMs, int? onlineMs}) {
+    final entry = onlineMs != null
+        ? 'local=${localMs}ms, online=${onlineMs}ms'
+        : 'local=${localMs}ms';
+    lastSearchTimings.add(entry);
+    while (lastSearchTimings.length > 10) {
+      lastSearchTimings.removeAt(0);
+    }
+  }
 
   @visibleForTesting
   File Function()? logFileProviderForTest;
