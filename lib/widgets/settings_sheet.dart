@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../l10n/app_strings.dart';
 import '../services/app_prefs.dart';
 import '../services/cache_manager.dart';
+import '../services/error_diagnostics_service.dart';
 import '../services/remote_data_service.dart';
 
 void showAppSettingsSheet(
@@ -293,6 +295,61 @@ void showAppSettingsSheet(
                               SnackBar(
                                 content: Text(msg),
                                 duration: const Duration(seconds: 3),
+                              ),
+                            );
+                          },
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.bug_report_outlined),
+                          title: const Text('診斷 / 上次錯誤'),
+                          subtitle: const Text(
+                            '檢視或複製最近一次未捕捉錯誤紀錄',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          onTap: () async {
+                            final errText = await ErrorDiagnosticsService
+                                .instance
+                                .readLastError();
+                            if (!sheetCtx.mounted) return;
+                            await showDialog<void>(
+                              context: sheetCtx,
+                              builder: (dlgCtx) => AlertDialog(
+                                title: const Text('診斷 / 上次錯誤'),
+                                content: SingleChildScrollView(
+                                  child: SelectableText(
+                                    errText ?? '無錯誤紀錄',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                ),
+                                actions: [
+                                  if (errText != null)
+                                    TextButton(
+                                      onPressed: () async {
+                                        await Clipboard.setData(
+                                          ClipboardData(text: errText),
+                                        );
+                                        if (dlgCtx.mounted) {
+                                          Navigator.pop(dlgCtx);
+                                        }
+                                        rootMessenger.showSnackBar(
+                                          const SnackBar(
+                                            content: Text('已複製錯誤紀錄'),
+                                            duration: Duration(seconds: 2),
+                                          ),
+                                        );
+                                      },
+                                      child: const Text('複製'),
+                                    ),
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(dlgCtx),
+                                    child: const Text('關閉'),
+                                  ),
+                                ],
                               ),
                             );
                           },

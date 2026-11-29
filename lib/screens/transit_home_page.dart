@@ -4,6 +4,7 @@ import '../controllers/planner_controller.dart';
 import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/error_diagnostics_service.dart';
 import '../services/transit_database.dart';
 import '../widgets/planner_search_card.dart';
 import '../widgets/route_option_card.dart';
@@ -44,6 +45,8 @@ class _TransitHomePageState extends State<TransitHomePage>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
       _ctrl.flushPersistedInputs();
+    } else if (state == AppLifecycleState.resumed) {
+      ErrorDiagnosticsService.instance.markResumed();
     }
   }
 
@@ -255,10 +258,14 @@ class _TransitHomePageState extends State<TransitHomePage>
     } else if (_currentTab == 3) {
       _newsTabMounted = true;
     }
+    const tabNames = ['planning', 'routes', 'map', 'messages'];
+    if (_currentTab >= 0 && _currentTab < tabNames.length) {
+      ErrorDiagnosticsService.instance.currentTab = tabNames[_currentTab];
+    }
     return IndexedStack(
       index: _currentTab,
       children: [
-        _buildPlannerTab(context),
+        _buildPlannerTabWithBoundary(context),
         RouteSearchTab(
           userGpsLocation: _ctrl.userGpsLocation,
           onPickPlaceForPlanner: _setPlaceFromSubTab,
@@ -464,6 +471,39 @@ class _TransitHomePageState extends State<TransitHomePage>
         ),
       ),
     );
+  }
+
+  Widget _buildPlannerTabWithBoundary(BuildContext context) {
+    try {
+      return _buildPlannerTab(context);
+    } catch (e, st) {
+      debugPrint('[PlanningTabBoundary] $e\n$st');
+      ErrorDiagnosticsService.instance.recordError(e, st);
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 40, color: Colors.grey),
+              const SizedBox(height: 12),
+              const Text(
+                '規劃頁面載入發生錯誤',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () async {
+                  await _ctrl.resetInputsToDefaults();
+                  if (mounted) setState(() {});
+                },
+                child: const Text('重試'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
   }
 
   Widget _buildPlannerTab(BuildContext context) {

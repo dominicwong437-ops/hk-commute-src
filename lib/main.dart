@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'screens/transit_home_page.dart';
 import 'services/app_prefs.dart';
 import 'services/auto_environment_service.dart';
+import 'services/error_diagnostics_service.dart';
 import 'services/hot_update_service.dart';
 import 'services/remote_data_service.dart';
 import 'services/place_names.dart';
@@ -11,6 +12,13 @@ import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorDiagnosticsService.instance.installHandlers();
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    debugPrint('[ErrorWidget] ${details.exceptionAsString()}\n${details.stack}');
+    ErrorDiagnosticsService.instance.recordError(details.exception, details.stack);
+    FlutterError.onError?.call(details);
+    return _FriendlyErrorFallback(details: details);
+  };
   try {
     await AppPrefs.instance.ensureLoaded();
   } catch (e, st) {
@@ -118,6 +126,49 @@ class _HkTransitAppState extends State<HkTransitApp> {
       darkTheme: AppTheme.dark(),
       themeMode: AppPrefs.instance.themeMode,
       home: const TransitHomePage(),
+    );
+  }
+}
+
+class _FriendlyErrorFallback extends StatefulWidget {
+  const _FriendlyErrorFallback({required this.details});
+
+  final FlutterErrorDetails details;
+
+  @override
+  State<_FriendlyErrorFallback> createState() => _FriendlyErrorFallbackState();
+}
+
+class _FriendlyErrorFallbackState extends State<_FriendlyErrorFallback> {
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 40, color: Colors.grey),
+              const SizedBox(height: 12),
+              const Text(
+                '畫面載入發生錯誤',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () async {
+                  await PlannerInputPersistence.instance.clear();
+                  if (mounted) setState(() {});
+                },
+                child: const Text('重試'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
