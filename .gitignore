@@ -62,3 +62,6 @@ tools/out/
 *.apk
 *.zip
 android/.gradle/
+*.pem
+*.key
+.hk_commute_signing/
