@@ -1,6 +1,7 @@
 import '../l10n/app_strings.dart';
 import '../services/auto_environment_service.dart';
 import '../services/hk_location_search_service.dart';
+import '../services/local_place_index.dart';
 import 'package:flutter/material.dart';
 import '../controllers/planner_controller.dart';
 import '../models/transit_models.dart';
@@ -53,6 +54,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
   _ActiveSearchField _activeField = _ActiveSearchField.none;
   List<TransitPlace> _geoSuggestions = const [];
   bool _isSearchingGeo = false;
+  bool _offlineLocalOnlyHint = false;
 
   @override
   void dispose() {
@@ -63,11 +65,13 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
   }
 
   void _openInlineSearch(_ActiveSearchField field) {
+    LocalPlaceIndex.instance.ensureLoaded();
     setState(() {
       _activeField = field;
       _searchCtrl.clear();
       _geoSuggestions = const [];
       _isSearchingGeo = false;
+      _offlineLocalOnlyHint = false;
     });
     _geoSession.cancel();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -83,36 +87,65 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       _searchCtrl.clear();
       _geoSuggestions = const [];
       _isSearchingGeo = false;
+      _offlineLocalOnlyHint = false;
     });
   }
 
   void _onInlineQueryChanged(String q) {
-    if (q.trim().length >= 2) {
-      _geoSession.search(
-        q,
-        maxResults: 12,
-        landsDepartmentOnly: true,
-        onLoadingChanged: (loading) {
-          if (mounted) setState(() => _isSearchingGeo = loading);
-        },
-        onResults: (res) {
-          if (mounted) setState(() => _geoSuggestions = res);
-        },
-      );
-    } else {
+    final trimmed = q.trim();
+    if (trimmed.length < 2) {
       _geoSession.cancel();
       setState(() {
         _geoSuggestions = const [];
         _isSearchingGeo = false;
+        _offlineLocalOnlyHint = false;
       });
+      return;
     }
+
+    final local = LocalPlaceIndex.instance.search(trimmed, maxResults: 12);
+    setState(() {
+      _geoSuggestions = local;
+      _offlineLocalOnlyHint = false;
+    });
+
+    if (local.length >= 5) {
+      _geoSession.cancel();
+      if (_isSearchingGeo) setState(() => _isSearchingGeo = false);
+      return;
+    }
+
+    _geoSession.search(
+      q,
+      maxResults: 12,
+      landsDepartmentOnly: true,
+      onLoadingChanged: (loading) {
+        if (mounted) setState(() => _isSearchingGeo = loading);
+      },
+      onResults: (res) {
+        if (!mounted) return;
+        setState(() {
+          _geoSuggestions = LocalPlaceIndex.mergeResults(
+            local,
+            res,
+            maxResults: 12,
+          );
+          _offlineLocalOnlyHint = res.isEmpty && local.isNotEmpty;
+        });
+      },
+    );
   }
 
   Future<void> _onInlineQuerySubmitted(String q) async {
     final trimmed = q.trim();
     if (trimmed.length < 2) return;
     _geoSession.cancel();
-    setState(() => _isSearchingGeo = true);
+    final local = LocalPlaceIndex.instance.search(trimmed, maxResults: 12);
+    setState(() {
+      _isSearchingGeo = true;
+      _geoSuggestions = local;
+      _offlineLocalOnlyHint = false;
+    });
     final res = await HkLocationSearchService.searchLocations(
       trimmed,
       maxResults: 12,
@@ -121,7 +154,12 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     if (!mounted) return;
     setState(() {
       _isSearchingGeo = false;
-      _geoSuggestions = res;
+      _geoSuggestions = LocalPlaceIndex.mergeResults(
+        local,
+        res,
+        maxResults: 12,
+      );
+      _offlineLocalOnlyHint = res.isEmpty && local.isNotEmpty;
     });
   }
 
@@ -800,6 +838,17 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (_isSearchingGeo) const LinearProgressIndicator(minHeight: 2),
+            if (_offlineLocalOnlyHint && suggestions.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                child: Text(
+                  '離線：只顯示本地結果',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             if (suggestions.isEmpty)
               Padding(
                 padding:

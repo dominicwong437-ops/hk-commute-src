@@ -1,0 +1,168 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/services/hk_location_search_service.dart';
+import 'package:hk_transit_app/services/local_place_index.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  tearDown(() {
+    LocalPlaceIndex.instance.resetForTest();
+    HkLocationSearchService.clientFactoryForTesting = null;
+  });
+
+  test('normalize handles trim, case, full-width, and TC/SC', () {
+    expect(
+      LocalPlaceIndex.normalize('　ＴＳＴ　Star Ferry  '),
+      equals('tst star ferry'),
+    );
+    expect(
+      LocalPlaceIndex.normalize('铜锣湾'),
+      equals('銅鑼灣'),
+    );
+    expect(
+      LocalPlaceIndex.normalize('香港大学'),
+      equals('香港大學'),
+    );
+  });
+
+  test('ranking prefers exact > prefix > substring and stations/popular first', () async {
+    final payload = jsonEncode({
+      'schemaVersion': 1,
+      'minAppVersion': '1.0.0',
+      'places': [
+        {
+          'id': 'sub_1',
+          'zh': '新沙田廣場',
+          'en': 'New Sha Tin Plaza',
+          'lat': 22.382,
+          'lng': 114.188,
+          'type': 'facility',
+        },
+        {
+          'id': 'pre_1',
+          'zh': '沙田市中心',
+          'en': 'Sha Tin Town Centre',
+          'lat': 22.381,
+          'lng': 114.187,
+          'type': 'facility',
+        },
+        {
+          'id': 'exact_station',
+          'zh': '沙田',
+          'en': 'Sha Tin',
+          'lat': 22.3826,
+          'lng': 114.1876,
+          'type': 'mtr',
+          'aliases': ['Sha Tin Station'],
+        },
+      ],
+    });
+
+    await LocalPlaceIndex.instance.loadFromRawForTest(payload);
+    final results = LocalPlaceIndex.instance.search('沙田');
+    expect(results.map((e) => e.id).toList(), [
+      'exact_station',
+      'pre_1',
+      'sub_1',
+    ]);
+  });
+
+  test('mergeResults dedupes online entries within 50m with same normalized name', () {
+    const local = [
+      TransitPlace(
+        id: 'local_1',
+        nameZh: '銅鑼灣',
+        nameEn: 'Causeway Bay',
+        lat: 22.2800,
+        lng: 114.1850,
+        category: PlaceCategory.mtr,
+        subtitle: '',
+      ),
+    ];
+    const online = [
+      TransitPlace(
+        id: 'geo-dup',
+        nameZh: '铜锣湾',
+        nameEn: 'Causeway Bay',
+        lat: 22.2801,
+        lng: 114.1851,
+        category: PlaceCategory.landmark,
+        subtitle: '',
+      ),
+      TransitPlace(
+        id: 'geo-far',
+        nameZh: '銅鑼灣避風塘',
+        nameEn: 'Causeway Bay Typhoon Shelter',
+        lat: 22.2845,
+        lng: 114.1890,
+        category: PlaceCategory.landmark,
+        subtitle: '',
+      ),
+    ];
+
+    final merged = LocalPlaceIndex.mergeResults(local, online);
+    expect(merged.map((e) => e.id).toList(), ['local_1', 'geo-far']);
+  });
+
+  test('validatePayload rejects incompatible schemaVersion and minAppVersion', () {
+    final badSchema = jsonEncode({
+      'schemaVersion': 99,
+      'minAppVersion': '1.0.0',
+      'places': [],
+    });
+    expect(LocalPlaceIndex.validatePayload(badSchema), isFalse);
+
+    final newerMinApp = jsonEncode({
+      'schemaVersion': 1,
+      'minAppVersion': '9.9.9',
+      'places': [],
+    });
+    expect(
+      LocalPlaceIndex.validatePayload(newerMinApp, currentAppVersion: '1.0.0'),
+      isFalse,
+    );
+
+    final valid = jsonEncode({
+      'schemaVersion': 1,
+      'minAppVersion': '1.0.0',
+      'places': [],
+    });
+    expect(
+      LocalPlaceIndex.validatePayload(valid, currentAppVersion: '1.0.0'),
+      isTrue,
+    );
+  });
+
+  test('ensureLoaded builds index in isolate from bundled hk_places.json and queries in <30ms', () async {
+    await LocalPlaceIndex.instance.ensureLoaded();
+    expect(LocalPlaceIndex.instance.isLoaded, isTrue);
+    expect(LocalPlaceIndex.instance.length, greaterThan(100));
+
+    final sw = Stopwatch()..start();
+    final res = LocalPlaceIndex.instance.search('中環');
+    sw.stop();
+
+    expect(res, isNotEmpty);
+    expect(sw.elapsedMilliseconds, lessThan(30));
+  });
+
+  test('offline HTTP failure still leaves local results available', () async {
+    await LocalPlaceIndex.instance.ensureLoaded();
+    HkLocationSearchService.clientFactoryForTesting = () => MockClient(
+          (_) async => throw const SocketException('Offline'),
+        );
+
+    final local = LocalPlaceIndex.instance.search('尖沙咀');
+    final online = await HkLocationSearchService.searchLocations('尖沙咀');
+    final merged = LocalPlaceIndex.mergeResults(local, online);
+
+    expect(online, isEmpty);
+    expect(merged, isNotEmpty);
+  });
+}
