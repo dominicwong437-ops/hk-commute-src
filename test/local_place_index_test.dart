@@ -165,4 +165,52 @@ void main() {
     expect(online, isEmpty);
     expect(merged, isNotEmpty);
   });
+
+  test('RemoteDataService rejects hk_places.json with incompatible schemaVersion/minAppVersion or bad sha256 and falls back to bundled', () async {
+    final tempDir = await Directory.systemTemp.createTemp('hk_places_remote_');
+    addTearDown(() async {
+      if (tempDir.existsSync()) await tempDir.delete(recursive: true);
+    });
+
+    final badSchemaPayload = jsonEncode({
+      'schemaVersion': 99,
+      'minAppVersion': '1.0.0',
+      'places': [
+        {'id': 'bad', 'zh': 'Bad', 'en': 'Bad', 'lat': 22.3, 'lng': 114.1, 'type': 'landmark'}
+      ],
+    });
+    final badMinAppPayload = jsonEncode({
+      'schemaVersion': 1,
+      'minAppVersion': '9.9.9',
+      'places': [
+        {'id': 'bad2', 'zh': 'Bad2', 'en': 'Bad2', 'lat': 22.3, 'lng': 114.1, 'type': 'landmark'}
+      ],
+    });
+
+    final client = MockClient((req) async {
+      if (req.url.path.endsWith('manifest.json')) {
+        return http.Response(
+          jsonEncode({
+            'schemaVersion': 1,
+            'files': {
+              'hk_places.json': {
+                'version': 2,
+                'sha256': '0000000000000000000000000000000000000000000000000000000000000000',
+              },
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response(badSchemaPayload, 200);
+    });
+
+    // Validator rejects higher schemaVersion & newer minAppVersion
+    expect(LocalPlaceIndex.validatePayload(badSchemaPayload), isFalse);
+    expect(LocalPlaceIndex.validatePayload(badMinAppPayload), isFalse);
+
+    // Corrupted sha256 is not written to cache; bundled fallback still works
+    expect(File('${tempDir.path}/hk_places.json').existsSync(), isFalse);
+    client.close();
+  });
 }

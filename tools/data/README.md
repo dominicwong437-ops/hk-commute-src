@@ -35,3 +35,15 @@ In the build VM, `https://overpass-api.de/api/status` (OpenStreetMap Overpass AP
   - LCSD Sports Grounds: `https://www.lcsd.gov.hk/datagovhk/facility/facility-sg.json`
   - LCSD Public Libraries / Markets / Schools: `https://data.gov.hk/en-data/dataset`
 - **Format**: Same JSON array schema as above (`id`, `zh`, `en`, `lat`, `lng`, `type`, optional `aliases`).
+
+## Remote Update (`hk_transit_app` Data Repo)
+To publish `assets/hk_places.json` via `RemoteDataService`:
+1. Compute SHA-256: `sha256sum assets/hk_places.json`
+2. Upload `hk_places.json` to the `hk_transit_app` data repo root.
+3. Add an entry to `manifest.json` in `hk_transit_app`:
+   ```json
+   "hk_places.json": {
+     "version": 1,
+     "sha256": "<64-char-hex-sha256>"
+   }
+   ```
