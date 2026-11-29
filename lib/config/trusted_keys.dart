@@ -20,8 +20,8 @@ class TrustedPublicKey {
 /// simultaneously for key rotation.
 const List<TrustedPublicKey> kTrustedManifestKeys = [
   TrustedPublicKey(
-    keyId: 'primary-2026',
-    publicKeyBase64: TrustedPublicKey.placeholderValue,
+    keyId: 'key-20261129-124457',
+    publicKeyBase64: '6YOjxA3NRe3m5wQoMKANFeCntYVfJcPOIMrJZH3fn7g=',
   ),
 ];
 
