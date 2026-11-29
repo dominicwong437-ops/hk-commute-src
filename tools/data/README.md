@@ -1,0 +1,37 @@
+# Local Place Data Sources (`tools/data/`)
+
+To expand `assets/hk_places.json` to 5,000–30,000 records, place downloaded open-data extracts in `tools/data/` and run:
+
+```bash
+python3 tools/build_places.py
+```
+
+## Environment Note
+In the build VM, `https://overpass-api.de/api/status` (OpenStreetMap Overpass API) was unreachable/blocked. Download the external extracts on a machine with full internet access and drop them into `tools/data/`.
+
+## Expected Input Files
+
+### 1. `tools/data/osm_hk_places.json` (OpenStreetMap HK Extract — ODbL)
+- **Source**: Geofabrik Hong Kong PBF (`https://download.geofabrik.de/asia/china/hong-kong-latest.osm.pbf`) or Overpass API (`https://overpass-api.de/api/interpreter`)
+- **Format**: JSON array of objects:
+  ```json
+  [
+    {
+      "id": "osm_node_123456",
+      "zh": "時代廣場",
+      "en": "Times Square",
+      "lat": 22.2783,
+      "lng": 114.1822,
+      "type": "mall",
+      "aliases": ["Times Square Causeway Bay"]
+    }
+  ]
+  ```
+
+### 2. `tools/data/datagovhk_places.json` (DATA.GOV.HK Open Datasets)
+- **Sources**:
+  - Hospital Authority Hospitals/Institutions: `https://www.ha.org.hk/opendata/facility-hosp.json`
+  - Housing Authority Shopping Centres: `https://www.housingauthority.gov.hk/datagovhk/shopping-centres.json`
+  - LCSD Sports Grounds: `https://www.lcsd.gov.hk/datagovhk/facility/facility-sg.json`
+  - LCSD Public Libraries / Markets / Schools: `https://data.gov.hk/en-data/dataset`
+- **Format**: Same JSON array schema as above (`id`, `zh`, `en`, `lat`, `lng`, `type`, optional `aliases`).

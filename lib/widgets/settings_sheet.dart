@@ -11,8 +11,11 @@ void showAppSettingsSheet(
   VoidCallback? onCacheCleared,
   Future<void> Function()? onResetPlannerInputs,
   RemoteDataService? remoteDataService,
+  Future<CacheClearResult> Function()? clearCacheAction,
 }) {
   bool isClearingCache = false;
+  bool isResettingPlanner = false;
+  bool isCheckingUpdates = false;
   final rootMessenger = ScaffoldMessenger.of(context);
   showModalBottomSheet(
     context: context,
@@ -213,11 +216,9 @@ void showAppSettingsSheet(
 
                                 setSheetState(() => isClearingCache = true);
                                 try {
-                                  final res = await CacheManager.clearAll();
+                                  final res = await (clearCacheAction ??
+                                      CacheManager.clearAll)();
                                   onCacheCleared?.call();
-                                  if (sheetCtx.mounted) {
-                                    Navigator.pop(sheetCtx);
-                                  }
                                   rootMessenger.showSnackBar(
                                     SnackBar(
                                       content: Text(
@@ -228,11 +229,6 @@ void showAppSettingsSheet(
                                     ),
                                   );
                                 } catch (e) {
-                                  if (sheetCtx.mounted) {
-                                    setSheetState(
-                                      () => isClearingCache = false,
-                                    );
-                                  }
                                   rootMessenger.showSnackBar(
                                     SnackBar(
                                       content: Text(
@@ -240,6 +236,12 @@ void showAppSettingsSheet(
                                       ),
                                     ),
                                   );
+                                } finally {
+                                  if (sheetCtx.mounted) {
+                                    setSheetState(
+                                      () => isClearingCache = false,
+                                    );
+                                  }
                                 }
                               },
                       ),
@@ -253,18 +255,37 @@ void showAppSettingsSheet(
                             '將起點、目的地、出發時間、車費設定及篩選條件還原為預設值',
                             style: TextStyle(fontSize: 12),
                           ),
-                          onTap: () async {
-                            await onResetPlannerInputs();
-                            if (sheetCtx.mounted) {
-                              Navigator.pop(sheetCtx);
-                            }
-                            rootMessenger.showSnackBar(
-                              const SnackBar(
-                                content: Text('已重設規劃輸入'),
-                                duration: Duration(seconds: 2),
-                              ),
-                            );
-                          },
+                          trailing: isResettingPlanner
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : null,
+                          onTap: isResettingPlanner
+                              ? null
+                              : () async {
+                                  setSheetState(
+                                    () => isResettingPlanner = true,
+                                  );
+                                  try {
+                                    await onResetPlannerInputs();
+                                    rootMessenger.showSnackBar(
+                                      const SnackBar(
+                                        content: Text('已重設規劃輸入'),
+                                        duration: Duration(seconds: 2),
+                                      ),
+                                    );
+                                  } finally {
+                                    if (sheetCtx.mounted) {
+                                      setSheetState(
+                                        () => isResettingPlanner = false,
+                                      );
+                                    }
+                                  }
+                                },
                         ),
                         const Divider(height: 1),
                         ListTile(
@@ -275,29 +296,48 @@ void showAppSettingsSheet(
                             AppStrings.checkRemoteUpdatesSubtitle,
                             style: TextStyle(fontSize: 12),
                           ),
-                          onTap: () async {
-                            final result =
-                                await (remoteDataService ??
-                                        RemoteDataService.instance)
-                                    .checkForUpdatesNow();
-                            if (sheetCtx.mounted) {
-                              Navigator.pop(sheetCtx);
-                            }
-                            final msg = switch (result) {
-                              RemoteDataCheckResult.updated =>
-                                AppStrings.checkRemoteUpdatesUpdated,
-                              RemoteDataCheckResult.alreadyLatest =>
-                                AppStrings.checkRemoteUpdatesLatest,
-                              RemoteDataCheckResult.failed =>
-                                AppStrings.checkRemoteUpdatesFailed,
-                            };
-                            rootMessenger.showSnackBar(
-                              SnackBar(
-                                content: Text(msg),
-                                duration: const Duration(seconds: 3),
-                              ),
-                            );
-                          },
+                          trailing: isCheckingUpdates
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : null,
+                          onTap: isCheckingUpdates
+                              ? null
+                              : () async {
+                                  setSheetState(
+                                    () => isCheckingUpdates = true,
+                                  );
+                                  try {
+                                    final result =
+                                        await (remoteDataService ??
+                                                RemoteDataService.instance)
+                                            .checkForUpdatesNow();
+                                    final msg = switch (result) {
+                                      RemoteDataCheckResult.updated =>
+                                        AppStrings.checkRemoteUpdatesUpdated,
+                                      RemoteDataCheckResult.alreadyLatest =>
+                                        AppStrings.checkRemoteUpdatesLatest,
+                                      RemoteDataCheckResult.failed =>
+                                        AppStrings.checkRemoteUpdatesFailed,
+                                    };
+                                    rootMessenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(msg),
+                                        duration: const Duration(seconds: 3),
+                                      ),
+                                    );
+                                  } finally {
+                                    if (sheetCtx.mounted) {
+                                      setSheetState(
+                                        () => isCheckingUpdates = false,
+                                      );
+                                    }
+                                  }
+                                },
                         ),
                         const Divider(height: 1),
                         ListTile(
@@ -345,6 +385,41 @@ void showAppSettingsSheet(
                                       },
                                       child: const Text('複製'),
                                     ),
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(dlgCtx),
+                                    child: const Text('關閉'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                        const Divider(height: 16),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.info_outline),
+                          title: const Text('關於 / 資料來源'),
+                          subtitle: const Text(
+                            '查看地點搜尋及公共交通開放資料授權聲明',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          trailing: const Icon(Icons.chevron_right, size: 18),
+                          onTap: () {
+                            showDialog<void>(
+                              context: sheetCtx,
+                              builder: (dlgCtx) => AlertDialog(
+                                title: const Text('關於 / 資料來源'),
+                                content: const SingleChildScrollView(
+                                  child: Text(
+                                    '• 資料一線通 (DATA.GOV.HK) 及醫院管理局開放資料\n'
+                                    '• 地政總署地理資訊地圖 (GeoData) 即時地點搜尋\n'
+                                    '• 政府資訊科技總監辦公室 (OGCIO) 地址搜尋服務\n'
+                                    '• © OpenStreetMap contributors (ODbL，如適用)\n'
+                                    '• 本地交通路線及港鐵出口參考資料',
+                                    style: TextStyle(fontSize: 13, height: 1.5),
+                                  ),
+                                ),
+                                actions: [
                                   TextButton(
                                     onPressed: () => Navigator.pop(dlgCtx),
                                     child: const Text('關閉'),

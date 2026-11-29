@@ -192,14 +192,40 @@ def main() -> int:
     with OUT_PATH.open("w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
 
+    old_map = (
+        {p["id"]: p for p in old_data.get("places", []) if "id" in p}
+        if isinstance(old_data, dict)
+        else {}
+    )
     new_ids = set(records.keys())
     added = len(new_ids - old_ids)
     removed = len(old_ids - new_ids)
+    changed = sum(
+        1 for pid in (new_ids & old_ids) if records[pid] != old_map.get(pid)
+    )
+
+    type_counts: dict[str, int] = {}
+    for p in places:
+        t = p.get("type", "unknown")
+        type_counts[t] = type_counts.get(t, 0) + 1
+
+    diff_path = ROOT / "tools" / "data" / "last_diff.md"
+    diff_path.parent.mkdir(parents=True, exist_ok=True)
+    with diff_path.open("w", encoding="utf-8") as df:
+        df.write("# hk_places.json Build Diff Report\n\n")
+        df.write(f"- **Total places**: {len(places)}\n")
+        df.write(f"- **Added**: +{added}\n")
+        df.write(f"- **Removed**: -{removed}\n")
+        df.write(f"- **Changed**: ~{changed}\n\n")
+        df.write("## Per-Type Counts\n\n")
+        for t, c in sorted(type_counts.items()):
+            df.write(f"- `{t}`: {c}\n")
+
     size_bytes = OUT_PATH.stat().st_size
     print(
         f"Wrote {OUT_PATH.relative_to(ROOT)}: {len(places)} places, "
         f"{size_bytes} bytes ({size_bytes / 1024:.1f} KB). "
-        f"Diff: +{added} / -{removed}."
+        f"Diff: +{added} / -{removed} / ~{changed}. Types: {type_counts}"
     )
     return 0
 

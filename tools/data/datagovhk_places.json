@@ -1,0 +1,354 @@
+[
+  {
+    "id": "dgh_hospital_0",
+    "zh": "舂磡角慈氏護養院",
+    "en": "Cheshire Home, Chung Hom Kok",
+    "lat": 22.212024,
+    "lng": 114.1973,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_1",
+    "zh": "葛量洪醫院",
+    "en": "Grantham Hospital",
+    "lat": 22.251156,
+    "lng": 114.17316,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_2",
+    "zh": "麥理浩復康院",
+    "en": "MacLehose Medical Rehabilitation Centre",
+    "lat": 22.269795,
+    "lng": 114.12399,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_3",
+    "zh": "東區尤德夫人那打素醫院",
+    "en": "Pamela Youde Nethersole Eastern Hospital",
+    "lat": 22.26918,
+    "lng": 114.23643,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_4",
+    "zh": "瑪麗醫院",
+    "en": "Queen Mary Hospital",
+    "lat": 22.2704,
+    "lng": 114.13117,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_5",
+    "zh": "律敦治醫院",
+    "en": "Ruttonjee Hospital",
+    "lat": 22.275909,
+    "lng": 114.17529,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_6",
+    "zh": "長洲醫院",
+    "en": "St. John Hospital",
+    "lat": 22.208059,
+    "lng": 114.03151,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_7",
+    "zh": "鄧肇堅醫院",
+    "en": "Tang Shiu Kin Hospital",
+    "lat": 22.275313,
+    "lng": 114.17774,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_8",
+    "zh": "大口環根德公爵夫人兒童醫院",
+    "en": "The Duchess of Kent Children's Hospital at Sandy Bay",
+    "lat": 22.271574,
+    "lng": 114.12424,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_9",
+    "zh": "贊育醫院",
+    "en": "Tsan Yuk Hospital",
+    "lat": 22.286146,
+    "lng": 114.14457,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_10",
+    "zh": "東華東院",
+    "en": "Tung Wah Eastern Hospital",
+    "lat": 22.274725,
+    "lng": 114.19026,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_11",
+    "zh": "東華三院馮堯敬醫院",
+    "en": "Tung Wah Group of Hospitals Fung Yiu King Hospital",
+    "lat": 22.271408,
+    "lng": 114.12483,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_12",
+    "zh": "東華醫院",
+    "en": "Tung Wah Hospital",
+    "lat": 22.284955,
+    "lng": 114.14661,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_13",
+    "zh": "黃竹坑醫院",
+    "en": "Wong Chuk Hang Hospital",
+    "lat": 22.250966,
+    "lng": 114.17591,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_14",
+    "zh": "香港佛教醫院",
+    "en": "Hong Kong Buddhist Hospital",
+    "lat": 22.33568,
+    "lng": 114.18874,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_15",
+    "zh": "香港兒童醫院",
+    "en": "Hong Kong Children's Hospital",
+    "lat": 22.315757,
+    "lng": 114.20886,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_16",
+    "zh": "香港眼科醫院",
+    "en": "Hong Kong Eye Hospital",
+    "lat": 22.324927,
+    "lng": 114.18462,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_17",
+    "zh": "香港紅十字會輸血服務中心",
+    "en": "Hong Kong Red Cross Blood Transfusion Service",
+    "lat": 22.310794,
+    "lng": 114.17443,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_18",
+    "zh": "啟德醫院",
+    "en": "Kai Tak Hospital",
+    "lat": 22.31764,
+    "lng": 114.20674,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_19",
+    "zh": "九龍醫院",
+    "en": "Kowloon Hospital",
+    "lat": 22.323708,
+    "lng": 114.17957,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_20",
+    "zh": "廣華醫院",
+    "en": "Kwong Wah Hospital",
+    "lat": 22.31429,
+    "lng": 114.1721,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_21",
+    "zh": "聖母醫院",
+    "en": "Our Lady of Maryknoll Hospital",
+    "lat": 22.345588,
+    "lng": 114.19657,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_22",
+    "zh": "伊利沙伯醫院",
+    "en": "Queen Elizabeth Hospital",
+    "lat": 22.30886,
+    "lng": 114.17519,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_23",
+    "zh": "東華三院黃大仙醫院",
+    "en": "Tung Wah Group of Hospitals Wong Tai Sin Hospital",
+    "lat": 22.346808,
+    "lng": 114.19632,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_24",
+    "zh": "靈實醫院",
+    "en": "Haven of Hope Hospital",
+    "lat": 22.313773,
+    "lng": 114.25627,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_25",
+    "zh": "將軍澳醫院",
+    "en": "Tseung Kwan O Hospital",
+    "lat": 22.317964,
+    "lng": 114.27021,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_26",
+    "zh": "基督教聯合醫院",
+    "en": "United Christian Hospital",
+    "lat": 22.322291,
+    "lng": 114.2279,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_27",
+    "zh": "明愛醫院",
+    "en": "Caritas Medical Centre",
+    "lat": 22.340629,
+    "lng": 114.15231,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_28",
+    "zh": "葵涌醫院",
+    "en": "Kwai Chung Hospital",
+    "lat": 22.342892,
+    "lng": 114.13336,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_29",
+    "zh": "北大嶼山醫院",
+    "en": "North Lantau Hospital",
+    "lat": 22.282571,
+    "lng": 113.93914,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_30",
+    "zh": "瑪嘉烈醫院",
+    "en": "Princess Margaret Hospital",
+    "lat": 22.340057,
+    "lng": 114.1347,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_31",
+    "zh": "仁濟醫院",
+    "en": "Yan Chai Hospital",
+    "lat": 22.369548,
+    "lng": 114.11956,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_32",
+    "zh": "雅麗氏何妙齡那打素醫院",
+    "en": "Alice Ho Miu Ling Nethersole Hospital",
+    "lat": 22.458696,
+    "lng": 114.17479,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_33",
+    "zh": "白普理寧養中心",
+    "en": "Bradbury Hospice",
+    "lat": 22.398512,
+    "lng": 114.2151,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_34",
+    "zh": "沙田慈氏護養院",
+    "en": "Cheshire Home, Shatin",
+    "lat": 22.39918,
+    "lng": 114.21653,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_35",
+    "zh": "北區醫院",
+    "en": "North District Hospital",
+    "lat": 22.496832,
+    "lng": 114.12456,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_36",
+    "zh": "威爾斯親王醫院",
+    "en": "Prince of Wales Hospital",
+    "lat": 22.379939,
+    "lng": 114.20129,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_37",
+    "zh": "沙田醫院",
+    "en": "Shatin Hospital",
+    "lat": 22.398115,
+    "lng": 114.21263,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_38",
+    "zh": "大埔醫院",
+    "en": "Tai Po Hospital",
+    "lat": 22.46143,
+    "lng": 114.17464,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_39",
+    "zh": "青山醫院",
+    "en": "Castle Peak Hospital",
+    "lat": 22.410011,
+    "lng": 113.97374,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_40",
+    "zh": "博愛醫院",
+    "en": "Pok Oi Hospital",
+    "lat": 22.44523,
+    "lng": 114.04159,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_41",
+    "zh": "小欖醫院",
+    "en": "Siu Lam Hospital",
+    "lat": 22.41005,
+    "lng": 113.97487,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_42",
+    "zh": "天水圍醫院",
+    "en": "Tin Shui Wai Hospital",
+    "lat": 22.458704,
+    "lng": 113.99585,
+    "type": "hospital"
+  },
+  {
+    "id": "dgh_hospital_43",
+    "zh": "屯門醫院",
+    "en": "Tuen Mun Hospital",
+    "lat": 22.40708,
+    "lng": 113.97621,
+    "type": "hospital"
+  }
+]
