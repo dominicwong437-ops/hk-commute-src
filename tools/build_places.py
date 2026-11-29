@@ -163,7 +163,37 @@ def main() -> int:
     ]:
         ext_path = ROOT / "tools" / "data" / ext_name
         ext_data = load_json(ext_path)
-        if isinstance(ext_data, list):
+        if isinstance(ext_data, dict) and isinstance(ext_data.get("elements"), list):
+            for el in ext_data["elements"]:
+                if not isinstance(el, dict):
+                    continue
+                tags = el.get("tags")
+                if not isinstance(tags, dict):
+                    continue
+                lat = el.get("lat") or (el.get("center") or {}).get("lat")
+                lng = el.get("lon") or (el.get("center") or {}).get("lon")
+                if not isinstance(lat, (int, float)) or not isinstance(lng, (int, float)):
+                    continue
+                zh = str(tags.get("name:zh") or tags.get("name:zh-Hant") or tags.get("name") or "").strip()
+                en = str(tags.get("name:en") or "").strip()
+                ptype = str(
+                    tags.get("amenity")
+                    or tags.get("shop")
+                    or tags.get("tourism")
+                    or tags.get("leisure")
+                    or tags.get("landuse")
+                    or default_type
+                )
+                add_record(
+                    records,
+                    pid=f"osm_{el.get('type', 'n')}_{el.get('id')}",
+                    zh=zh,
+                    en=en,
+                    lat=float(lat),
+                    lng=float(lng),
+                    ptype=ptype,
+                )
+        elif isinstance(ext_data, list):
             for i, item in enumerate(ext_data):
                 if not isinstance(item, dict):
                     continue
