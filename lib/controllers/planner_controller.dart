@@ -164,9 +164,13 @@ class PlannerController extends ChangeNotifier {
 
       if (_restoredFromPersistence) {
         if (!_useCurrentLocationFlag) {
-          origin = PlannerInputPersistence.resolveAgainstDatabase(origin, db);
+          origin = PlannerInputPersistence.resolveAgainstDatabase(origin, db) ??
+              db.getStopPlaceById('SHT') ??
+              TransitPlace.fromDbStop(db.stops.first);
         }
-        dest = PlannerInputPersistence.resolveAgainstDatabase(dest, db);
+        dest = PlannerInputPersistence.resolveAgainstDatabase(dest, db) ??
+            db.getStopPlaceById('CEN') ??
+            TransitPlace.fromDbStop(db.stops.last);
       } else {
         origin = db.getStopPlaceById('SHT') ??
             TransitPlace.fromDbStop(db.stops.first);

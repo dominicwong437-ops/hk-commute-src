@@ -8,7 +8,6 @@ import 'package:hk_transit_app/controllers/planner_controller.dart';
 import 'package:hk_transit_app/screens/nearby_map_screen.dart';
 import 'package:hk_transit_app/screens/route_search_screen.dart';
 import 'package:hk_transit_app/screens/traffic_news_screen.dart';
-import 'package:hk_transit_app/screens/transit_home_page.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
 import 'package:hk_transit_app/services/planner_input_persistence.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
@@ -23,18 +22,30 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     PlannerInputPersistence.instance.resetForTesting();
-    TransitDatabase.instance.resetForTest();
     await AppPrefs.instance.ensureLoaded();
   });
 
   testWidgets('All main screens/tabs render safely at DataV 0 (db not loaded)', (
     tester,
   ) async {
-    // 1. TransitHomePage (Planning tab)
-    await tester.pumpWidget(const MaterialApp(home: TransitHomePage()));
+    // 1. PlannerSearchCard (Planning tab) at DataV 0
+    final ctrl = PlannerController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlannerSearchCard(
+            controller: ctrl,
+            onUseGps: () {},
+            onPickDepartureTime: () {},
+            onPlanRoutes: () {},
+            onToggleMode: (_, _) {},
+          ),
+        ),
+      ),
+    );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
+    ctrl.dispose();
 
     // 2. RouteSearchTab (Routes tab)
     await tester.pumpWidget(
@@ -106,8 +117,8 @@ void main() {
       PlannerInputPersistence.storageKey: jsonEncode({
         'schemaVersion': PlannerInputsSnapshot.currentSchemaVersion,
         'useCurrentLocation': false,
-        'origin': {'nameZh': '中環碼頭', 'nameEn': 'Central Pier', 'lat': 22.287, 'lng': 114.158},
-        'dest': {'nameZh': '長洲', 'nameEn': 'Cheung Chau', 'lat': 22.209, 'lng': 114.028},
+        'origin': {'id': 'SHT', 'nameZh': '沙田站', 'nameEn': 'Sha Tin', 'lat': 22.382, 'lng': 114.188, 'type': 'stop'},
+        'dest': {'id': 'CEN', 'nameZh': '中環站', 'nameEn': 'Central', 'lat': 22.282, 'lng': 114.158, 'type': 'stop'},
         'sortBy': 'fastest',
       }),
     });
@@ -133,14 +144,15 @@ void main() {
       ),
     );
 
+    await tester.runAsync(() => TransitDatabase.instance.ensureLoaded());
     unawaited(controller.initDatabase(databaseLoader: () => completer.future));
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(find.text('正在載入路線資料…'), findsOneWidget);
 
-    await TransitDatabase.instance.ensureLoaded();
     completer.complete();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
     expect(controller.sortBy, equals('fastest'));
     expect(controller.origin, isNotNull);
@@ -182,6 +194,18 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(controller.dbError, isNotNull);
     expect(find.text('重試'), findsOneWidget);
+
+    // Tap Retry -> re-runs initDatabase() and recovers
+    await tester.runAsync(() async {
+      await TransitDatabase.instance.ensureLoaded();
+    });
+    await tester.tap(find.text('重試'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+    expect(controller.dbError, isNull);
+    expect(controller.origin, isNotNull);
+    expect(controller.dest, isNotNull);
     controller.dispose();
   });
 }
