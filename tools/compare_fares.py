@@ -12,7 +12,11 @@ import json
 import os
 import sys
 from collections import defaultdict
-from openpyxl import Workbook
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB_PATH = os.path.join(ROOT, "assets", "hk_transit_db.bin")
@@ -230,88 +234,96 @@ def main():
                 ]
             )
 
-    wb = Workbook()
-    ws_m = wb.active
-    ws_m.title = "Mismatch"
-    ws_m.append(
-        [
-            "routeId",
-            "companyCode",
-            "routeNo",
-            "bound",
-            "appMode",
-            "origZh",
-            "destZh",
-            "appStopCount",
-            "offStopCount",
-            "appMaxFare",
-            "offFullFare",
-            "diff",
-            "status",
-            "allowlistReason",
-        ]
-    )
-    for row in mismatches:
-        ws_m.append(row)
+    try:
+        from openpyxl import Workbook
+    except ImportError:
+        Workbook = None  # type: ignore[assignment]
 
-    ws_o = wb.create_sheet("OfficialOnly")
-    ws_o.append(
-        [
-            "routeId",
-            "companyCode",
-            "routeNameC",
-            "bound",
-            "specialType",
-            "serviceMode",
-            "locStartNameC",
-            "locEndNameC",
-            "fullFare",
-            "stopCount",
-        ]
-    )
-    for row in official_only:
-        ws_o.append(row)
+    if Workbook is not None:
+        wb = Workbook()
+        ws_m = wb.active
+        ws_m.title = "Mismatch"
+        ws_m.append(
+            [
+                "routeId",
+                "companyCode",
+                "routeNo",
+                "bound",
+                "appMode",
+                "origZh",
+                "destZh",
+                "appStopCount",
+                "offStopCount",
+                "appMaxFare",
+                "offFullFare",
+                "diff",
+                "status",
+                "allowlistReason",
+            ]
+        )
+        for row in mismatches:
+            ws_m.append(row)
 
-    ws_a = wb.create_sheet("AppOnly")
-    ws_a.append(
-        [
-            "appIdx",
-            "gtfsId",
-            "mode",
-            "routeNo",
-            "bound",
-            "origZh",
-            "destZh",
-            "stopCount",
-            "maxFare",
-        ]
-    )
-    for row in app_only:
-        ws_a.append(row)
+        ws_o = wb.create_sheet("OfficialOnly")
+        ws_o.append(
+            [
+                "routeId",
+                "companyCode",
+                "routeNameC",
+                "bound",
+                "specialType",
+                "serviceMode",
+                "locStartNameC",
+                "locEndNameC",
+                "fullFare",
+                "stopCount",
+            ]
+        )
+        for row in official_only:
+            ws_o.append(row)
 
-    ws_v = wb.create_sheet("Variants")
-    ws_v.append(
-        [
-            "routeId",
-            "companyCode",
-            "routeNo",
-            "bound",
-            "appMode",
-            "origZh",
-            "destZh",
-            "appStopCount",
-            "offStopCount",
-            "appMaxFare",
-            "offFullFare",
-        ]
-    )
-    for row in variants:
-        ws_v.append(row)
+        ws_a = wb.create_sheet("AppOnly")
+        ws_a.append(
+            [
+                "appIdx",
+                "gtfsId",
+                "mode",
+                "routeNo",
+                "bound",
+                "origZh",
+                "destZh",
+                "stopCount",
+                "maxFare",
+            ]
+        )
+        for row in app_only:
+            ws_a.append(row)
 
-    wb.save(OUT_XLSX)
+        ws_v = wb.create_sheet("Variants")
+        ws_v.append(
+            [
+                "routeId",
+                "companyCode",
+                "routeNo",
+                "bound",
+                "appMode",
+                "origZh",
+                "destZh",
+                "appStopCount",
+                "offStopCount",
+                "appMaxFare",
+                "offFullFare",
+            ]
+        )
+        for row in variants:
+            ws_v.append(row)
+
+        wb.save(OUT_XLSX)
+        print(f"Wrote {OUT_XLSX}")
+    else:
+        print("Skipped xlsx report (openpyxl not installed)")
 
     non_allowlisted = [m for m in mismatches if m[12] != "ALLOWLISTED"]
-    print(f"Wrote {OUT_XLSX}")
     print(
         f"Summary: Mismatch={len(mismatches)} (non-allowlisted={len(non_allowlisted)}), "
         f"OfficialOnly={len(official_only)}, AppOnly={len(app_only)}, Variants={len(variants)}"

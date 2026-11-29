@@ -12,6 +12,9 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      PYTHONUTF8: '1'
+      LANG: C.UTF-8
 
     steps:
       - name: Checkout repository
@@ -36,6 +39,11 @@ jobs:
       # Ignore info-level lints (e.g. deprecated_member_use) so only errors and warnings fail CI.
       - name: Analyze
         run: flutter analyze --no-fatal-infos
+
+      # Install openpyxl for tools/compare_fares.py xlsx report generation during tests.
+      - name: Install Python test dependencies
+        if: ${{ !inputs.skip_tests }}
+        run: python3 -m pip install --user openpyxl==3.1.5
 
       - name: Run tests
         run: flutter test
