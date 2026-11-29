@@ -249,6 +249,16 @@ def main() -> int:
                 if not zh and CJK_RE.search(raw_name):
                     zh = raw_name
                 en = str(tags.get("name:en") or "").strip()
+                ptype = map_osm_type(tags)
+                if ptype == "estate" and not tags.get("place"):
+                    combined = f"{zh} {en}"
+                    if not re.search(
+                        r"(苑|邨|花園|村|大廈|廣場|閣|居|園|軒|臺|台|樓|城|中心|豪庭|灣|峰|"
+                        r"Court|Estate|Garden|Heights|Tower|Mansion|Villa|Plaza|House|Terrace|Lodge|Place|Park|Bay)\b",
+                        combined,
+                        re.IGNORECASE,
+                    ):
+                        continue
                 add_record(
                     records,
                     norm_index,
@@ -257,7 +267,7 @@ def main() -> int:
                     en=en,
                     lat=float(lat),
                     lng=float(lng),
-                    ptype=map_osm_type(tags),
+                    ptype=ptype,
                     require_zh=True,
                 )
         elif isinstance(ext_data, list):

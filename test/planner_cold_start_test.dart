@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/services/error_diagnostics_service.dart';
@@ -8,8 +9,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late Directory diagDir;
+
+  setUp(() async {
+    diagDir = await Directory.systemTemp.createTemp('hk_diag_cold_start_');
+    ErrorDiagnosticsService.instance.logFileProviderForTest =
+        () => File('${diagDir.path}/last_error.json');
+  });
+
   tearDown(() async {
     await ErrorDiagnosticsService.instance.clearLastError();
+    ErrorDiagnosticsService.instance.logFileProviderForTest = null;
+    if (diagDir.existsSync()) {
+      await diagDir.delete(recursive: true);
+    }
   });
 
   test('ErrorDiagnosticsService records, reads, and clears last error', () async {

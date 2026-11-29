@@ -1,16 +1,16 @@
 # hk_places.json Build Diff Report
 
-- **Total places**: 10278
+- **Total places**: 9503
 - **Added**: +0
-- **Removed**: -133
-- **Changed**: ~10013
+- **Removed**: -775
+- **Changed**: ~0
 
 ## Per-Type Counts
 
 - `area`: 544
 - `attraction`: 255
 - `community`: 247
-- `estate`: 5408
+- `estate`: 4633
 - `hospital`: 352
 - `landmark`: 228
 - `library`: 88

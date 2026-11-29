@@ -15,7 +15,7 @@ class _IndexedPlace {
     required this.normEn,
     required this.normAliases,
     required this.tokens,
-    required this.isStationOrPopular,
+    required this.typePriority,
   });
 
   final TransitPlace place;
@@ -23,7 +23,7 @@ class _IndexedPlace {
   final String normEn;
   final List<String> normAliases;
   final List<String> tokens;
-  final bool isStationOrPopular;
+  final int typePriority;
 }
 
 class _BuildIndexInput {
@@ -49,7 +49,7 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
   void addPlace(
     TransitPlace place, {
     List<String> aliases = const [],
-    bool isStationOrPopular = false,
+    int typePriority = 0,
   }) {
     if (!seenIds.add(place.id)) return;
     final normZh = LocalPlaceIndex.normalize(place.nameZh);
@@ -71,7 +71,7 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
       normEn: normEn,
       normAliases: normAliases,
       tokens: tokenSet.toList(growable: false),
-      isStationOrPopular: isStationOrPopular,
+      typePriority: typePriority,
     ));
   }
 
@@ -91,10 +91,6 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
             ?.map((e) => e.toString())
             .toList(growable: false) ??
         const <String>[];
-    final isPopular = type == 'mtr' ||
-        type == 'station' ||
-        type == 'ferry' ||
-        type == 'landmark';
     addPlace(
       TransitPlace(
         id: id,
@@ -106,7 +102,7 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
         subtitle: type == 'mtr_exit' ? '港鐵出口' : '',
       ),
       aliases: aliases,
-      isStationOrPopular: isPopular,
+      typePriority: _priorityForType(type),
     );
   }
 
@@ -130,11 +126,36 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
         category: isMtr ? PlaceCategory.mtr : PlaceCategory.busStop,
         subtitle: isMtr ? '港鐵站' : '巴士/渡輪站',
       ),
-      isStationOrPopular: isMtr,
+      typePriority: isMtr ? 60 : 30,
     );
   }
 
   return out;
+}
+
+int _priorityForType(String type) {
+  switch (type) {
+    case 'mtr':
+    case 'station':
+    case 'ferry':
+    case 'landmark':
+      return 60;
+    case 'mall':
+    case 'hospital':
+    case 'school':
+    case 'attraction':
+    case 'library':
+    case 'sports':
+      return 40;
+    case 'market':
+    case 'community':
+    case 'park':
+      return 20;
+    case 'estate':
+    case 'area':
+    default:
+      return 0;
+  }
 }
 
 PlaceCategory _categoryFromType(String type) {
@@ -334,19 +355,53 @@ class LocalPlaceIndex {
     return sb.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
-  /// Searches the in-memory index synchronously (<30ms).
+  int _lastScannedCount = 0;
+
+  /// Number of entries scanned during the most recent [search] call.
+  int get lastScannedCount => _lastScannedCount;
+
+  /// Estimates in-memory footprint of the index in bytes (UTF-16 string bytes +
+  /// ~240 bytes per-entry Dart object & list overhead).
+  int estimateMemoryBytes() {
+    var bytes = 0;
+    for (final e in _entries) {
+      bytes += 240;
+      bytes += (e.place.id.length +
+              e.place.nameZh.length +
+              e.place.nameEn.length +
+              e.place.subtitle.length +
+              e.normZh.length +
+              e.normEn.length) *
+          2;
+      for (final a in e.normAliases) {
+        bytes += a.length * 2 + 16;
+      }
+      for (final t in e.tokens) {
+        bytes += t.length * 2 + 16;
+      }
+    }
+    return bytes;
+  }
+
+  /// Searches the in-memory index synchronously.
   List<TransitPlace> search(String query, {int maxResults = 12}) {
     final q = normalize(query);
-    if (q.isEmpty || _entries.isEmpty) return const [];
+    if (q.isEmpty || _entries.isEmpty) {
+      _lastScannedCount = 0;
+      return const [];
+    }
     final qTokens = q.split(' ').where((t) => t.isNotEmpty).toList();
 
+    var scanned = 0;
     final scored = <({TransitPlace place, int score})>[];
     for (final entry in _entries) {
+      scanned++;
       final score = _scoreEntry(entry, q, qTokens);
       if (score > 0) {
         scored.add((place: entry.place, score: score));
       }
     }
+    _lastScannedCount = scanned;
 
     scored.sort((a, b) => b.score.compareTo(a.score));
     if (scored.length > maxResults) {
@@ -399,10 +454,7 @@ class LocalPlaceIndex {
     }
 
     if (best == 0) return 0;
-    if (entry.isStationOrPopular) {
-      best += 50;
-    }
-    return best;
+    return best + entry.typePriority;
   }
 
   /// Merges [local] and [online] results, deduping online entries that match a

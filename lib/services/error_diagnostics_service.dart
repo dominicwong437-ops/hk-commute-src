@@ -16,7 +16,11 @@ class ErrorDiagnosticsService {
   int dataVersion = 0;
   String launchContext = 'cold_start';
 
+  @visibleForTesting
+  File Function()? logFileProviderForTest;
+
   File get _logFile =>
+      logFileProviderForTest?.call() ??
       File('${Directory.systemTemp.path}/hk_commute_last_error.json');
 
   void markResumed() {

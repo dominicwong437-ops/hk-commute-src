@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -13,7 +14,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late Directory diagDir;
+
   setUp(() async {
+    diagDir = await Directory.systemTemp.createTemp('hk_diag_blind_spots_');
+    ErrorDiagnosticsService.instance.logFileProviderForTest =
+        () => File('${diagDir.path}/last_error.json');
     SharedPreferences.setMockInitialValues({
       PlannerInputPersistence.storageKey: jsonEncode({
         'schemaVersion': PlannerInputsSnapshot.currentSchemaVersion,
@@ -31,6 +37,13 @@ void main() {
     await AppPrefs.instance.ensureLoaded();
     await PlannerInputPersistence.instance.preload();
     await ErrorDiagnosticsService.instance.clearLastError();
+  });
+
+  tearDown(() async {
+    ErrorDiagnosticsService.instance.logFileProviderForTest = null;
+    if (diagDir.existsSync()) {
+      await diagDir.delete(recursive: true);
+    }
   });
 
   testWidgets('a+b) Tab switching Planning -> Map -> Routes -> Messages -> Planning with paused/resumed', (
