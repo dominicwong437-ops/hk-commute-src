@@ -13,14 +13,15 @@ void main() {
   final monday = DateTime(2026, 6, 1, 9, 0);
   final sunday = DateTime(2026, 6, 7, 9, 0);
 
-  setUpAll(() async {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    PlannerInputPersistence.instance.resetForTesting();
     FerryFareService.instance.resetForTesting();
     await FerryFareService.instance.ensureLoaded();
   });
 
-  setUp(() {
-    SharedPreferences.setMockInitialValues({});
-    PlannerInputPersistence.instance.resetForTesting();
+  tearDown(() {
+    FerryFareService.instance.resetForTesting();
   });
 
   Widget wrapCard(PlannerController controller, RouteOption opt) {
@@ -226,10 +227,6 @@ void main() {
         FerryFareClass(name: 'Ordinary', dayType: 'daily', adult: 15.0),
       ],
     });
-    addTearDown(() async {
-      FerryFareService.instance.resetForTesting();
-      await FerryFareService.instance.ensureLoaded();
-    });
 
     final controller = PlannerController();
     controller.setCustomDeparture(monday);
@@ -300,10 +297,6 @@ void main() {
         FerryFareClass(name: 'Ordinary', dayType: 'daily', adult: 20.0, journeyMin: 60),
         FerryFareClass(name: 'Fast', dayType: 'daily', adult: 20.0, journeyMin: 35),
       ],
-    });
-    addTearDown(() async {
-      FerryFareService.instance.resetForTesting();
-      await FerryFareService.instance.ensureLoaded();
     });
 
     final controller = PlannerController();

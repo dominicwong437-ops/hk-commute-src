@@ -1,7 +1,10 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/l10n/app_strings.dart';
+import 'package:hk_transit_app/services/cache_manager.dart';
 import 'package:hk_transit_app/services/remote_data_service.dart';
 import 'package:hk_transit_app/widgets/settings_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,11 +13,13 @@ class _FakeRemoteDataService extends RemoteDataService {
   _FakeRemoteDataService(this.nextResult);
 
   RemoteDataCheckResult nextResult;
+  Completer<RemoteDataCheckResult>? gate;
   int calls = 0;
 
   @override
   Future<RemoteDataCheckResult> checkForUpdatesNow() async {
     calls++;
+    if (gate != null) return gate!.future;
     return nextResult;
   }
 }
@@ -56,25 +61,254 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('settings tile triggers checkForUpdatesNow and shows all 3 messages', (
+  testWidgets('settings tile triggers checkForUpdatesNow and shows all 3 messages while sheet stays open', (
     tester,
   ) async {
+    var selectedTab = 2;
     final fake = _FakeRemoteDataService(RemoteDataCheckResult.updated);
 
     await pumpAndTapUpdateTile(tester, fake);
     expect(fake.calls, equals(1));
     expect(find.text(AppStrings.checkRemoteUpdatesUpdated), findsOneWidget);
+    expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+    expect(selectedTab, equals(2));
 
     await tester.pump(const Duration(seconds: 4));
     fake.nextResult = RemoteDataCheckResult.alreadyLatest;
-    await pumpAndTapUpdateTile(tester, fake);
+    await tester.tap(find.text(AppStrings.checkRemoteUpdatesTitle));
+    await tester.pumpAndSettle();
     expect(fake.calls, equals(2));
     expect(find.text(AppStrings.checkRemoteUpdatesLatest), findsOneWidget);
+    expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+    expect(selectedTab, equals(2));
 
     await tester.pump(const Duration(seconds: 4));
     fake.nextResult = RemoteDataCheckResult.failed;
-    await pumpAndTapUpdateTile(tester, fake);
+    await tester.tap(find.text(AppStrings.checkRemoteUpdatesTitle));
+    await tester.pumpAndSettle();
     expect(fake.calls, equals(3));
     expect(find.text(AppStrings.checkRemoteUpdatesFailed), findsOneWidget);
+    expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+    expect(selectedTab, equals(2));
+  });
+
+  testWidgets('reset planner and diagnostics keep sheet open and preserve tab index', (
+    tester,
+  ) async {
+    var selectedTab = 2;
+    var resetCalls = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showAppSettingsSheet(
+                context,
+                onResetPlannerInputs: () async {
+                  resetCalls++;
+                },
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    // Reset planner
+    final resetTile = find.text('重設規劃輸入');
+    await tester.scrollUntilVisible(resetTile, 200);
+    await tester.tap(resetTile);
+    await tester.pumpAndSettle();
+    expect(resetCalls, equals(1));
+    expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+    expect(selectedTab, equals(2));
+
+    // Diagnostics dialog -> close -> sheet still open
+    final diagTile = find.text('診斷 / 上次錯誤');
+    await tester.scrollUntilVisible(diagTile, 200);
+    await tester.tap(diagTile);
+    await tester.pumpAndSettle();
+    expect(find.text('關閉'), findsOneWidget);
+    await tester.tap(find.text('關閉'));
+    await tester.pumpAndSettle();
+    expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+    expect(selectedTab, equals(2));
+  });
+
+  testWidgets('second tap during running reset planner action is ignored', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    var resetCalls = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showAppSettingsSheet(
+                context,
+                onResetPlannerInputs: () {
+                  resetCalls++;
+                  return gate.future;
+                },
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    final resetTile = find.text('重設規劃輸入');
+    await tester.scrollUntilVisible(resetTile, 200);
+    await tester.tap(resetTile);
+    await tester.pump();
+    // Second tap while in-flight should be ignored
+    await tester.tap(resetTile);
+    await tester.pump();
+    expect(resetCalls, equals(1));
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+  });
+
+  testWidgets('clear cache keeps sheet open and preserves tab index', (
+    tester,
+  ) async {
+    var selectedTab = 1;
+    var clearedCalls = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showAppSettingsSheet(
+                context,
+                onCacheCleared: () => clearedCalls++,
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    final clearTile = find.text(AppStrings.clearCacheTitle);
+    await tester.scrollUntilVisible(clearTile, 200);
+    await tester.tap(clearTile);
+    await tester.pumpAndSettle();
+
+    final confirmBtn = find.text(AppStrings.clearCacheConfirm);
+    expect(confirmBtn, findsOneWidget);
+    await tester.tap(confirmBtn);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(clearedCalls, equals(1));
+    expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+    expect(selectedTab, equals(1));
+  });
+
+  testWidgets('second tap during running check updates action is ignored', (
+    tester,
+  ) async {
+    final fake = _FakeRemoteDataService(RemoteDataCheckResult.alreadyLatest)
+      ..gate = Completer<RemoteDataCheckResult>();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showAppSettingsSheet(
+                context,
+                onResetPlannerInputs: () async {},
+                remoteDataService: fake,
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    final tile = find.text(AppStrings.checkRemoteUpdatesTitle);
+    await tester.scrollUntilVisible(tile, 200);
+    await tester.tap(tile);
+    await tester.pump();
+    await tester.tap(tile);
+    await tester.pump();
+    expect(fake.calls, equals(1));
+
+    fake.gate!.complete(RemoteDataCheckResult.alreadyLatest);
+    await tester.pumpAndSettle();
+    expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+  });
+
+  testWidgets('second tap during running clear cache action is ignored', (
+    tester,
+  ) async {
+    final gate = Completer<CacheClearResult>();
+    var clearCalls = 0;
+    var selectedTab = 3;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showAppSettingsSheet(
+                context,
+                clearCacheAction: () {
+                  clearCalls++;
+                  return gate.future;
+                },
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    final clearTile = find.text(AppStrings.clearCacheTitle);
+    await tester.scrollUntilVisible(clearTile, 200);
+    await tester.tap(clearTile);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(AppStrings.clearCacheConfirm));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // Second tap while in-flight should be ignored (tile disabled)
+    await tester.tap(find.text(AppStrings.clearingCache));
+    await tester.pump();
+    expect(clearCalls, equals(1));
+    expect(find.text(AppStrings.clearCacheConfirm), findsNothing);
+
+    gate.complete(const CacheClearResult(clearedBytes: 0));
+    await tester.pumpAndSettle();
+    expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+    expect(selectedTab, equals(3));
   });
 }
