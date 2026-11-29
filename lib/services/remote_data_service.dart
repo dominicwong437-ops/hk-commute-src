@@ -7,6 +7,10 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/trusted_keys.dart';
+import 'error_diagnostics_service.dart';
+import 'manifest_verifier.dart';
+
 /// Remote static-JSON data loader (Stage 1+2).
 ///
 /// Fetches `manifest.json` from [baseUrl], downloads updated files when their
@@ -30,9 +34,13 @@ class RemoteDataService {
     this._networkSuitableChecker,
     DateTime Function()? clock,
     this.baseUrlOverride,
+    List<TrustedPublicKey>? trustedKeys,
+    this.allowUnsignedForDebug = false,
+    @visibleForTesting this.isReleaseModeOverride,
   })  : _httpClient = httpClient ?? http.Client(),
         _prefsProvider = prefsProvider ?? SharedPreferences.getInstance,
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now,
+        _trustedKeys = trustedKeys ?? kTrustedManifestKeys;
 
   static final RemoteDataService instance = RemoteDataService();
 
@@ -54,6 +62,8 @@ class RemoteDataService {
   static const String _lastCheckPrefsKey = 'remote_data_last_check_ms';
   static const String _checkIntervalMinutesPrefsKey =
       'remote_data_check_interval_minutes';
+  static const String _highestManifestVersionPrefsKey =
+      'remote_data_highest_manifest_version';
 
   final http.Client _httpClient;
   final Future<Directory> Function()? _cacheDirProvider;
@@ -61,6 +71,13 @@ class RemoteDataService {
   final Future<bool> Function()? _networkSuitableChecker;
   final DateTime Function() _clock;
   final String? baseUrlOverride;
+  final List<TrustedPublicKey> _trustedKeys;
+  final bool allowUnsignedForDebug;
+  @visibleForTesting
+  final bool? isReleaseModeOverride;
+
+  String lastVerificationStatus = 'not_checked';
+  int? lastManifestVersion;
 
   final Map<String, bool Function(String raw)> _validators = {};
 
@@ -217,15 +234,88 @@ class RemoteDataService {
         }
       }
 
+      final effectiveReleaseMode = isReleaseModeOverride ?? kReleaseMode;
+      final effectiveAllowUnsigned = allowUnsignedForDebug && !effectiveReleaseMode;
+
+      if (hasOnlyPlaceholderTrustedKeys(_trustedKeys) && !effectiveAllowUnsigned) {
+        lastVerificationStatus = 'disabled (placeholder key)';
+        ErrorDiagnosticsService.instance.recordError(
+          StateError('Remote data disabled: placeholder signing key'),
+          null,
+        );
+        return RemoteDataCheckResult.failed;
+      }
+
       final manifestUri = Uri.parse('${effectiveBaseUrl}manifest.json');
       final manifestResp = await _httpClient.get(manifestUri).timeout(requestTimeout);
       if (manifestResp.statusCode != 200) return RemoteDataCheckResult.failed;
+
+      if (!effectiveAllowUnsigned) {
+        final sigUri = Uri.parse('${effectiveBaseUrl}manifest.json.sig');
+        final sigResp = await _httpClient.get(sigUri).timeout(requestTimeout);
+        if (sigResp.statusCode != 200) {
+          lastVerificationStatus = 'missingSignature';
+          ErrorDiagnosticsService.instance.recordError(
+            StateError('Remote manifest rejected: missing manifest.json.sig'),
+            null,
+          );
+          return RemoteDataCheckResult.failed;
+        }
+        final verifyRes = await ManifestVerifier.verify(
+          manifestResp.bodyBytes,
+          sigResp.body,
+          _trustedKeys,
+        );
+        if (verifyRes != ManifestVerifyResult.ok) {
+          lastVerificationStatus = verifyRes.name;
+          ErrorDiagnosticsService.instance.recordError(
+            StateError('Remote manifest rejected: ${verifyRes.name}'),
+            null,
+          );
+          return RemoteDataCheckResult.failed;
+        }
+      }
 
       // Record check time once we actually reached the server.
       await prefs.setInt(_lastCheckPrefsKey, nowMs);
 
       final manifest = jsonDecode(manifestResp.body);
-      if (manifest is! Map<String, dynamic>) return RemoteDataCheckResult.failed;
+      if (manifest is! Map<String, dynamic>) {
+        lastVerificationStatus = 'malformed';
+        return RemoteDataCheckResult.failed;
+      }
+
+      final manifestVersion = manifest['manifestVersion'];
+      final highestVersion = prefs.getInt(_highestManifestVersionPrefsKey) ?? 0;
+      if (manifestVersion is int) {
+        if (manifestVersion < highestVersion) {
+          lastVerificationStatus = 'rollback (v$manifestVersion < v$highestVersion)';
+          ErrorDiagnosticsService.instance.recordError(
+            StateError('Remote manifest rejected: $lastVerificationStatus'),
+            null,
+          );
+          return RemoteDataCheckResult.failed;
+        }
+        lastManifestVersion = manifestVersion;
+      }
+
+      final expiresAtRaw = manifest['expiresAt'];
+      if (expiresAtRaw != null) {
+        final expiresAt = DateTime.tryParse(expiresAtRaw.toString());
+        if (expiresAt == null || expiresAt.toUtc().isBefore(_clock().toUtc())) {
+          lastVerificationStatus = 'expired';
+          ErrorDiagnosticsService.instance.recordError(
+            StateError('Remote manifest rejected: expired'),
+            null,
+          );
+          return RemoteDataCheckResult.failed;
+        }
+      }
+
+      if (manifestVersion is int && manifestVersion > highestVersion) {
+        await prefs.setInt(_highestManifestVersionPrefsKey, manifestVersion);
+      }
+      lastVerificationStatus = effectiveAllowUnsigned ? 'unsigned (debug)' : 'ok';
 
       final minIntervalRaw = manifest['minCheckIntervalMinutes'];
       if (minIntervalRaw is int) {

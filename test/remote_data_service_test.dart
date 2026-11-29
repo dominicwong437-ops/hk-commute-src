@@ -62,6 +62,7 @@ void main() {
     });
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       httpClient: client,
       cacheDirProvider: () async => tempDir,
       baseUrlOverride: 'https://example.com/data/',
@@ -112,6 +113,7 @@ void main() {
     });
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       httpClient: client,
       cacheDirProvider: () async => tempDir,
       baseUrlOverride: 'https://example.com/data/',
@@ -151,6 +153,7 @@ void main() {
     });
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       httpClient: client,
       cacheDirProvider: () async => tempDir,
       baseUrlOverride: 'https://example.com/data/',
@@ -170,6 +173,7 @@ void main() {
     });
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       httpClient: client,
       cacheDirProvider: () async => tempDir,
       baseUrlOverride: 'https://example.com/data/',
@@ -210,6 +214,7 @@ void main() {
     });
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       httpClient: client,
       cacheDirProvider: () async => tempDir,
       baseUrlOverride: 'https://example.com/data/',
@@ -229,6 +234,7 @@ void main() {
     });
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       httpClient: client,
       cacheDirProvider: () async => tempDir,
       clock: () => now,
@@ -256,6 +262,7 @@ void main() {
     await File('${tempDir.path}/bbi_rules_config.json.tmp').writeAsString('{corrupt');
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       cacheDirProvider: () async => tempDir,
       baseUrlOverride: 'https://example.com/data/',
     );
@@ -325,6 +332,7 @@ void main() {
     await File('${tempDir.path}/ferry_fares.json').writeAsString(table);
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       cacheDirProvider: () async => tempDir,
       baseUrlOverride: 'https://example.com/data/',
     );
@@ -365,6 +373,7 @@ void main() {
     await File('${tempDir.path}/ferry_fares.json').writeAsString(validFerry);
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       cacheDirProvider: () async => tempDir,
       baseUrlOverride: 'https://example.com/data/',
     );
@@ -420,6 +429,7 @@ void main() {
     });
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       httpClient: client,
       cacheDirProvider: () async => tempDir,
       clock: () => now,
@@ -474,6 +484,7 @@ void main() {
     });
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       httpClient: client,
       cacheDirProvider: () async => tempDir,
       clock: () => now,
@@ -506,6 +517,7 @@ void main() {
     });
 
     final service = RemoteDataService(
+      allowUnsignedForDebug: true,
       httpClient: client,
       cacheDirProvider: () async => tempDir,
       clock: () => now,
