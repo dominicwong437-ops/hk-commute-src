@@ -71,9 +71,18 @@ class FerryFareService {
     return result;
   }
 
-  Future<void> ensureLoaded({RemoteDataService? remoteDataService}) async {
-    if (_loaded) return;
-    _loaded = true;
+  Future<void>? _loading;
+
+  Future<void> ensureLoaded({RemoteDataService? remoteDataService}) {
+    if (_loaded) return Future.value();
+    if (_loading != null) return _loading!;
+    _loading = _doLoad(remoteDataService: remoteDataService).whenComplete(() {
+      _loading = null;
+    });
+    return _loading!;
+  }
+
+  Future<void> _doLoad({RemoteDataService? remoteDataService}) async {
     try {
       final loader = remoteDataService ?? RemoteDataService.instance;
       final raw = await loader.loadString(
@@ -98,6 +107,7 @@ class FerryFareService {
       } else if (decoded is Map<String, dynamic>) {
         _routes.addAll(_parseRoutesMap(decoded));
       }
+      _loaded = true;
     } catch (_) {
       // Fail-open if asset missing
     }
