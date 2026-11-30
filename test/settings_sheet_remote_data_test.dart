@@ -202,6 +202,8 @@ void main() {
               onPressed: () => showAppSettingsSheet(
                 context,
                 onCacheCleared: () => clearedCalls++,
+                clearCacheAction: () async =>
+                    const CacheClearResult(clearedBytes: 0),
               ),
               child: const Text('Open'),
             ),
