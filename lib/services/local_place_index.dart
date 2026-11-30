@@ -134,6 +134,14 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
   return out;
 }
 
+/// Tie-break priority bonus added to the match-tier score (exact/alias-exact=1000,
+/// prefix=700, substring=400, multi-token=250):
+/// 1. 60: Transit hubs & major landmarks (`mtr`, `station`, `ferry`, `landmark`)
+/// 2. 50: Natural/geographic features (`peak`, `hill`, `island`, `beach`)
+/// 3. 40: Major POIs (`mall`, `hospital`, `attraction`, `library`, `sports`, `viewpoint`, `school`)
+/// 4. 20: Local venues (`market`, `community`, `park`, `historic`, `worship`)
+/// 5. 10: Villages (`village`)
+/// 6.  0: Residential estates & broad areas (`estate`, `area`, default)
 int _priorityForType(String type) {
   switch (type) {
     case 'mtr':
@@ -141,16 +149,17 @@ int _priorityForType(String type) {
     case 'ferry':
     case 'landmark':
       return 60;
+    case 'peak':
+    case 'hill':
+    case 'beach':
+    case 'island':
+      return 50;
     case 'mall':
     case 'hospital':
     case 'school':
     case 'attraction':
     case 'library':
     case 'sports':
-    case 'peak':
-    case 'hill':
-    case 'beach':
-    case 'island':
     case 'viewpoint':
       return 40;
     case 'market':

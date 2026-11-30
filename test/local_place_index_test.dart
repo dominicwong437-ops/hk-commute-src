@@ -311,6 +311,17 @@ void main() {
     expect(beaconLocal.first.nameZh, equals('筆架山'));
     expect(beaconLocal.first.nameEn, equals('Beacon Hill'));
 
+    // 筆架山 also returns peak first
+    final penBeacon = LocalPlaceIndex.instance.search('筆架山');
+    expect(penBeacon, isNotEmpty);
+    expect(penBeacon.first.nameZh, equals('筆架山'));
+    expect(penBeacon.first.nameEn, equals('Beacon Hill'));
+
+    // 畢架山小學 is still findable by its full name
+    final schoolRes = LocalPlaceIndex.instance.search('畢架山小學');
+    expect(schoolRes, isNotEmpty);
+    expect(schoolRes.first.nameZh, equals('畢架山小學'));
+
     // Merged list: fake online results containing 畢架山小學 first must not
     // outrank the exact local match for 畢架山 / 筆架山.
     final fakeOnline = [

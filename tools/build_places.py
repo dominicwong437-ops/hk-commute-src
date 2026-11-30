@@ -154,10 +154,11 @@ def add_record(
     if en:
         rec["en"] = en
     alias_list = [a.strip() for a in (aliases or []) if a and a.strip()]
-    if "筆架山" in zh:
-        variant = zh.replace("筆架山", "畢架山")
-        if variant not in alias_list:
-            alias_list.append(variant)
+    if zh == "筆架山":
+        if "畢架山" not in alias_list:
+            alias_list.append("畢架山")
+        if en.lower() != "beacon hill" and "Beacon Hill" not in alias_list:
+            alias_list.append("Beacon Hill")
     if alias_list:
         rec["aliases"] = alias_list
     records[pid] = rec
