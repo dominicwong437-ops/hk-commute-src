@@ -46,11 +46,20 @@ class RemoteDataService {
 
   static final RemoteDataService instance = RemoteDataService();
 
-  /// Bundled asset versions; remote/cached files older than these are ignored
-  /// so a newer app release always wins over stale cached data.
-  static const Map<String, int> defaultBundledFileVersions = {
-    'hk_places.json': 5,
-  };
+  /// Optional override map for tests; production reads top-level `version`
+  /// directly from the bundled JSON file so it never drifts out of sync.
+  static const Map<String, int> defaultBundledFileVersions = {};
+
+  static int? _extractJsonVersion(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final v = decoded['version'];
+        if (v is int) return v;
+      }
+    } catch (_) {}
+    return null;
+  }
 
   /// Placeholder GitHub Pages / raw static JSON base URL.
   static const String baseUrl =
@@ -130,16 +139,24 @@ class RemoteDataService {
     DateTime? effectiveDate,
   }) async {
     String? raw;
+    String? bundledRaw;
     try {
       final dir = await _getCacheDir();
       final cachedFile = File('${dir.path}/$name');
-      final bundledVer = _bundledFileVersions[name];
-      final cachedVer = await _readCachedVersion(dir, name);
-      final cacheIsOlderThanBundled =
-          bundledVer != null && (cachedVer == null || cachedVer < bundledVer);
-      if (!cacheIsOlderThanBundled && cachedFile.existsSync()) {
+      if (cachedFile.existsSync()) {
+        var bundledVer = _bundledFileVersions[name];
+        if (bundledVer == null) {
+          try {
+            bundledRaw = await rootBundle.loadString(bundledAssetPath);
+            bundledVer = _extractJsonVersion(bundledRaw);
+          } catch (_) {}
+        }
         final candidate = await cachedFile.readAsString();
-        if (_validate(name, candidate)) {
+        final cachedVer =
+            await _readCachedVersion(dir, name) ?? _extractJsonVersion(candidate);
+        final cacheIsOlderThanBundled =
+            bundledVer != null && cachedVer != null && cachedVer < bundledVer;
+        if (!cacheIsOlderThanBundled && _validate(name, candidate)) {
           raw = candidate;
         }
       }
@@ -147,7 +164,7 @@ class RemoteDataService {
       // Fall back to bundled asset on any cache read error.
     }
 
-    raw ??= await rootBundle.loadString(bundledAssetPath);
+    raw ??= bundledRaw ?? await rootBundle.loadString(bundledAssetPath);
     if (effectiveDate != null) {
       return resolveEffectiveData(raw, effectiveDate);
     }

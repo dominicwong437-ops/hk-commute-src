@@ -1,0 +1,87 @@
+[
+  {
+    "match": {"id": "hsbc_hq"},
+    "aliases": [
+      "滙豐總行大廈",
+      "滙豐銀行總行",
+      "匯豐銀行總行",
+      "匯豐總行",
+      "滙豐總行",
+      "HSBC Main Building",
+      "HSBC HQ"
+    ]
+  },
+  {
+    "match": {"id": "boc_tower"},
+    "aliases": [
+      "中銀",
+      "中銀大廈",
+      "中國銀行大廈",
+      "Bank of China Tower",
+      "BOC Tower"
+    ]
+  },
+  {
+    "match": {"id": "ifc"},
+    "aliases": [
+      "國際金融中心",
+      "IFC",
+      "二IFC",
+      "二期IFC",
+      "IFC Mall"
+    ]
+  },
+  {
+    "match": {"id": "elements"},
+    "aliases": [
+      "圓方",
+      "ICC",
+      "環球貿易廣場",
+      "ELEMENTS"
+    ]
+  },
+  {
+    "match": {"id": "central_plaza_wc"},
+    "aliases": ["中環廣場", "Central Plaza"]
+  },
+  {
+    "match": {"id": "pacific_place"},
+    "aliases": ["太古廣場", "PP", "Pacific Place"]
+  },
+  {
+    "match": {"id": "times_square"},
+    "aliases": ["時代廣場", "Times Square"]
+  },
+  {
+    "match": {"id": "harbour_city"},
+    "aliases": ["海港城", "海運大廈", "Harbour City"]
+  },
+  {
+    "match": {"id": "langham_place"},
+    "aliases": ["朗豪坊", "Langham Place"]
+  },
+  {
+    "match": {"id": "new_town_plaza"},
+    "aliases": ["新城市廣場", "New Town Plaza"]
+  },
+  {
+    "match": {"zh": "恒生銀行總行大廈"},
+    "aliases": ["恒生總行", "恆生總行", "恆生銀行總行大廈", "Hang Seng Bank HQ"]
+  },
+  {
+    "match": {"zh": "渣打銀行大廈"},
+    "aliases": ["渣打總行", "Standard Chartered Bank Building"]
+  },
+  {
+    "match": {"zh": "環球貿易廣場"},
+    "aliases": ["ICC", "International Commerce Centre"]
+  },
+  {
+    "match": {"zh": "香港站"},
+    "aliases": ["Hong Kong Station", "機鐵香港站"]
+  },
+  {
+    "match": {"zh": "九龍站"},
+    "aliases": ["Kowloon Station", "機鐵九龍站"]
+  }
+]

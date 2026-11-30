@@ -206,11 +206,19 @@ int _priorityForType(String type) {
     case 'park':
     case 'historic':
     case 'worship':
+    case 'bank':
+    case 'post_office':
+    case 'police':
+    case 'cinema':
+    case 'theatre':
       return 20;
     case 'village':
+    case 'poi':
       return 10;
     case 'estate':
     case 'area':
+    case 'restaurant':
+    case 'cafe':
     default:
       return 0;
   }
@@ -678,6 +686,22 @@ class LocalPlaceIndex {
       case 'community':
       case 'worship':
         return '社區';
+      case 'bank':
+        return '銀行';
+      case 'post_office':
+        return '郵局';
+      case 'police':
+        return '警署';
+      case 'cinema':
+        return '戲院';
+      case 'theatre':
+        return '劇院';
+      case 'restaurant':
+        return '餐廳';
+      case 'cafe':
+        return '咖啡店';
+      case 'poi':
+        return '地點';
       case 'mtr':
       case 'station':
         return '港鐵站';

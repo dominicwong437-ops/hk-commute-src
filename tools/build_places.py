@@ -87,6 +87,20 @@ def map_osm_type(tags: dict) -> str:
         return "viewpoint"
     if historic:
         return "historic"
+    if amenity == "bank":
+        return "bank"
+    if amenity == "post_office":
+        return "post_office"
+    if amenity == "police":
+        return "police"
+    if amenity == "cinema":
+        return "cinema"
+    if amenity == "theatre":
+        return "theatre"
+    if amenity in ("restaurant", "fast_food", "food_court"):
+        return "restaurant"
+    if amenity == "cafe":
+        return "cafe"
     if amenity == "place_of_worship":
         return "worship"
     if shop in ("mall", "department_store") or tags.get("building") == "commercial":
@@ -109,9 +123,9 @@ def map_osm_type(tags: dict) -> str:
         return "attraction"
     if landuse == "residential" or tags.get("building") == "apartments":
         return "estate"
-    if place in ("suburb", "neighbourhood", "quarter", "town"):
+    if place in ("suburb", "neighbourhood", "quarter", "town", "city", "district"):
         return "area"
-    return "area"
+    return "poi"
 
 
 def add_record(
@@ -311,10 +325,73 @@ def main() -> int:
                     aliases=item.get("aliases") if isinstance(item.get("aliases"), list) else None,
                 )
 
+    # Optional manual extras (explicit lat/lng provided by user; never invented)
+    extras_path = ROOT / "tools" / "data" / "place_extras.json"
+    extras_data = load_json(extras_path)
+    if isinstance(extras_data, list):
+        for item in extras_data:
+            if not isinstance(item, dict):
+                continue
+            lat = item.get("lat")
+            lng = item.get("lng")
+            zh = str(item.get("zh", "")).strip()
+            pid = str(item.get("id", "")).strip()
+            if not pid or not zh or lat is None or lng is None:
+                continue
+            add_record(
+                records,
+                norm_index,
+                pid=pid,
+                zh=zh,
+                en=str(item.get("en", "")).strip(),
+                lat=float(lat),
+                lng=float(lng),
+                ptype=str(item.get("type", "landmark")).strip() or "landmark",
+                aliases=item.get("aliases") if isinstance(item.get("aliases"), list) else None,
+            )
+
+    # Apply curated aliases from tools/data/place_aliases.json
+    aliases_path = ROOT / "tools" / "data" / "place_aliases.json"
+    aliases_data = load_json(aliases_path)
+    aliases_applied = 0
+    aliases_missing: list[dict] = []
+    if isinstance(aliases_data, list):
+        for entry in aliases_data:
+            if not isinstance(entry, dict):
+                continue
+            match = entry.get("match") or {}
+            new_aliases = [str(a).strip() for a in (entry.get("aliases") or []) if str(a).strip()]
+            if not isinstance(match, dict) or not new_aliases:
+                continue
+            m_id = match.get("id")
+            m_zh = match.get("zh")
+            m_en = match.get("en")
+            matched_recs: list[dict] = []
+            for rec in records.values():
+                if m_id and rec.get("id") == m_id:
+                    matched_recs.append(rec)
+                elif m_zh and rec.get("zh") == m_zh:
+                    matched_recs.append(rec)
+                elif m_en and rec.get("en", "").lower() == str(m_en).lower():
+                    matched_recs.append(rec)
+            if not matched_recs:
+                aliases_missing.append(match)
+                continue
+            for rec in matched_recs:
+                existing = list(rec.get("aliases", []))
+                for a in new_aliases:
+                    if a not in existing:
+                        existing.append(a)
+                if existing:
+                    rec["aliases"] = existing
+            aliases_applied += 1
+        print(f"Curated aliases applied: {aliases_applied} entries; missing base records ({len(aliases_missing)}): {aliases_missing}")
+
     places = list(records.values())
     payload = {
         "schemaVersion": SCHEMA_VERSION,
         "minAppVersion": MIN_APP_VERSION,
+        "version": 6,
         "places": places,
     }
 

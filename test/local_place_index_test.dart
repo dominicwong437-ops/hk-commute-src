@@ -417,14 +417,14 @@ void main() {
 
       final svc = RemoteDataService(
         cacheDirProvider: () async => tmpDir,
-        bundledFileVersions: const {'hk_places.json': 5},
       );
       final loaded = await svc.loadString(
         'hk_places.json',
         bundledAssetPath: 'assets/hk_places.json',
       );
       final decoded = jsonDecode(loaded) as Map<String, dynamic>;
-      // Must have loaded the real bundled asset (16,666 places), NOT the stale empty cache
+      // Must have loaded the real bundled asset (version 6, 16,666 places), NOT the stale empty cache
+      expect(decoded['version'], equals(6));
       expect((decoded['places'] as List).length, greaterThan(10000));
     } finally {
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
