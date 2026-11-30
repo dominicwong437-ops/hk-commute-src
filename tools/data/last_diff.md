@@ -3,7 +3,7 @@
 - **Total places**: 16666
 - **Added**: +0
 - **Removed**: -0
-- **Changed**: ~4830
+- **Changed**: ~1
 
 ## Per-Type Counts
 

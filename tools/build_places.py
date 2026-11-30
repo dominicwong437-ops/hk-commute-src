@@ -391,7 +391,7 @@ def main() -> int:
     payload = {
         "schemaVersion": SCHEMA_VERSION,
         "minAppVersion": MIN_APP_VERSION,
-        "version": 6,
+        "version": 7,
         "places": places,
     }
 

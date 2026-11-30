@@ -423,8 +423,8 @@ void main() {
         bundledAssetPath: 'assets/hk_places.json',
       );
       final decoded = jsonDecode(loaded) as Map<String, dynamic>;
-      // Must have loaded the real bundled asset (version 6, 16,666 places), NOT the stale empty cache
-      expect(decoded['version'], equals(6));
+      // Must have loaded the real bundled asset (version 7, 16,666 places), NOT the stale empty cache
+      expect(decoded['version'], equals(7));
       expect((decoded['places'] as List).length, greaterThan(10000));
     } finally {
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
@@ -648,5 +648,25 @@ void main() {
       expect(h.place.subtitle, contains('近 '));
       expect(h.place.subtitle, contains('約 '));
     }
+  });
+
+  test('ICC / 環球貿易廣場 does not return 圓方 as top hit', () async {
+    await LocalPlaceIndex.instance.ensureLoaded();
+
+    final iccZh = LocalPlaceIndex.instance.search('環球貿易廣場');
+    if (iccZh.isNotEmpty) {
+      expect(iccZh.first.nameZh.contains('圓方'), isFalse);
+    }
+
+    // Verify elements record in assets/hk_places.json has no ICC / 環球貿易廣場 aliases
+    final raw = File('assets/hk_places.json').readAsStringSync();
+    final places = (jsonDecode(raw) as Map<String, dynamic>)['places'] as List;
+    final elements = places.cast<Map<String, dynamic>>().firstWhere(
+      (p) => p['id'] == 'elements',
+    );
+    final aliases = (elements['aliases'] as List?)?.cast<String>() ?? const [];
+    expect(aliases, isNot(contains('ICC')));
+    expect(aliases, isNot(contains('環球貿易廣場')));
+    expect(aliases, contains('圓方'));
   });
 }
