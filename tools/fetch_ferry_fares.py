@@ -397,13 +397,36 @@ def main():
     if os.path.exists(JOURNEY_OVERRIDES_PATH):
         with open(JOURNEY_OVERRIDES_PATH, "r", encoding="utf-8") as f:
             overrides = json.load(f)
+        unmatched_routes = 0
+        unmatched_classes = 0
         for route_key, class_map in overrides.items():
-            if not isinstance(class_map, dict) or route_key not in mapped_routes:
+            if not isinstance(class_map, dict):
                 continue
-            for c in mapped_routes[route_key]["classes"]:
+            if route_key not in mapped_routes:
+                print(
+                    f"WARN: ferry override routeId not found: {route_key}",
+                    file=sys.stderr,
+                )
+                unmatched_routes += 1
+                continue
+            route_classes = mapped_routes[route_key]["classes"]
+            available_classes = {c["name"] for c in route_classes}
+            for cls_name in class_map:
+                if cls_name not in available_classes:
+                    print(
+                        f"WARN: ferry override class not found: {route_key} -> {cls_name}",
+                        file=sys.stderr,
+                    )
+                    unmatched_classes += 1
+            for c in route_classes:
                 jm = class_map.get(c["name"])
                 if jm is not None:
                     c["journeyMin"] = int(jm)
+        if unmatched_routes or unmatched_classes:
+            print(
+                f"WARN: unmatched ferry overrides: {unmatched_routes} route(s), {unmatched_classes} class(es)",
+                file=sys.stderr,
+            )
 
     asset_data = {
         "schemaVersion": 2,
