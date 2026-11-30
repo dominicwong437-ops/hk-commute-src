@@ -23,6 +23,7 @@ MANAGED_FILES = [
     "elderly_concession_exclusions.json",
     "mtr_first_last_train.json",
     "hk_island_polygon.json",
+    "search_denylist.json",
 ]
 
 
@@ -45,6 +46,12 @@ def _validate_file(name: str, data: object) -> int:
     if name == "hk_island_polygon.json":
         assert isinstance(data, dict) and "polygon" in data
         return len(data["polygon"])
+    if name == "search_denylist.json":
+        assert isinstance(data, dict)
+        pats = data.get("patterns")
+        assert isinstance(pats, list) and 0 < len(pats) <= 500
+        assert all(isinstance(p, str) and p.strip() for p in pats)
+        return len(pats)
     if name == "holidays.json":
         assert isinstance(data, list)
         return len(data)

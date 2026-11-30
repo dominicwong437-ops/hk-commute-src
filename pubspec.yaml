@@ -65,6 +65,7 @@ flutter:
   assets:
     - assets/hk_transit_db.bin
     - assets/bundled_data_versions.json
+    - assets/search_denylist.json
     - assets/hk_landmarks.json
     - assets/hk_places.json
     - assets/mtr_exits_official.json

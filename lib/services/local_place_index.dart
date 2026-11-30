@@ -399,6 +399,17 @@ class LocalPlaceIndex {
     _rebuildBigramDf();
     sw.stop();
     ErrorDiagnosticsService.instance.lastIndexBuildMs = sw.elapsedMilliseconds;
+    RemoteDataService.instance.registerValidator(
+      'search_denylist.json',
+      validateDenylistPayload,
+    );
+    try {
+      final denyRaw = await RemoteDataService.instance.loadString(
+        'search_denylist.json',
+        bundledAssetPath: 'assets/search_denylist.json',
+      );
+      loadDenylistFromRaw(denyRaw);
+    } catch (_) {}
     _loaded = true;
   }
 
@@ -799,38 +810,114 @@ class LocalPlaceIndex {
   /// Bus stop note: `RoutePlanner.planRoutes` searches nearby stops by `(lat, lng)`
   /// within `searchRadiusMeters` rather than by `stopId`, so picking the bus stop
   /// nearest to the cluster centroid safely covers all bays in the cluster.
-  static const List<String> _onlineNoisePatterns = [
+  static const List<String> _defaultNoisePatterns = [
     '已登記的wifi',
     'wifi 熱點',
     'wi-fi 熱點',
     'wifi熱點',
+    'wi-fi.hk',
     'registered wifi',
     'wifi access point',
     'wi-fi access point',
   ];
 
-  /// Drops non-place online results (such as registered WiFi hotspots) unless
-  /// [query] itself contains `wifi`, `wi-fi`, or `熱點`.
+  static List<String> _denylistPatterns = _defaultNoisePatterns;
+  static List<String> _denylistPrefixPatterns = const ['已登記的', 'registered'];
+
+  /// Validates `search_denylist.json`: must be a JSON object with `patterns`
+  /// as a non-empty list of non-empty strings (max 500 entries).
+  static bool validateDenylistPayload(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return false;
+      final pats = decoded['patterns'];
+      if (pats is! List || pats.isEmpty || pats.length > 500) return false;
+      for (final p in pats) {
+        if (p is! String || p.trim().isEmpty) return false;
+      }
+      final prefs = decoded['prefixPatterns'];
+      if (prefs != null) {
+        if (prefs is! List || prefs.length > 500) return false;
+        for (final p in prefs) {
+          if (p is! String || p.trim().isEmpty) return false;
+        }
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Parses and applies a validated `search_denylist.json` payload.
+  static void loadDenylistFromRaw(String raw) {
+    if (!validateDenylistPayload(raw)) return;
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    _denylistPatterns = (decoded['patterns'] as List<dynamic>)
+        .map((e) => e.toString().trim().toLowerCase())
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+    final prefs = decoded['prefixPatterns'] as List<dynamic>?;
+    _denylistPrefixPatterns = prefs == null
+        ? const []
+        : prefs
+            .map((e) => e.toString().trim().toLowerCase())
+            .where((s) => s.isNotEmpty)
+            .toList(growable: false);
+  }
+
+  /// Drops non-place online results matching `search_denylist.json` unless
+  /// [query] itself contains the matched pattern.
   static List<TransitPlace> filterOnlinePlaces(
     List<TransitPlace> online,
     String? query,
   ) {
-    final qLower = (query ?? '').toLowerCase();
-    if (qLower.contains('wifi') ||
-        qLower.contains('wi-fi') ||
-        qLower.contains('熱點')) {
-      return online;
-    }
+    final qLower = (query ?? '').trim().toLowerCase();
+    final qNoHyphen = qLower.replaceAll('-', '');
     return online.where((o) {
       final zh = o.nameZh.toLowerCase();
       final en = o.nameEn.toLowerCase();
-      for (final pat in _onlineNoisePatterns) {
+      final zhPrefix = _beforeColon(zh);
+      final enPrefix = _beforeColon(en);
+
+      final matchedPatterns = <String>[];
+      for (final pat in _denylistPatterns) {
         if (zh.contains(pat) || en.contains(pat)) {
-          return false;
+          matchedPatterns.add(pat);
         }
       }
-      return true;
+      for (final pat in _denylistPrefixPatterns) {
+        if ((zhPrefix.isNotEmpty && zhPrefix.contains(pat)) ||
+            (enPrefix.isNotEmpty && enPrefix.contains(pat))) {
+          matchedPatterns.add(pat);
+        }
+      }
+      if (matchedPatterns.isEmpty) return true;
+      if (qLower.isNotEmpty) {
+        for (final pat in matchedPatterns) {
+          if (qLower.contains(pat) ||
+              qNoHyphen.contains(pat.replaceAll('-', ''))) {
+            return true;
+          }
+        }
+      }
+      ErrorDiagnosticsService.instance.recordFilteredOnline(
+        o.nameZh.isNotEmpty ? o.nameZh : o.nameEn,
+        matchedPatterns.first,
+      );
+      return false;
     }).toList(growable: false);
+  }
+
+  static String _beforeColon(String text) {
+    final idxHalf = text.indexOf(':');
+    final idxFull = text.indexOf('：');
+    int idx = -1;
+    if (idxHalf >= 0 && idxFull >= 0) {
+      idx = idxHalf < idxFull ? idxHalf : idxFull;
+    } else {
+      idx = idxHalf >= 0 ? idxHalf : idxFull;
+    }
+    return idx > 0 ? text.substring(0, idx) : '';
   }
 
   static List<PlaceSearchHit> mergeAndRankHits(

@@ -19,6 +19,7 @@ class ErrorDiagnosticsService {
   final List<String> lastSearchTimings = [];
   String? lastSearchQuery;
   List<String> lastSearchTopResults = const [];
+  final List<String> lastFilteredOnlineResults = [];
 
   void recordSearchTiming({required int localMs, int? onlineMs}) {
     final entry = onlineMs != null
@@ -33,6 +34,13 @@ class ErrorDiagnosticsService {
   void recordLastSearchResults(String query, List<String> topLines) {
     lastSearchQuery = query;
     lastSearchTopResults = topLines.take(8).toList(growable: false);
+  }
+
+  void recordFilteredOnline(String name, String matchedPattern) {
+    lastFilteredOnlineResults.add('$name (matched: $matchedPattern)');
+    while (lastFilteredOnlineResults.length > 20) {
+      lastFilteredOnlineResults.removeAt(0);
+    }
   }
 
   @visibleForTesting

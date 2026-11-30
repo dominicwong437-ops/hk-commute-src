@@ -416,6 +416,13 @@ void showAppSettingsSheet(
                                 buf.writeln('${i + 1}. ${diag.lastSearchTopResults[i]}');
                               }
                             }
+                            if (diag.lastFilteredOnlineResults.isNotEmpty) {
+                              buf.writeln();
+                              buf.writeln('--- 已過濾的線上結果 ---');
+                              for (final item in diag.lastFilteredOnlineResults) {
+                                buf.writeln('• $item');
+                              }
+                            }
                             final displayText = buf.toString().trimRight();
                             if (!sheetCtx.mounted) return;
                             await showDialog<void>(
