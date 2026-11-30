@@ -319,6 +319,10 @@ class RemoteDataService {
           try {
             cachedFile.deleteSync();
           } catch (_) {}
+          try {
+            final metaFile = File('${dir.path}/$name.meta.json');
+            if (metaFile.existsSync()) metaFile.deleteSync();
+          } catch (_) {}
         }
       }
 
@@ -440,13 +444,14 @@ class RemoteDataService {
   Future<RemoteDataCheckResult> _runCoalescedCheck({required bool force}) {
     final existing = _inFlightCheck;
     if (existing != null) return existing;
-    final future = _checkForUpdatesInternal(force: force);
-    _inFlightCheck = future.whenComplete(() {
-      if (identical(_inFlightCheck, future)) {
+    late final Future<RemoteDataCheckResult> wrapped;
+    wrapped = _checkForUpdatesInternal(force: force).whenComplete(() {
+      if (identical(_inFlightCheck, wrapped)) {
         _inFlightCheck = null;
       }
     });
-    return _inFlightCheck!;
+    _inFlightCheck = wrapped;
+    return wrapped;
   }
 
   Future<RemoteDataCheckResult> _checkForUpdatesInternal({required bool force}) async {
