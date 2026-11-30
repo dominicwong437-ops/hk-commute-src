@@ -1,9 +1,9 @@
 # hk_places.json Build Diff Report
 
 - **Total places**: 16666
-- **Added**: +7163
+- **Added**: +0
 - **Removed**: -0
-- **Changed**: ~62
+- **Changed**: ~4
 
 ## Per-Type Counts
 

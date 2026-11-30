@@ -153,10 +153,13 @@ def add_record(
     }
     if en:
         rec["en"] = en
-    if aliases:
-        clean_aliases = [a.strip() for a in aliases if a and a.strip()]
-        if clean_aliases:
-            rec["aliases"] = clean_aliases
+    alias_list = [a.strip() for a in (aliases or []) if a and a.strip()]
+    if "筆架山" in zh:
+        variant = zh.replace("筆架山", "畢架山")
+        if variant not in alias_list:
+            alias_list.append(variant)
+    if alias_list:
+        rec["aliases"] = alias_list
     records[pid] = rec
     if norm_zh:
         norm_index.setdefault(norm_zh, []).append((lat, lng))

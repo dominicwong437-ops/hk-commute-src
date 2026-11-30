@@ -296,7 +296,7 @@ void main() {
   test('real HK ranking: 又一城, 屯門醫院, 畢架山, 九龍塘 return expected top matches', () async {
     await LocalPlaceIndex.instance.ensureLoaded();
 
-    for (final q in const ['又一城', '屯門醫院', '畢架山', '九龍塘']) {
+    for (final q in const ['又一城', '屯門醫院', '九龍塘']) {
       final res = LocalPlaceIndex.instance.search(q);
       expect(res, isNotEmpty, reason: 'Expected results for $q');
       expect(
@@ -305,5 +305,37 @@ void main() {
         reason: 'Top result for $q was ${res.first.nameZh}',
       );
     }
+
+    final beaconLocal = LocalPlaceIndex.instance.search('畢架山');
+    expect(beaconLocal, isNotEmpty);
+    expect(beaconLocal.first.nameZh, equals('筆架山'));
+    expect(beaconLocal.first.nameEn, equals('Beacon Hill'));
+
+    // Merged list: fake online results containing 畢架山小學 first must not
+    // outrank the exact local match for 畢架山 / 筆架山.
+    final fakeOnline = [
+      const TransitPlace(
+        id: 'online_school',
+        nameZh: '畢架山小學',
+        nameEn: 'Beacon Hill School',
+        lat: 22.34214,
+        lng: 114.17804,
+        category: PlaceCategory.landmark,
+        subtitle: '九龍塘',
+      ),
+      const TransitPlace(
+        id: 'online_garden',
+        nameZh: '畢架山花園',
+        nameEn: 'Beacon Heights',
+        lat: 22.34262,
+        lng: 114.16653,
+        category: PlaceCategory.landmark,
+        subtitle: '九龍塘',
+      ),
+    ];
+    final merged = LocalPlaceIndex.mergeResults(beaconLocal, fakeOnline);
+    expect(merged, isNotEmpty);
+    expect(merged.first.nameZh, equals('筆架山'));
+    expect(merged.first.nameEn, equals('Beacon Hill'));
   });
 }
