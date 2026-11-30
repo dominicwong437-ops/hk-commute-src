@@ -419,8 +419,16 @@ void showAppSettingsSheet(
                             if (diag.lastFilteredOnlineResults.isNotEmpty) {
                               buf.writeln();
                               buf.writeln('--- 已過濾的線上結果 ---');
+                              final counts = <String, int>{};
                               for (final item in diag.lastFilteredOnlineResults) {
-                                buf.writeln('• $item');
+                                final idx = item.lastIndexOf(' (matched: ');
+                                final name = idx >= 0 ? item.substring(0, idx) : item;
+                                counts[name] = (counts[name] ?? 0) + 1;
+                              }
+                              for (final entry in counts.entries) {
+                                final suffix =
+                                    entry.value > 1 ? ' ×${entry.value}' : '';
+                                buf.writeln('• ${entry.key}$suffix');
                               }
                             }
                             final displayText = buf.toString().trimRight();

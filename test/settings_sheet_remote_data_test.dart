@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/l10n/app_strings.dart';
 import 'package:hk_transit_app/services/cache_manager.dart';
+import 'package:hk_transit_app/services/error_diagnostics_service.dart';
 import 'package:hk_transit_app/services/remote_data_service.dart';
 import 'package:hk_transit_app/widgets/settings_sheet.dart';
 import 'package:hk_transit_app/widgets/top_toast.dart';
@@ -380,6 +381,52 @@ void main() {
 
       await tester.pump(const Duration(seconds: 3));
       expect(find.byKey(const ValueKey('top_toast_container')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'diagnostics dialog deduplicates filtered online results by name with count',
+    (tester) async {
+      final diag = ErrorDiagnosticsService.instance;
+      diag.lastFilteredOnlineResults
+        ..clear()
+        ..addAll([
+          'Wi-Fi.HK (matched: wi-fi.hk)',
+          'Wi-Fi.HK (matched: wi-fi.hk)',
+          'Wi-Fi.HK (matched: wi-fi.hk)',
+          '中環公廁 (matched: 公廁)',
+        ]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => showAppSettingsSheet(
+                  context,
+                  onResetPlannerInputs: () async {},
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final diagTile = find.text('診斷 / 上次錯誤');
+      await tester.scrollUntilVisible(diagTile, 200);
+      await tester.tap(diagTile);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('• Wi-Fi.HK ×3'), findsOneWidget);
+      expect(find.textContaining('• 中環公廁'), findsOneWidget);
+
+      await tester.tap(find.text('關閉'));
+      await tester.pumpAndSettle();
+      diag.lastFilteredOnlineResults.clear();
     },
   );
 }
