@@ -93,6 +93,16 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     });
   }
 
+  (double?, double?) _referenceLatLng() {
+    final gps = widget.controller.userGpsLocation;
+    if (gps != null) return (gps.latitude, gps.longitude);
+    final other = _activeField == _ActiveSearchField.origin
+        ? widget.controller.dest
+        : widget.controller.origin;
+    if (other != null) return (other.lat, other.lng);
+    return (null, null);
+  }
+
   void _onInlineQueryChanged(String q) {
     final trimmed = q.trim();
     if (trimmed.length < 2) {
@@ -105,6 +115,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       return;
     }
 
+    final (refLat, refLng) = _referenceLatLng();
     final localSw = Stopwatch()..start();
     final localHits = LocalPlaceIndex.instance.searchWithDetails(
       trimmed,
@@ -113,6 +124,9 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     final collapsedLocal = LocalPlaceIndex.mergeAndRankHits(
       localHits,
       const [],
+      query: trimmed,
+      refLat: refLat,
+      refLng: refLng,
       maxResults: 10,
     );
     final local = collapsedLocal.map((h) => h.place).toList(growable: false);

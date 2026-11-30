@@ -612,4 +612,41 @@ void main() {
     expect(merged.first.place.nameZh, equals('滙豐總行大廈'));
     expect(merged.first.score, greaterThan(merged.last.score));
   });
+
+  test('same-name chain branches are capped at 3 and get disambiguating subtitle with anchor & distance', () async {
+    await LocalPlaceIndex.instance.ensureLoaded();
+
+    final branches = [
+      for (var i = 0; i < 5; i++)
+        PlaceSearchHit(
+          place: TransitPlace(
+            id: 'bea_$i',
+            nameZh: '東亞銀行',
+            nameEn: 'Bank of East Asia',
+            lat: 22.280 + i * 0.015,
+            lng: 114.155 + i * 0.015,
+            category: PlaceCategory.landmark,
+            subtitle: '',
+          ),
+          type: 'bank',
+          source: 'local',
+          tier: 'exact',
+          score: 1040,
+        ),
+    ];
+
+    final merged = LocalPlaceIndex.mergeAndRankHits(
+      branches,
+      const [],
+      query: '東亞銀行',
+      refLat: 22.280,
+      refLng: 114.155,
+      maxResults: 10,
+    );
+    expect(merged.length, equals(3));
+    for (final h in merged) {
+      expect(h.place.subtitle, contains('近 '));
+      expect(h.place.subtitle, contains('約 '));
+    }
+  });
 }

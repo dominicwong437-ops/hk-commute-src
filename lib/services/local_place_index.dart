@@ -37,7 +37,8 @@ class PlaceSearchHit {
 
   String toDiagnosticLine() {
     final countSuffix = collapsedCount > 1 ? ' | x$collapsedCount' : '';
-    return '${place.nameZh} (${place.nameEn}) | type=$type | src=$source | tier=$tier | score=$score$countSuffix';
+    final subSuffix = place.subtitle.isNotEmpty ? ' | ${place.subtitle}' : '';
+    return '${place.nameZh} (${place.nameEn}) | type=$type | src=$source | tier=$tier | score=$score$countSuffix$subSuffix';
   }
 }
 
@@ -737,10 +738,39 @@ class LocalPlaceIndex {
     }
   }
 
+  /// Finds the nearest MTR/station or area name in the local index for runtime
+  /// disambiguation of same-name chain branches (e.g. "近 中環").
+  String? nearestAnchorName(double lat, double lng) {
+    String? bestName;
+    var bestDist = 5000.0; // cap at 5 km
+    for (final e in _entries) {
+      final isAnchor = e.placeType == 'mtr' ||
+          e.placeType == 'station' ||
+          e.placeType == 'area';
+      if (!isAnchor || e.place.nameZh.isEmpty) continue;
+      final d = _haversineMeters(lat, lng, e.place.lat, e.place.lng);
+      if (d < bestDist) {
+        bestDist = d;
+        bestName = e.place.nameZh;
+      }
+    }
+    return bestName;
+  }
+
+  static String _formatApproxDistance(double meters) {
+    if (meters < 1000) {
+      final rounded = ((meters / 50).round() * 50).clamp(50, 950);
+      return '約 $rounded 米';
+    }
+    return '約 ${(meters / 1000).toStringAsFixed(1)} 公里';
+  }
+
   /// Merges [local] (already ranked by [searchWithDetails]) and [online]
   /// results, preserving local exact/alias-exact matches above online
-  /// non-exact results, and collapsing same-name + same-kind duplicates within
-  /// each kind's radius (POI 500m, bus stop 400m, natural/area 2km, station 300m).
+  /// non-exact results, collapsing same-name + same-kind duplicates within
+  /// each kind's radius (POI 500m, bus stop 400m, natural/area 2km, station 300m),
+  /// capping same-name chain branches at [maxPerNameKind] (default 3), and
+  /// adding a runtime disambiguating subtitle ("近 <station/area> · 約 X.X 公里").
   ///
   /// Bus stop note: `RoutePlanner.planRoutes` searches nearby stops by `(lat, lng)`
   /// within `searchRadiusMeters` rather than by `stopId`, so picking the bus stop
@@ -749,7 +779,10 @@ class LocalPlaceIndex {
     List<PlaceSearchHit> local,
     List<TransitPlace> online, {
     String? query,
+    double? refLat,
+    double? refLng,
     int maxResults = 10,
+    int maxPerNameKind = 3,
   }) {
     final qNorm = query != null ? normalize(query) : '';
     final scoredOnline = <PlaceSearchHit>[];
@@ -839,7 +872,15 @@ class LocalPlaceIndex {
     }
 
     final collapsed = <PlaceSearchHit>[];
+    final countByNameKind = <String, int>{};
     for (final g in groups) {
+      final nkKey = '${g.keyName}|${g.kind.name}';
+      final existingCount = countByNameKind[nkKey] ?? 0;
+      if (g.keyName.isNotEmpty && existingCount >= maxPerNameKind) {
+        continue;
+      }
+      countByNameKind[nkKey] = existingCount + 1;
+
       final members = g.members;
       PlaceSearchHit rep = members.first;
 
@@ -893,7 +934,52 @@ class LocalPlaceIndex {
       if (collapsed.length >= maxResults) break;
     }
 
-    return collapsed;
+    // Disambiguate same-name chain branches (count > 1 for same (name, kind))
+    // with "近 <nearest MTR/area>" and optional distance from refLat/refLng.
+    final result = <PlaceSearchHit>[];
+    for (final h in collapsed) {
+      final normZh = normalize(h.place.nameZh);
+      final keyName = normZh.isNotEmpty ? normZh : normalize(h.place.nameEn);
+      final nkKey = '$keyName|${kindForHit(h).name}';
+      if ((countByNameKind[nkKey] ?? 0) > 1) {
+        final parts = <String>[];
+        final anchor = instance.nearestAnchorName(h.place.lat, h.place.lng);
+        if (anchor != null && anchor.isNotEmpty) {
+          parts.add('近 $anchor');
+        }
+        if (refLat != null && refLng != null) {
+          final dist = _haversineMeters(refLat, refLng, h.place.lat, h.place.lng);
+          parts.add(_formatApproxDistance(dist));
+        }
+        if (parts.isNotEmpty) {
+          final disambig = parts.join(' · ');
+          final newSub = h.place.subtitle.isNotEmpty &&
+                  !h.place.subtitle.contains(disambig)
+              ? '${h.place.subtitle} · $disambig'
+              : disambig;
+          result.add(PlaceSearchHit(
+            place: TransitPlace(
+              id: h.place.id,
+              nameZh: h.place.nameZh,
+              nameEn: h.place.nameEn,
+              lat: h.place.lat,
+              lng: h.place.lng,
+              category: h.place.category,
+              subtitle: newSub,
+            ),
+            type: h.type,
+            source: h.source,
+            tier: h.tier,
+            score: h.score,
+            collapsedCount: h.collapsedCount,
+          ));
+          continue;
+        }
+      }
+      result.add(h);
+    }
+
+    return result;
   }
 
   /// Merges [local] and [online] results, deduping online entries that match a
