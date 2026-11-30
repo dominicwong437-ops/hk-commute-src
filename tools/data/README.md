@@ -47,3 +47,17 @@ To publish `assets/hk_places.json` via `RemoteDataService`:
      "sha256": "<64-char-hex-sha256>"
    }
    ```
+
+## Publishing `hk_transit_db.bin` Remote Updates
+
+1. Validate and stage the updated bundle (also writes `tools/data/last_db_diff.md`):
+   ```bash
+   python3 tools/publish_remote_data.py
+   ```
+2. Copy `tools/out/remote_data/hk_transit_db.bin` into the data repo (`hk_transit_app/docs/hk_transit_db.bin`) and update `hk_transit_app/docs/manifest.json` with the generated `hk_transit_db.bin` entry (`url`, `sha256`, `size`, `version`, `minAppSchema`, `minAppVersion`).
+3. Sign and verify the manifest:
+   ```bash
+   python3 tools/sign_manifest.py /path/to/hk_transit_app/docs/manifest.json --key ~/.hk_commute_signing/ed25519_private.pem
+   python3 tools/verify_manifest.py /path/to/hk_transit_app/docs/manifest.json --pub <publicKeyBase64>
+   ```
+4. Commit and push `docs/hk_transit_db.bin`, `docs/manifest.json`, and `docs/manifest.json.sig` to `hk_transit_app`.

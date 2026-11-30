@@ -63,6 +63,87 @@ def _extract_holidays() -> list[str] | None:
     return None
 
 
+MANAGED_BIN_FILES = [
+    "hk_transit_db.bin",
+]
+
+BASELINE_STOPS = 14885
+BASELINE_ROUTES = 3591
+BASELINE_MTR_FARES = 13482
+
+
+def _validate_db_bytes(raw_bytes: bytes) -> dict:
+    decoded = json.loads(gzip.decompress(raw_bytes).decode("utf-8"))
+    stops = decoded.get("stops")
+    routes = decoded.get("routes")
+    mtr_fares = decoded.get("mtrFares")
+    if not isinstance(stops, list) or not isinstance(routes, list) or not isinstance(mtr_fares, dict):
+        raise ValueError("hk_transit_db.bin missing required sections (stops/routes/mtrFares)")
+    if not stops or not routes or not mtr_fares:
+        raise ValueError("hk_transit_db.bin has empty section")
+    if not (int(BASELINE_STOPS * 0.5) <= len(stops) <= int(BASELINE_STOPS * 1.5) + 1):
+        raise ValueError(f"stops count out of range: {len(stops)} vs {BASELINE_STOPS}")
+    if not (int(BASELINE_ROUTES * 0.5) <= len(routes) <= int(BASELINE_ROUTES * 1.5) + 1):
+        raise ValueError(f"routes count out of range: {len(routes)} vs {BASELINE_ROUTES}")
+    if not (int(BASELINE_MTR_FARES * 0.5) <= len(mtr_fares) <= int(BASELINE_MTR_FARES * 1.5) + 1):
+        raise ValueError(f"mtrFares count out of range: {len(mtr_fares)} vs {BASELINE_MTR_FARES}")
+
+    ops: set[int] = set()
+    for r in routes:
+        if not isinstance(r, list) or len(r) < 10:
+            raise ValueError("malformed route row")
+        ops.add(int(r[0]))
+        fares = r[8]
+        if not isinstance(fares, list):
+            raise ValueError("malformed route fares")
+        for f in fares:
+            v = float(f)
+            if v != v or v < 0:
+                raise ValueError(f"invalid route fare: {v}")
+    for req_op in (0, 1, 2):
+        if req_op not in ops:
+            raise ValueError(f"missing required operator: {req_op}")
+    for vals in mtr_fares.values():
+        if not isinstance(vals, list) or len(vals) < 4:
+            raise ValueError("malformed mtrFares entry")
+        for v_raw in vals[:4]:
+            v = float(v_raw)
+            if v != v or v < 0:
+                raise ValueError(f"invalid mtr fare: {v}")
+    return decoded
+
+
+def _write_db_diff(prev_bytes: bytes | None, new_decoded: dict) -> str:
+    new_stops = {s[0] for s in new_decoded.get("stops", [])}
+    new_routes = {f"{r[0]}|{r[1]}|{r[2]}|{r[3]}|{r[9]}": r[8] for r in new_decoded.get("routes", [])}
+    if prev_bytes is not None:
+        prev_decoded = json.loads(gzip.decompress(prev_bytes).decode("utf-8"))
+        prev_stops = {s[0] for s in prev_decoded.get("stops", [])}
+        prev_routes = {f"{r[0]}|{r[1]}|{r[2]}|{r[3]}|{r[9]}": r[8] for r in prev_decoded.get("routes", [])}
+    else:
+        prev_stops = set()
+        prev_routes = {}
+
+    stops_added = len(new_stops - prev_stops)
+    stops_removed = len(prev_stops - new_stops)
+    routes_added = len(set(new_routes) - set(prev_routes))
+    routes_removed = len(set(prev_routes) - set(new_routes))
+    fares_changed = sum(
+        1 for k in (set(new_routes) & set(prev_routes)) if new_routes[k] != prev_routes[k]
+    )
+    summary = (
+        f"# hk_transit_db.bin Diff Report\n\n"
+        f"- **Stops**: {len(new_stops)} (+{stops_added} / -{stops_removed})\n"
+        f"- **Routes**: {len(new_routes)} (+{routes_added} / -{routes_removed})\n"
+        f"- **Routes with changed fares**: {fares_changed}\n"
+        f"- **MTR fares**: {len(new_decoded.get('mtrFares', {}))}\n"
+    )
+    diff_path = ROOT / "tools" / "data" / "last_db_diff.md"
+    diff_path.parent.mkdir(parents=True, exist_ok=True)
+    diff_path.write_text(summary, encoding="utf-8")
+    return summary
+
+
 def main() -> None:
     prev_manifest: dict = {}
     if MANIFEST_PATH.exists():
@@ -90,6 +171,31 @@ def main() -> None:
             "sha256": sha,
             "version": version,
             "minAppSchema": SCHEMA_VERSION,
+        }
+
+    for name in MANAGED_BIN_FILES:
+        src = ASSETS / name
+        if not src.exists():
+            continue
+        raw_bytes = src.read_bytes()
+        decoded_db = _validate_db_bytes(raw_bytes)
+        prev_bin_path = OUT_DIR / name
+        prev_bytes = prev_bin_path.read_bytes() if prev_bin_path.exists() else None
+        db_diff = _write_db_diff(prev_bytes, decoded_db)
+        print(db_diff)
+        row_counts[name] = len(decoded_db.get("routes", []))
+        sha = hashlib.sha256(raw_bytes).hexdigest()
+        prev_entry = prev_files.get(name, {})
+        prev_ver = int(prev_entry.get("version", 0))
+        version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
+        shutil.copy2(src, prev_bin_path)
+        new_files[name] = {
+            "url": name,
+            "sha256": sha,
+            "size": len(raw_bytes),
+            "version": version,
+            "minAppSchema": SCHEMA_VERSION,
+            "minAppVersion": "1.0.0",
         }
 
     holidays = _extract_holidays()
