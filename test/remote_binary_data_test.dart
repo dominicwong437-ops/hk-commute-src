@@ -107,7 +107,7 @@ void main() {
           'sha256': sha,
           'size': validBin.length,
           'version': 2,
-          'minAppSchema': 1,
+          'minAppSchema': 2,
         },
       },
     }));

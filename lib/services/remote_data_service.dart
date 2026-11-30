@@ -85,7 +85,7 @@ class RemoteDataService {
   /// for `.bin` files so it never drifts out of sync.
   static const Map<String, int> defaultBundledFileVersions = {};
 
-  static const int kDataSchemaVersion = 1;
+  static const int kDataSchemaVersion = 2;
   static const String kAppVersion = '1.0.0';
   static const int maxBinarySizeBytes = 20 * 1024 * 1024; // 20 MB
   static const int ecoSkipBinaryThresholdBytes = 500 * 1024; // 500 KB

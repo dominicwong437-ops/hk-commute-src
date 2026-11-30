@@ -201,7 +201,7 @@ def main() -> None:
             "sha256": sha,
             "size": len(raw_bytes),
             "version": version,
-            "minAppSchema": SCHEMA_VERSION,
+            "minAppSchema": 2,
             "minAppVersion": "1.0.0",
         }
 
