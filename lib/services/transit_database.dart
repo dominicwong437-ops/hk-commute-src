@@ -163,10 +163,14 @@ class TransitDatabase {
     } catch (e) {
       debugPrint('[TransitDatabase] post_boarding_merge_overrides load skipped: $e');
     }
-    final byteData = await rootBundle.load('assets/hk_transit_db.bin');
-    final compressed = byteData.buffer.asUint8List(
-      byteData.offsetInBytes,
-      byteData.lengthInBytes,
+    RemoteDataService.instance.registerBinaryValidator(
+      'hk_transit_db.bin',
+      validateDbBytes,
+    );
+    final compressed = await RemoteDataService.instance.loadBytes(
+      'hk_transit_db.bin',
+      bundledAssetPath: 'assets/hk_transit_db.bin',
+      validator: validateDbBytes,
     );
     final decoded = await compute(_decodeCompressedJson, compressed);
 
@@ -1072,5 +1076,73 @@ class TransitDatabase {
     if (boundMatches.length == 1) return boundMatches.first;
 
     return null;
+  }
+
+  /// Validates a compressed `hk_transit_db.bin` payload before use.
+  /// Returns `null` if valid, or a descriptive failure reason string.
+  static String? validateDbBytes(
+    Uint8List bytes, {
+    int baselineStops = 14885,
+    int baselineRoutes = 3591,
+    int baselineMtrFares = 13482,
+  }) {
+    try {
+      final decoded = _decodeCompressedJson(bytes);
+      final rawStops = decoded['stops'];
+      final rawRoutes = decoded['routes'];
+      final rawMtrFares = decoded['mtrFares'];
+      if (rawStops is! List || rawRoutes is! List || rawMtrFares is! Map) {
+        return 'missing_required_sections';
+      }
+      if (rawStops.isEmpty || rawRoutes.isEmpty || rawMtrFares.isEmpty) {
+        return 'empty_section';
+      }
+      if (rawStops.length < (baselineStops * 0.5).floor() ||
+          rawStops.length > (baselineStops * 1.5).ceil()) {
+        return 'stops_count_out_of_range (${rawStops.length} vs $baselineStops)';
+      }
+      if (rawRoutes.length < (baselineRoutes * 0.5).floor() ||
+          rawRoutes.length > (baselineRoutes * 1.5).ceil()) {
+        return 'routes_count_out_of_range (${rawRoutes.length} vs $baselineRoutes)';
+      }
+      if (rawMtrFares.length < (baselineMtrFares * 0.5).floor() ||
+          rawMtrFares.length > (baselineMtrFares * 1.5).ceil()) {
+        return 'mtr_fares_count_out_of_range (${rawMtrFares.length} vs $baselineMtrFares)';
+      }
+
+      final ops = <int>{};
+      for (final r in rawRoutes) {
+        if (r is! List || r.length < 10) return 'malformed_route_row';
+        final opCode = (r[0] as num).toInt();
+        ops.add(opCode);
+        final fares = r[8];
+        if (fares is! List) return 'malformed_route_fares';
+        for (final f in fares) {
+          final v = (f as num).toDouble();
+          if (v.isNaN || v.isInfinite || v < 0) {
+            return 'invalid_route_fare';
+          }
+        }
+      }
+      // Core operators: KMB (0), CTB (1), MTR (2)
+      for (final reqOp in const [0, 1, 2]) {
+        if (!ops.contains(reqOp)) {
+          return 'missing_required_operator ($reqOp)';
+        }
+      }
+
+      for (final entry in rawMtrFares.values) {
+        if (entry is! List || entry.length < 4) return 'malformed_mtr_fare';
+        for (var i = 0; i < 4; i++) {
+          final v = (entry[i] as num).toDouble();
+          if (v.isNaN || v.isInfinite || v < 0) {
+            return 'invalid_mtr_fare';
+          }
+        }
+      }
+      return null;
+    } catch (e) {
+      return 'decode_error: $e';
+    }
   }
 }

@@ -8,8 +8,38 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/trusted_keys.dart';
+import 'app_prefs.dart';
 import 'error_diagnostics_service.dart';
 import 'manifest_verifier.dart';
+
+/// Per-file diagnostics snapshot shown in Settings > 診斷.
+class RemoteFileStatus {
+  const RemoteFileStatus({
+    required this.name,
+    required this.source,
+    this.version,
+    this.sha256Prefix,
+    this.lastCheckAt,
+    this.lastRejection,
+  });
+
+  final String name;
+  final String source; // 'bundled', 'cache', 'lkg', 'remote'
+  final int? version;
+  final String? sha256Prefix;
+  final DateTime? lastCheckAt;
+  final String? lastRejection;
+
+  String toDiagnosticLine() {
+    final ver = version != null ? 'v$version' : 'v?';
+    final sha = sha256Prefix != null ? ' sha=$sha256Prefix' : '';
+    final chk = lastCheckAt != null
+        ? ' chk=${lastCheckAt!.toIso8601String().substring(0, 19)}'
+        : '';
+    final rej = lastRejection != null ? ' rej=$lastRejection' : '';
+    return '$name: $source ($ver)$sha$chk$rej';
+  }
+}
 
 /// Remote static-JSON data loader (Stage 1+2).
 ///
@@ -38,17 +68,27 @@ class RemoteDataService {
     this.allowUnsignedForDebug = false,
     @visibleForTesting this.isReleaseModeOverride,
     Map<String, int>? bundledFileVersions,
+    bool Function()? ecoDataSaverProvider,
+    this.currentAppVersion = kAppVersion,
   })  : _httpClient = httpClient ?? http.Client(),
         _prefsProvider = prefsProvider ?? SharedPreferences.getInstance,
         _clock = clock ?? DateTime.now,
         _trustedKeys = trustedKeys ?? kTrustedManifestKeys,
-        _bundledFileVersions = bundledFileVersions ?? defaultBundledFileVersions;
+        _bundledFileVersions = bundledFileVersions ?? defaultBundledFileVersions,
+        _ecoDataSaverProvider =
+            ecoDataSaverProvider ?? (() => AppPrefs.instance.ecoDataSaver);
 
   static final RemoteDataService instance = RemoteDataService();
 
   /// Optional override map for tests; production reads top-level `version`
-  /// directly from the bundled JSON file so it never drifts out of sync.
+  /// directly from bundled JSON files or `assets/bundled_data_versions.json`
+  /// for `.bin` files so it never drifts out of sync.
   static const Map<String, int> defaultBundledFileVersions = {};
+
+  static const int kDataSchemaVersion = 1;
+  static const String kAppVersion = '1.0.0';
+  static const int maxBinarySizeBytes = 20 * 1024 * 1024; // 20 MB
+  static const int ecoSkipBinaryThresholdBytes = 500 * 1024; // 500 KB
 
   static int? _extractJsonVersion(String raw) {
     try {
@@ -61,12 +101,23 @@ class RemoteDataService {
     return null;
   }
 
+  static int _compareSemver(String a, String b) {
+    final pa = a.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final pb = b.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    for (var i = 0; i < 3; i++) {
+      final va = i < pa.length ? pa[i] : 0;
+      final vb = i < pb.length ? pb[i] : 0;
+      if (va != vb) return va.compareTo(vb);
+    }
+    return 0;
+  }
+
   /// Placeholder GitHub Pages / raw static JSON base URL.
   static const String baseUrl =
       'https://dominicwong437-ops.github.io/hk_transit_app/';
 
   /// Current app schema version supported by this build.
-  static const int supportedSchemaVersion = 1;
+  static const int supportedSchemaVersion = kDataSchemaVersion;
 
   /// Network request timeout (5 seconds).
   static const Duration requestTimeout = Duration(seconds: 5);
@@ -81,6 +132,7 @@ class RemoteDataService {
       'remote_data_check_interval_minutes';
   static const String _highestManifestVersionPrefsKey =
       'remote_data_highest_manifest_version';
+  static const String _badShaPrefsPrefix = 'remote_data_bad_sha_';
 
   final http.Client _httpClient;
   final Future<Directory> Function()? _cacheDirProvider;
@@ -90,14 +142,23 @@ class RemoteDataService {
   final String? baseUrlOverride;
   final List<TrustedPublicKey> _trustedKeys;
   final Map<String, int> _bundledFileVersions;
+  final bool Function() _ecoDataSaverProvider;
+  final String currentAppVersion;
   final bool allowUnsignedForDebug;
   @visibleForTesting
   final bool? isReleaseModeOverride;
 
   String lastVerificationStatus = 'not_checked';
   int? lastManifestVersion;
+  int lastDownloadedBytes = 0;
+  bool lastUpdateIncludedBinary = false;
+  DateTime? lastCheckAt;
+  final Map<String, RemoteFileStatus> fileStatuses = {};
 
   final Map<String, bool Function(String raw)> _validators = {};
+  final Map<String, String? Function(Uint8List bytes)> _binaryValidators = {};
+  Map<String, int>? _bundledVersionsAssetCache;
+  Future<RemoteDataCheckResult>? _inFlightCheck;
 
   String get effectiveBaseUrl {
     final raw = baseUrlOverride ?? baseUrl;
@@ -107,6 +168,15 @@ class RemoteDataService {
   /// Registers a parser/schema validator for a remote file [name].
   void registerValidator(String name, bool Function(String raw) validator) {
     _validators[name] = validator;
+  }
+
+  /// Registers a binary validator for a remote `.bin` file [name].
+  /// Returns `null` if valid, or a non-empty failure reason string.
+  void registerBinaryValidator(
+    String name,
+    String? Function(Uint8List bytes) validator,
+  ) {
+    _binaryValidators[name] = validator;
   }
 
   @visibleForTesting
@@ -171,6 +241,131 @@ class RemoteDataService {
     return raw;
   }
 
+  Future<int?> _bundledVersionForBinary(String name) async {
+    final override = _bundledFileVersions[name];
+    if (override != null) return override;
+    if (_bundledVersionsAssetCache == null) {
+      final parsed = <String, int>{};
+      try {
+        final raw = await rootBundle.loadString('assets/bundled_data_versions.json');
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          for (final e in decoded.entries) {
+            if (e.value is int) parsed[e.key] = e.value as int;
+          }
+        }
+      } catch (_) {}
+      _bundledVersionsAssetCache = parsed;
+    }
+    return _bundledVersionsAssetCache![name];
+  }
+
+  /// Persists a rejected SHA-256 for [name] so the same bad payload is not
+  /// re-downloaded until the manifest changes.
+  Future<void> markBadSha(String name, String sha256) async {
+    try {
+      final prefs = await _prefsProvider();
+      await prefs.setString('$_badShaPrefsPrefix$name', sha256.toLowerCase());
+    } catch (_) {}
+  }
+
+  /// Loads a binary asset [name] from valid cache first, falling back to
+  /// last-known-good (`<name>.lkg`), then [bundledAssetPath].
+  ///
+  /// If a cached binary fails [validator] (or the registered binary validator),
+  /// it is deleted, its SHA-256 is remembered so it is not re-downloaded, the
+  /// failure is logged to [ErrorDiagnosticsService], and fallback proceeds to
+  /// `.lkg` then bundled.
+  Future<Uint8List> loadBytes(
+    String name, {
+    required String bundledAssetPath,
+    String? Function(Uint8List bytes)? validator,
+  }) async {
+    final effectiveValidator = validator ?? _binaryValidators[name];
+    final bundledVer = await _bundledVersionForBinary(name);
+    String? lastRej;
+
+    try {
+      final dir = await _getCacheDir();
+      final cachedFile = File('${dir.path}/$name');
+      if (cachedFile.existsSync()) {
+        final cachedVer = await _readCachedVersion(dir, name);
+        final cacheIsOlderThanBundled =
+            bundledVer != null && (cachedVer == null || cachedVer < bundledVer);
+        if (!cacheIsOlderThanBundled) {
+          final bytes = await cachedFile.readAsBytes();
+          final sha = sha256Hex(bytes);
+          if (bytes.length > maxBinarySizeBytes) {
+            lastRej = 'size_exceeded (${bytes.length} bytes)';
+          } else {
+            lastRej = effectiveValidator?.call(bytes);
+          }
+          if (lastRej == null) {
+            fileStatuses[name] = RemoteFileStatus(
+              name: name,
+              source: 'cache',
+              version: cachedVer,
+              sha256Prefix: sha.substring(0, 8),
+              lastCheckAt: lastCheckAt,
+            );
+            return bytes;
+          }
+          // Bad cached binary: delete, remember bad sha, log, fall through to LKG
+          ErrorDiagnosticsService.instance.recordError(
+            StateError('Cached binary $name rejected: $lastRej'),
+            null,
+          );
+          await markBadSha(name, sha);
+          try {
+            cachedFile.deleteSync();
+          } catch (_) {}
+        }
+      }
+
+      // Try last-known-good (.lkg) backup before bundled
+      final lkgFile = File('${dir.path}/$name.lkg');
+      if (lkgFile.existsSync()) {
+        final lkgVer = await _readCachedVersion(dir, '$name.lkg');
+        final lkgOlderThanBundled =
+            bundledVer != null && lkgVer != null && lkgVer < bundledVer;
+        if (!lkgOlderThanBundled) {
+          final lkgBytes = await lkgFile.readAsBytes();
+          final lkgErr = lkgBytes.length > maxBinarySizeBytes
+              ? 'size_exceeded'
+              : effectiveValidator?.call(lkgBytes);
+          if (lkgErr == null) {
+            fileStatuses[name] = RemoteFileStatus(
+              name: name,
+              source: 'lkg',
+              version: lkgVer,
+              sha256Prefix: sha256Hex(lkgBytes).substring(0, 8),
+              lastCheckAt: lastCheckAt,
+              lastRejection: lastRej,
+            );
+            return lkgBytes;
+          }
+        }
+      }
+    } catch (e) {
+      lastRej ??= 'cache_read_error: $e';
+    }
+
+    final byteData = await rootBundle.load(bundledAssetPath);
+    final bundledBytes = byteData.buffer.asUint8List(
+      byteData.offsetInBytes,
+      byteData.lengthInBytes,
+    );
+    fileStatuses[name] = RemoteFileStatus(
+      name: name,
+      source: 'bundled',
+      version: bundledVer,
+      sha256Prefix: sha256Hex(bundledBytes).substring(0, 8),
+      lastCheckAt: lastCheckAt,
+      lastRejection: lastRej,
+    );
+    return bundledBytes;
+  }
+
   /// Resolves an `effectiveFrom` array (`[{effectiveFrom, data}, ...]`) for [date].
   /// If [raw] is not an `effectiveFrom` array, returns [raw] unchanged.
   static String resolveEffectiveData(String raw, DateTime date) {
@@ -233,13 +428,25 @@ class RemoteDataService {
   /// Checks `manifest.json` and updates cached files if newer & valid.
   /// Returns `true` if a network check was performed, `false` if skipped or failed.
   Future<bool> checkForUpdates({bool force = false}) async {
-    final result = await _checkForUpdatesInternal(force: force);
+    final result = await _runCoalescedCheck(force: force);
     return result != RemoteDataCheckResult.failed;
   }
 
   /// Manual check that bypasses the interval and reports whether files were updated.
   Future<RemoteDataCheckResult> checkForUpdatesNow() {
-    return _checkForUpdatesInternal(force: true);
+    return _runCoalescedCheck(force: true);
+  }
+
+  Future<RemoteDataCheckResult> _runCoalescedCheck({required bool force}) {
+    final existing = _inFlightCheck;
+    if (existing != null) return existing;
+    final future = _checkForUpdatesInternal(force: force);
+    _inFlightCheck = future.whenComplete(() {
+      if (identical(_inFlightCheck, future)) {
+        _inFlightCheck = null;
+      }
+    });
+    return _inFlightCheck!;
   }
 
   Future<RemoteDataCheckResult> _checkForUpdatesInternal({required bool force}) async {
@@ -373,15 +580,66 @@ class RemoteDataService {
       final files = manifest['files'];
       if (files is! Map<String, dynamic>) return RemoteDataCheckResult.failed;
 
+      lastCheckAt = _clock();
+      lastDownloadedBytes = 0;
+      lastUpdateIncludedBinary = false;
+
       final dir = await _getCacheDir();
       var updatedCount = 0;
       for (final entry in files.entries) {
         final name = entry.key;
         final meta = entry.value;
         if (meta is! Map<String, dynamic>) continue;
+        final isBin = name.endsWith('.bin');
 
         final minAppSchema = meta['minAppSchema'];
         if (minAppSchema is int && minAppSchema > supportedSchemaVersion) {
+          final reason = 'minAppSchema=$minAppSchema > $supportedSchemaVersion';
+          fileStatuses[name] = RemoteFileStatus(
+            name: name,
+            source: fileStatuses[name]?.source ?? 'bundled',
+            version: fileStatuses[name]?.version,
+            lastCheckAt: lastCheckAt,
+            lastRejection: reason,
+          );
+          ErrorDiagnosticsService.instance.recordError(
+            StateError('Remote file $name skipped: $reason'),
+            null,
+          );
+          continue;
+        }
+        final maxAppSchema = meta['maxAppSchema'];
+        if (maxAppSchema is int && maxAppSchema < supportedSchemaVersion) {
+          final reason = 'maxAppSchema=$maxAppSchema < $supportedSchemaVersion';
+          fileStatuses[name] = RemoteFileStatus(
+            name: name,
+            source: fileStatuses[name]?.source ?? 'bundled',
+            version: fileStatuses[name]?.version,
+            lastCheckAt: lastCheckAt,
+            lastRejection: reason,
+          );
+          ErrorDiagnosticsService.instance.recordError(
+            StateError('Remote file $name skipped: $reason'),
+            null,
+          );
+          continue;
+        }
+        final minAppVersion = meta['minAppVersion']?.toString();
+        if (minAppVersion != null &&
+            minAppVersion.isNotEmpty &&
+            _compareSemver(currentAppVersion, minAppVersion) < 0) {
+          final reason = 'minAppVersion=$minAppVersion > $currentAppVersion';
+          fileStatuses[name] = RemoteFileStatus(
+            name: name,
+            source: fileStatuses[name]?.source ?? 'bundled',
+            version: fileStatuses[name]?.version,
+            lastCheckAt: lastCheckAt,
+            lastRejection: reason,
+          );
+          ErrorDiagnosticsService.instance.recordError(
+            StateError('Remote file $name skipped: $reason'),
+            null,
+          );
           continue;
         }
 
@@ -392,8 +650,23 @@ class RemoteDataService {
           continue;
         }
 
-        final bundledVersion = _bundledFileVersions[name];
-        if (bundledVersion != null && remoteVersion < bundledVersion) {
+        // Skip previously rejected bad SHA-256 until manifest changes.
+        final badSha = prefs.getString('$_badShaPrefsPrefix$name');
+        if (badSha != null && badSha == expectedSha256) {
+          fileStatuses[name] = RemoteFileStatus(
+            name: name,
+            source: fileStatuses[name]?.source ?? 'bundled',
+            version: fileStatuses[name]?.version,
+            lastCheckAt: lastCheckAt,
+            lastRejection: 'bad_sha_remembered',
+          );
+          continue;
+        }
+
+        final bundledVersion = isBin
+            ? await _bundledVersionForBinary(name)
+            : _bundledFileVersions[name];
+        if (bundledVersion != null && remoteVersion <= bundledVersion) {
           continue;
         }
 
@@ -402,18 +675,97 @@ class RemoteDataService {
           continue;
         }
 
+        // Respect eco/data-saver mode: skip automatic background downloads of .bin (> 500 KB).
+        if (isBin && !force && _ecoDataSaverProvider()) {
+          final declaredSize = meta['size'];
+          if (declaredSize is! int || declaredSize > ecoSkipBinaryThresholdBytes) {
+            fileStatuses[name] = RemoteFileStatus(
+              name: name,
+              source: fileStatuses[name]?.source ?? 'bundled',
+              version: fileStatuses[name]?.version,
+              lastCheckAt: lastCheckAt,
+              lastRejection: 'eco_mode_skipped',
+            );
+            continue;
+          }
+        }
+
         final resolvedUri = Uri.parse(effectiveBaseUrl).resolve(fileUrl);
         final fileResp = await _httpClient.get(resolvedUri).timeout(requestTimeout);
         if (fileResp.statusCode != 200) continue;
 
         final bytes = fileResp.bodyBytes;
+        if (bytes.length > maxBinarySizeBytes) {
+          const reason = 'size_cap_exceeded';
+          fileStatuses[name] = RemoteFileStatus(
+            name: name,
+            source: fileStatuses[name]?.source ?? 'bundled',
+            version: fileStatuses[name]?.version,
+            lastCheckAt: lastCheckAt,
+            lastRejection: reason,
+          );
+          ErrorDiagnosticsService.instance.recordError(
+            StateError('Remote file $name rejected: $reason (${bytes.length} bytes)'),
+            null,
+          );
+          continue;
+        }
+
         final actualSha256 = sha256Hex(bytes);
-        if (actualSha256 != expectedSha256) continue;
+        if (actualSha256 != expectedSha256) {
+          const reason = 'sha256_mismatch';
+          fileStatuses[name] = RemoteFileStatus(
+            name: name,
+            source: fileStatuses[name]?.source ?? 'bundled',
+            version: fileStatuses[name]?.version,
+            lastCheckAt: lastCheckAt,
+            lastRejection: reason,
+          );
+          continue;
+        }
 
-        final content = utf8.decode(bytes);
-        if (!_validate(name, content)) continue;
+        if (isBin) {
+          final binValidator = _binaryValidators[name];
+          if (binValidator != null) {
+            final err = binValidator(bytes);
+            if (err != null) {
+              await markBadSha(name, actualSha256);
+              fileStatuses[name] = RemoteFileStatus(
+                name: name,
+                source: fileStatuses[name]?.source ?? 'bundled',
+                version: fileStatuses[name]?.version,
+                lastCheckAt: lastCheckAt,
+                lastRejection: err,
+              );
+              ErrorDiagnosticsService.instance.recordError(
+                StateError('Remote binary $name rejected: $err'),
+                null,
+              );
+              continue;
+            }
+          }
+        } else {
+          final content = utf8.decode(bytes);
+          if (!_validate(name, content)) continue;
+        }
 
-        await _atomicWrite(dir, name, bytes, remoteVersion, actualSha256);
+        await _atomicWrite(
+          dir,
+          name,
+          bytes,
+          remoteVersion,
+          actualSha256,
+          keepLkg: isBin,
+        );
+        lastDownloadedBytes += bytes.length;
+        if (isBin) lastUpdateIncludedBinary = true;
+        fileStatuses[name] = RemoteFileStatus(
+          name: name,
+          source: 'remote',
+          version: remoteVersion,
+          sha256Prefix: actualSha256.substring(0, 8),
+          lastCheckAt: lastCheckAt,
+        );
         updatedCount++;
       }
 
@@ -443,20 +795,41 @@ class RemoteDataService {
     String name,
     Uint8List bytes,
     int version,
-    String sha256,
-  ) async {
+    String sha256, {
+    bool keepLkg = false,
+  }) async {
     final targetFile = File('${dir.path}/$name');
     final tmpFile = File('${dir.path}/$name.tmp');
-    await tmpFile.writeAsBytes(bytes, flush: true);
-    await tmpFile.rename(targetFile.path);
-
     final metaTarget = File('${dir.path}/$name.meta.json');
     final metaTmp = File('${dir.path}/$name.meta.json.tmp');
-    await metaTmp.writeAsString(
-      jsonEncode({'version': version, 'sha256': sha256}),
-      flush: true,
-    );
-    await metaTmp.rename(metaTarget.path);
+    try {
+      await tmpFile.writeAsBytes(bytes, flush: true);
+      if (keepLkg && targetFile.existsSync()) {
+        final lkgFile = File('${dir.path}/$name.lkg');
+        await targetFile.copy(lkgFile.path);
+        if (metaTarget.existsSync()) {
+          await metaTarget.copy('${dir.path}/$name.lkg.meta.json');
+        }
+      }
+      await tmpFile.rename(targetFile.path);
+
+      await metaTmp.writeAsString(
+        jsonEncode({'version': version, 'sha256': sha256}),
+        flush: true,
+      );
+      await metaTmp.rename(metaTarget.path);
+    } finally {
+      if (tmpFile.existsSync()) {
+        try {
+          tmpFile.deleteSync();
+        } catch (_) {}
+      }
+      if (metaTmp.existsSync()) {
+        try {
+          metaTmp.deleteSync();
+        } catch (_) {}
+      }
+    }
   }
 
   /// Pure-Dart SHA-256 hex digest (lowercase).

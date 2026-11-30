@@ -343,13 +343,18 @@ void showAppSettingsSheet(
                                     () => isCheckingUpdates = true,
                                   );
                                   try {
+                                    final svc = remoteDataService ??
+                                        RemoteDataService.instance;
                                     final result =
-                                        await (remoteDataService ??
-                                                RemoteDataService.instance)
-                                            .checkForUpdatesNow();
+                                        await svc.checkForUpdatesNow();
+                                    final sizeSuffix = svc.lastDownloadedBytes > 0
+                                        ? '（${CacheManager.formatBytesHuman(svc.lastDownloadedBytes)}）'
+                                        : '';
                                     final (msg, style) = switch (result) {
                                       RemoteDataCheckResult.updated => (
-                                          AppStrings.checkRemoteUpdatesUpdated,
+                                          svc.lastUpdateIncludedBinary
+                                              ? '已下載新路線資料（重啟後生效${svc.lastDownloadedBytes > 0 ? '，${CacheManager.formatBytesHuman(svc.lastDownloadedBytes)}' : ''}）'
+                                              : '${AppStrings.checkRemoteUpdatesUpdated}$sizeSuffix',
                                           TopToastStyle.success,
                                         ),
                                       RemoteDataCheckResult.alreadyLatest => (
@@ -395,6 +400,15 @@ void showAppSettingsSheet(
                             final errText = await diag.readLastError();
                             final buf = StringBuffer();
                             buf.writeln(errText ?? '無錯誤紀錄');
+                            final rSvc = remoteDataService ??
+                                RemoteDataService.instance;
+                            if (rSvc.fileStatuses.isNotEmpty) {
+                              buf.writeln();
+                              buf.writeln('--- 遠端資料狀態 ---');
+                              for (final st in rSvc.fileStatuses.values) {
+                                buf.writeln(st.toDiagnosticLine());
+                              }
+                            }
                             if (diag.lastSearchQuery != null) {
                               buf.writeln();
                               buf.writeln('--- 上次搜尋: "${diag.lastSearchQuery}" ---');
