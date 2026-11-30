@@ -65,3 +65,4 @@ android/.gradle/
 *.pem
 *.key
 .hk_commute_signing/
+tools/data/last_db_diff.md
