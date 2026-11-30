@@ -416,19 +416,27 @@ void showAppSettingsSheet(
                                 buf.writeln('${i + 1}. ${diag.lastSearchTopResults[i]}');
                               }
                             }
-                            if (diag.lastFilteredOnlineResults.isNotEmpty) {
+                            if (diag.lastFilteredOnlineQuery != null ||
+                                diag.lastFilteredOnlineResults.isNotEmpty) {
                               buf.writeln();
-                              buf.writeln('--- 已過濾的線上結果 ---');
-                              final counts = <String, int>{};
-                              for (final item in diag.lastFilteredOnlineResults) {
-                                final idx = item.lastIndexOf(' (matched: ');
-                                final name = idx >= 0 ? item.substring(0, idx) : item;
-                                counts[name] = (counts[name] ?? 0) + 1;
-                              }
-                              for (final entry in counts.entries) {
-                                final suffix =
-                                    entry.value > 1 ? ' ×${entry.value}' : '';
-                                buf.writeln('• ${entry.key}$suffix');
+                              final qLabel = diag.lastFilteredOnlineQuery != null
+                                  ? '（"${diag.lastFilteredOnlineQuery}"）'
+                                  : '';
+                              buf.writeln('--- 已過濾的線上結果$qLabel ---');
+                              if (diag.lastFilteredOnlineResults.isEmpty) {
+                                buf.writeln('（無）');
+                              } else {
+                                final counts = <String, int>{};
+                                for (final item in diag.lastFilteredOnlineResults) {
+                                  final idx = item.lastIndexOf(' (matched: ');
+                                  final name = idx >= 0 ? item.substring(0, idx) : item;
+                                  counts[name] = (counts[name] ?? 0) + 1;
+                                }
+                                for (final entry in counts.entries) {
+                                  final suffix =
+                                      entry.value > 1 ? ' ×${entry.value}' : '';
+                                  buf.writeln('• ${entry.key}$suffix');
+                                }
                               }
                             }
                             final displayText = buf.toString().trimRight();

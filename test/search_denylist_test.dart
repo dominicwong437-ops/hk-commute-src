@@ -91,4 +91,27 @@ void main() {
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
     }
   });
+
+  test('filtered-online diagnostics are scoped to latest query', () {
+    final diag = ErrorDiagnosticsService.instance;
+    final wifi = TransitPlace(
+      id: 'wifi-1',
+      nameZh: 'Wi-Fi.HK 熱點位置: apm',
+      nameEn: 'Wi-Fi.HK Hotspot: apm',
+      lat: 22.3122,
+      lng: 114.2251,
+      category: PlaceCategory.landmark,
+      subtitle: '觀塘',
+    );
+
+    final first = LocalPlaceIndex.filterOnlinePlaces([wifi], 'wi');
+    expect(first, isEmpty);
+    expect(diag.lastFilteredOnlineQuery, equals('wi'));
+    expect(diag.lastFilteredOnlineResults, isNotEmpty);
+
+    final second = LocalPlaceIndex.filterOnlinePlaces([wifi], 'wi-fi.hk');
+    expect(second, hasLength(1));
+    expect(diag.lastFilteredOnlineQuery, equals('wi-fi.hk'));
+    expect(diag.lastFilteredOnlineResults, isEmpty);
+  });
 }

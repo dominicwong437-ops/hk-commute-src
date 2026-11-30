@@ -19,6 +19,7 @@ class ErrorDiagnosticsService {
   final List<String> lastSearchTimings = [];
   String? lastSearchQuery;
   List<String> lastSearchTopResults = const [];
+  String? lastFilteredOnlineQuery;
   final List<String> lastFilteredOnlineResults = [];
 
   void recordSearchTiming({required int localMs, int? onlineMs}) {
@@ -36,7 +37,22 @@ class ErrorDiagnosticsService {
     lastSearchTopResults = topLines.take(8).toList(growable: false);
   }
 
-  void recordFilteredOnline(String name, String matchedPattern) {
+  void beginFilteredOnlineSearch(String query) {
+    if (lastFilteredOnlineQuery != query) {
+      lastFilteredOnlineResults.clear();
+      lastFilteredOnlineQuery = query;
+    }
+  }
+
+  void recordFilteredOnline(
+    String name,
+    String matchedPattern, {
+    String? query,
+  }) {
+    if (query != null && lastFilteredOnlineQuery != query) {
+      lastFilteredOnlineResults.clear();
+      lastFilteredOnlineQuery = query;
+    }
     lastFilteredOnlineResults.add('$name (matched: $matchedPattern)');
     while (lastFilteredOnlineResults.length > 20) {
       lastFilteredOnlineResults.removeAt(0);

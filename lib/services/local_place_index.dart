@@ -916,6 +916,9 @@ class LocalPlaceIndex {
     List<TransitPlace> online,
     String? query,
   ) {
+    if (query != null) {
+      ErrorDiagnosticsService.instance.beginFilteredOnlineSearch(query);
+    }
     final qLower = (query ?? '').trim().toLowerCase();
     final qNoHyphen = qLower.replaceAll('-', '');
     return online.where((o) {
@@ -948,6 +951,7 @@ class LocalPlaceIndex {
       ErrorDiagnosticsService.instance.recordFilteredOnline(
         o.nameZh.isNotEmpty ? o.nameZh : o.nameEn,
         matchedPatterns.first,
+        query: query,
       );
       return false;
     }).toList(growable: false);
