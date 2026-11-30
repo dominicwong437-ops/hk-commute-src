@@ -30,6 +30,31 @@ void main() {
       LocalPlaceIndex.normalize('香港大学'),
       equals('香港大學'),
     );
+    expect(
+      LocalPlaceIndex.normalize('匯豐'),
+      equals(LocalPlaceIndex.normalize('滙豐')),
+    );
+    expect(LocalPlaceIndex.normalize('匯豐'), equals('滙豐'));
+    expect(
+      LocalPlaceIndex.normalize('東鐵綫'),
+      equals(LocalPlaceIndex.normalize('東鐵線')),
+    );
+    expect(
+      LocalPlaceIndex.normalize('畢架山峯'),
+      equals(LocalPlaceIndex.normalize('畢架山峰')),
+    );
+    expect(
+      LocalPlaceIndex.normalize('天文臺'),
+      equals(LocalPlaceIndex.normalize('天文台')),
+    );
+    expect(
+      LocalPlaceIndex.normalize('衞生署'),
+      equals(LocalPlaceIndex.normalize('衛生署')),
+    );
+    expect(
+      LocalPlaceIndex.normalize('体育馆'),
+      equals(LocalPlaceIndex.normalize('體育館')),
+    );
   });
 
   test('ranking prefers exact > prefix > substring and stations/popular first', () async {

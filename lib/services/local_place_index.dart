@@ -394,6 +394,20 @@ class LocalPlaceIndex {
     '丰': '豐',
     '轻': '輕',
     '村': '邨',
+    // HK Traditional & common orthographic variants
+    '匯': '滙',
+    '汇': '滙',
+    '臺': '台',
+    '裏': '裡',
+    '着': '著',
+    '綫': '線',
+    '线': '線',
+    '峯': '峰',
+    '衞': '衛',
+    '卫': '衛',
+    '体': '體',
+    '啓': '啟',
+    '衆': '眾',
   };
 
   /// Normalizes text: trims, lowercases, converts full-width ASCII/digits/space
