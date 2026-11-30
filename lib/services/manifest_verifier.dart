@@ -64,4 +64,32 @@ class ManifestVerifier {
       return ManifestVerifyResult.malformed;
     }
   }
+
+  /// Extracts `keyId` from [sigPayload] JSON if present, else null.
+  static String? extractKeyId(String sigPayload) {
+    try {
+      final decoded = jsonDecode(sigPayload);
+      if (decoded is Map<String, dynamic>) {
+        final keyId = decoded['keyId']?.toString();
+        if (keyId != null && keyId.isNotEmpty) return keyId;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Formats a public diagnostic detail string including the sig keyId and
+  /// the list of trusted keyIds, e.g.:
+  /// `unknownKey: sig keyId=key-1, trusted=[key-20261129-124457]`.
+  static String formatFailureDetail(
+    ManifestVerifyResult result,
+    String sigPayload,
+    List<TrustedPublicKey> keys,
+  ) {
+    final sigKeyId = extractKeyId(sigPayload) ?? '<missing>';
+    final trustedIds = keys
+        .where((k) => !k.isPlaceholder)
+        .map((k) => k.keyId)
+        .toList();
+    return '${result.name}: sig keyId=$sigKeyId, trusted=[${trustedIds.join(',')}]';
+  }
 }

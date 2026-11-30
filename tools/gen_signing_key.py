@@ -44,6 +44,9 @@ def main() -> int:
     priv_path.write_bytes(pem)
     os.chmod(priv_path, 0o600)
 
+    keyid_path = Path(f"{priv_path}.keyid")
+    keyid_path.write_text(f"{args.key_id}\n", encoding="utf-8")
+
     pub_raw = private_key.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
         format=serialization.PublicFormat.Raw,
@@ -51,6 +54,7 @@ def main() -> int:
     pub_b64 = base64.b64encode(pub_raw).decode("ascii")
 
     print(f"Private key saved (chmod 600): {priv_path}")
+    print(f"Key ID sidecar saved: {keyid_path}")
     print(f"keyId: {args.key_id}")
     print(f"publicKeyBase64: {pub_b64}")
     return 0

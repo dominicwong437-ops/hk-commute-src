@@ -267,9 +267,14 @@ class RemoteDataService {
           _trustedKeys,
         );
         if (verifyRes != ManifestVerifyResult.ok) {
-          lastVerificationStatus = verifyRes.name;
+          final detail = ManifestVerifier.formatFailureDetail(
+            verifyRes,
+            sigResp.body,
+            _trustedKeys,
+          );
+          lastVerificationStatus = detail;
           ErrorDiagnosticsService.instance.recordError(
-            StateError('Remote manifest rejected: ${verifyRes.name}'),
+            StateError('Remote manifest rejected: $detail'),
             null,
           );
           return RemoteDataCheckResult.failed;

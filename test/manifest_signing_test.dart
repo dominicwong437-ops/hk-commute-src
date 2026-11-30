@@ -306,4 +306,35 @@ void main() {
     expect(await service.checkForUpdatesNow(), RemoteDataCheckResult.failed);
     expect(service.lastVerificationStatus, startsWith('rollback'));
   });
+
+  test('unknownKey error text includes both sig keyId and trusted keyIds', () async {
+    final manifestBytes = utf8.encode(jsonEncode({
+      'schemaVersion': 1,
+      'dataVersion': 5,
+      'files': {},
+    }));
+    final sig = await _signManifest(manifestBytes, keyPair2, 'sig-key-rogue');
+
+    final client = MockClient((req) async {
+      if (req.url.path.endsWith('manifest.json.sig')) return http.Response(sig, 200);
+      if (req.url.path.endsWith('manifest.json')) return http.Response.bytes(manifestBytes, 200);
+      return http.Response('Not Found', 404);
+    });
+
+    final service = RemoteDataService(
+      httpClient: client,
+      cacheDirProvider: () async => tempDir,
+      trustedKeys: [pubKey1],
+    );
+
+    expect(await service.checkForUpdatesNow(), RemoteDataCheckResult.failed);
+    expect(service.lastVerificationStatus, contains('unknownKey'));
+    expect(service.lastVerificationStatus, contains('sig keyId=sig-key-rogue'));
+    expect(service.lastVerificationStatus, contains('trusted=[test-key-1]'));
+
+    final logged = await ErrorDiagnosticsService.instance.readLastError();
+    expect(logged, isNotNull);
+    expect(logged, contains('sig keyId=sig-key-rogue'));
+    expect(logged, contains('trusted=[test-key-1]'));
+  });
 }
