@@ -17,6 +17,8 @@ class ErrorDiagnosticsService {
   String launchContext = 'cold_start';
   int? lastIndexBuildMs;
   final List<String> lastSearchTimings = [];
+  String? lastSearchQuery;
+  List<String> lastSearchTopResults = const [];
 
   void recordSearchTiming({required int localMs, int? onlineMs}) {
     final entry = onlineMs != null
@@ -26,6 +28,11 @@ class ErrorDiagnosticsService {
     while (lastSearchTimings.length > 10) {
       lastSearchTimings.removeAt(0);
     }
+  }
+
+  void recordLastSearchResults(String query, List<String> topLines) {
+    lastSearchQuery = query;
+    lastSearchTopResults = topLines.take(8).toList(growable: false);
   }
 
   @visibleForTesting

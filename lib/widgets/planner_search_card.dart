@@ -105,9 +105,17 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     }
 
     final localSw = Stopwatch()..start();
-    final local = LocalPlaceIndex.instance.search(trimmed, maxResults: 12);
+    final localHits = LocalPlaceIndex.instance.searchWithDetails(
+      trimmed,
+      maxResults: 12,
+    );
+    final local = localHits.map((h) => h.place).toList(growable: false);
     localSw.stop();
     final localMs = localSw.elapsedMilliseconds;
+    ErrorDiagnosticsService.instance.recordLastSearchResults(
+      trimmed,
+      localHits.take(8).map((h) => h.toDiagnosticLine()).toList(),
+    );
     setState(() {
       _geoSuggestions = local;
       _offlineLocalOnlyHint = false;
@@ -116,8 +124,18 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     if (!LocalPlaceIndex.instance.isLoaded) {
       LocalPlaceIndex.instance.ensureLoaded().then((_) {
         if (!mounted || _searchCtrl.text.trim() != trimmed) return;
-        final refreshed = LocalPlaceIndex.instance.search(trimmed, maxResults: 12);
-        setState(() => _geoSuggestions = refreshed);
+        final refreshedHits = LocalPlaceIndex.instance.searchWithDetails(
+          trimmed,
+          maxResults: 12,
+        );
+        ErrorDiagnosticsService.instance.recordLastSearchResults(
+          trimmed,
+          refreshedHits.take(8).map((h) => h.toDiagnosticLine()).toList(),
+        );
+        setState(
+          () => _geoSuggestions =
+              refreshedHits.map((h) => h.place).toList(growable: false),
+        );
       });
     }
 
@@ -143,12 +161,17 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
           localMs: localMs,
           onlineMs: onlineSw.elapsedMilliseconds,
         );
+        final mergedHits = LocalPlaceIndex.mergeAndRankHits(
+          localHits,
+          res,
+          maxResults: 10,
+        );
+        ErrorDiagnosticsService.instance.recordLastSearchResults(
+          trimmed,
+          mergedHits.take(8).map((h) => h.toDiagnosticLine()).toList(),
+        );
         setState(() {
-          _geoSuggestions = LocalPlaceIndex.mergeResults(
-            local,
-            res,
-            maxResults: 12,
-          );
+          _geoSuggestions = mergedHits.map((h) => h.place).toList(growable: false);
           _offlineLocalOnlyHint = res.isEmpty && local.isNotEmpty;
         });
       },
@@ -159,7 +182,11 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     final trimmed = q.trim();
     if (trimmed.length < 2) return;
     _geoSession.cancel();
-    final local = LocalPlaceIndex.instance.search(trimmed, maxResults: 12);
+    final localHits = LocalPlaceIndex.instance.searchWithDetails(
+      trimmed,
+      maxResults: 12,
+    );
+    final local = localHits.map((h) => h.place).toList(growable: false);
     setState(() {
       _isSearchingGeo = true;
       _geoSuggestions = local;
@@ -171,13 +198,18 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       landsDepartmentOnly: false,
     );
     if (!mounted) return;
+    final mergedHits = LocalPlaceIndex.mergeAndRankHits(
+      localHits,
+      res,
+      maxResults: 10,
+    );
+    ErrorDiagnosticsService.instance.recordLastSearchResults(
+      trimmed,
+      mergedHits.take(8).map((h) => h.toDiagnosticLine()).toList(),
+    );
     setState(() {
       _isSearchingGeo = false;
-      _geoSuggestions = LocalPlaceIndex.mergeResults(
-        local,
-        res,
-        maxResults: 12,
-      );
+      _geoSuggestions = mergedHits.map((h) => h.place).toList(growable: false);
       _offlineLocalOnlyHint = res.isEmpty && local.isNotEmpty;
     });
   }
@@ -205,11 +237,9 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     if (q.length < 2) {
       return const [];
     }
-    final merged = HkLocationSearchService.mergeDuplicatePlaces(
-      _geoSuggestions,
-      maxResults: 10,
-    );
-    return HkLocationSearchService.rankPlaces(merged, q);
+    // _geoSuggestions is already ranked and deduped by LocalPlaceIndex.mergeAndRankHits
+    // (preserving local exact/alias-exact matches above online non-exact results).
+    return _geoSuggestions.take(10).toList(growable: false);
   }
 
   IconData _iconForPlace(TransitPlace p) {

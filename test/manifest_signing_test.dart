@@ -263,7 +263,7 @@ void main() {
         'hk_places.json': {
           'url': 'hk_places.json',
           'sha256': placesSha,
-          'version': 1,
+          'version': 6,
           'minAppSchema': 1,
         },
       },

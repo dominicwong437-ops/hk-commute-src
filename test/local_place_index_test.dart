@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/hk_location_search_service.dart';
 import 'package:hk_transit_app/services/local_place_index.dart';
+import 'package:hk_transit_app/services/remote_data_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -348,5 +349,60 @@ void main() {
     expect(merged, isNotEmpty);
     expect(merged.first.nameZh, equals('筆架山'));
     expect(merged.first.nameEn, equals('Beacon Hill'));
+
+    // Exact planner_search_card merge path (searchWithDetails + mergeAndRankHits)
+    for (final q in const ['畢架山', '筆架山', '又一城', '屯門醫院', '九龍塘']) {
+      final localHits = LocalPlaceIndex.instance.searchWithDetails(q, maxResults: 12);
+      final finalHits = LocalPlaceIndex.mergeAndRankHits(
+        localHits,
+        q == '畢架山' ? fakeOnline : const [],
+        maxResults: 10,
+      );
+      // ignore: avoid_print
+      print('=== Real-Dart merged "$q" (${finalHits.length}) ===');
+      for (var i = 0; i < finalHits.length; i++) {
+        // ignore: avoid_print
+        print('  ${i + 1}. ${finalHits[i].toDiagnosticLine()}');
+      }
+      if (q == '畢架山') {
+        expect(finalHits.first.place.nameZh, equals('筆架山'));
+        expect(finalHits.first.place.nameEn, equals('Beacon Hill'));
+        expect(finalHits.first.type, equals('peak'));
+        expect(finalHits.first.source, equals('local'));
+        expect(finalHits.first.tier, equals('alias-exact'));
+        // Pak Ka Shan in Sai Kung must NOT carry the 畢架山 alias
+        expect(
+          finalHits.any((h) => h.place.nameEn == 'Pak Ka Shan'),
+          isFalse,
+        );
+      }
+    }
+  });
+
+  test('RemoteDataService: bundled version > cached version prefers bundled hk_places.json', () async {
+    final tmpDir = Directory.systemTemp.createTempSync('hk_places_ver_test_');
+    try {
+      // Write a stale cached hk_places.json (version 2)
+      final staleFile = File('${tmpDir.path}/hk_places.json');
+      staleFile.writeAsStringSync(
+        jsonEncode({'schemaVersion': 1, 'minAppVersion': '1.0.0', 'places': []}),
+      );
+      final metaFile = File('${tmpDir.path}/hk_places.json.meta.json');
+      metaFile.writeAsStringSync(jsonEncode({'version': 2, 'sha256': 'stale'}));
+
+      final svc = RemoteDataService(
+        cacheDirProvider: () async => tmpDir,
+        bundledFileVersions: const {'hk_places.json': 5},
+      );
+      final loaded = await svc.loadString(
+        'hk_places.json',
+        bundledAssetPath: 'assets/hk_places.json',
+      );
+      final decoded = jsonDecode(loaded) as Map<String, dynamic>;
+      // Must have loaded the real bundled asset (16,666 places), NOT the stale empty cache
+      expect((decoded['places'] as List).length, greaterThan(10000));
+    } finally {
+      if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+    }
   });
 }

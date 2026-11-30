@@ -9,9 +9,30 @@ import 'error_diagnostics_service.dart';
 import 'remote_data_service.dart';
 import 'transit_database.dart';
 
+/// Detailed search hit used by both UI suggestion merging and diagnostics.
+class PlaceSearchHit {
+  const PlaceSearchHit({
+    required this.place,
+    required this.type,
+    required this.source,
+    required this.tier,
+    required this.score,
+  });
+
+  final TransitPlace place;
+  final String type;
+  final String source; // 'local' or 'online'
+  final String tier; // 'exact', 'alias-exact', 'prefix', 'substring', 'token', 'online'
+  final int score;
+
+  String toDiagnosticLine() =>
+      '${place.nameZh} (${place.nameEn}) | type=$type | src=$source | tier=$tier | score=$score';
+}
+
 class _IndexedPlace {
   const _IndexedPlace({
     required this.place,
+    required this.placeType,
     required this.normZh,
     required this.normEn,
     required this.normAliases,
@@ -20,6 +41,7 @@ class _IndexedPlace {
   });
 
   final TransitPlace place;
+  final String placeType;
   final String normZh;
   final String normEn;
   final List<String> normAliases;
@@ -49,6 +71,7 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
 
   void addPlace(
     TransitPlace place, {
+    String placeType = 'landmark',
     List<String> aliases = const [],
     int typePriority = 0,
   }) {
@@ -68,6 +91,7 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
     }
     out.add(_IndexedPlace(
       place: place,
+      placeType: placeType,
       normZh: normZh,
       normEn: normEn,
       normAliases: normAliases,
@@ -102,6 +126,7 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
         category: category,
         subtitle: type == 'mtr_exit' ? '港鐵出口' : '',
       ),
+      placeType: type,
       aliases: aliases,
       typePriority: _priorityForType(type),
     );
@@ -127,6 +152,7 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
         category: isMtr ? PlaceCategory.mtr : PlaceCategory.busStop,
         subtitle: isMtr ? '港鐵站' : '巴士/渡輪站',
       ),
+      placeType: isMtr ? 'mtr' : 'station',
       typePriority: isMtr ? 60 : 30,
     );
   }
@@ -405,8 +431,9 @@ class LocalPlaceIndex {
     return bytes;
   }
 
-  /// Searches the in-memory index synchronously.
-  List<TransitPlace> search(String query, {int maxResults = 12}) {
+  /// Searches the in-memory index synchronously and returns detailed hits
+  /// including type, source, match tier, and final score.
+  List<PlaceSearchHit> searchWithDetails(String query, {int maxResults = 12}) {
     final q = normalize(query);
     if (q.isEmpty || _entries.isEmpty) {
       _lastScannedCount = 0;
@@ -415,21 +442,34 @@ class LocalPlaceIndex {
     final qTokens = q.split(' ').where((t) => t.isNotEmpty).toList();
 
     var scanned = 0;
-    final scored = <({TransitPlace place, int score})>[];
+    final scored = <PlaceSearchHit>[];
     for (final entry in _entries) {
       scanned++;
-      final score = _scoreEntry(entry, q, qTokens);
+      final (:score, :tier) = _scoreEntryWithTier(entry, q, qTokens);
       if (score > 0) {
-        scored.add((place: entry.place, score: score));
+        scored.add(PlaceSearchHit(
+          place: entry.place,
+          type: entry.placeType,
+          source: 'local',
+          tier: tier,
+          score: score,
+        ));
       }
     }
     _lastScannedCount = scanned;
 
     scored.sort((a, b) => b.score.compareTo(a.score));
     if (scored.length > maxResults) {
-      return scored.take(maxResults).map((e) => e.place).toList(growable: false);
+      return scored.take(maxResults).toList(growable: false);
     }
-    return scored.map((e) => e.place).toList(growable: false);
+    return scored;
+  }
+
+  /// Searches the in-memory index synchronously.
+  List<TransitPlace> search(String query, {int maxResults = 12}) {
+    return searchWithDetails(query, maxResults: maxResults)
+        .map((h) => h.place)
+        .toList(growable: false);
   }
 
   /// Returns true if [query] has an exact or prefix match in the local index.
@@ -452,18 +492,38 @@ class LocalPlaceIndex {
     return localResults.length < 5 || !hasExactOrPrefixMatch(query);
   }
 
-  static int _scoreEntry(_IndexedPlace entry, String q, List<String> qTokens) {
+  static ({int score, String tier}) _scoreEntryWithTier(
+    _IndexedPlace entry,
+    String q,
+    List<String> qTokens,
+  ) {
     int best = 0;
-    final candidates = [entry.normZh, entry.normEn, ...entry.normAliases];
-    for (final c in candidates) {
-      if (c.isEmpty) continue;
+    String tier = 'none';
+
+    void checkCandidate(String c, {required bool isAlias}) {
+      if (c.isEmpty) return;
       if (c == q) {
-        best = math.max(best, 1000);
+        if (1000 > best) {
+          best = 1000;
+          tier = isAlias ? 'alias-exact' : 'exact';
+        }
       } else if (c.startsWith(q)) {
-        best = math.max(best, 700);
+        if (700 > best) {
+          best = 700;
+          tier = isAlias ? 'alias-prefix' : 'prefix';
+        }
       } else if (c.contains(q)) {
-        best = math.max(best, 400);
+        if (400 > best) {
+          best = 400;
+          tier = isAlias ? 'alias-substring' : 'substring';
+        }
       }
+    }
+
+    checkCandidate(entry.normZh, isAlias: false);
+    checkCandidate(entry.normEn, isAlias: false);
+    for (final a in entry.normAliases) {
+      checkCandidate(a, isAlias: true);
     }
 
     if (best == 0 && qTokens.length > 1) {
@@ -472,11 +532,49 @@ class LocalPlaceIndex {
       );
       if (allTokensMatch) {
         best = 250;
+        tier = 'token';
       }
     }
 
-    if (best == 0) return 0;
-    return best + entry.typePriority;
+    if (best == 0) return (score: 0, tier: 'none');
+    return (score: best + entry.typePriority, tier: tier);
+  }
+
+  /// Merges [local] (already ranked by [searchWithDetails]) and [online]
+  /// results, preserving local exact/alias-exact matches above online
+  /// non-exact results and deduping within ~50m by normalized name.
+  static List<PlaceSearchHit> mergeAndRankHits(
+    List<PlaceSearchHit> local,
+    List<TransitPlace> online, {
+    int maxResults = 10,
+  }) {
+    final merged = <PlaceSearchHit>[];
+    for (final l in local) {
+      merged.add(l);
+      if (merged.length >= maxResults) return merged;
+    }
+    for (final o in online) {
+      final oZh = normalize(o.nameZh);
+      final oEn = normalize(o.nameEn);
+      final isDup = merged.any((h) {
+        final l = h.place;
+        final sameName = (oZh.isNotEmpty && normalize(l.nameZh) == oZh) ||
+            (oEn.isNotEmpty && normalize(l.nameEn) == oEn);
+        if (!sameName) return false;
+        return _haversineMeters(l.lat, l.lng, o.lat, o.lng) <= 50.0;
+      });
+      if (!isDup) {
+        merged.add(PlaceSearchHit(
+          place: o,
+          type: 'online',
+          source: 'online',
+          tier: 'online',
+          score: 0,
+        ));
+      }
+      if (merged.length >= maxResults) break;
+    }
+    return merged;
   }
 
   /// Merges [local] and [online] results, deduping online entries that match a

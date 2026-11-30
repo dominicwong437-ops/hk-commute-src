@@ -391,9 +391,18 @@ void showAppSettingsSheet(
                             style: const TextStyle(fontSize: 12),
                           ),
                           onTap: () async {
-                            final errText = await ErrorDiagnosticsService
-                                .instance
-                                .readLastError();
+                            final diag = ErrorDiagnosticsService.instance;
+                            final errText = await diag.readLastError();
+                            final buf = StringBuffer();
+                            buf.writeln(errText ?? '無錯誤紀錄');
+                            if (diag.lastSearchQuery != null) {
+                              buf.writeln();
+                              buf.writeln('--- 上次搜尋: "${diag.lastSearchQuery}" ---');
+                              for (var i = 0; i < diag.lastSearchTopResults.length; i++) {
+                                buf.writeln('${i + 1}. ${diag.lastSearchTopResults[i]}');
+                              }
+                            }
+                            final displayText = buf.toString().trimRight();
                             if (!sheetCtx.mounted) return;
                             await showDialog<void>(
                               context: sheetCtx,
@@ -401,7 +410,7 @@ void showAppSettingsSheet(
                                 title: const Text('診斷 / 上次錯誤'),
                                 content: SingleChildScrollView(
                                   child: SelectableText(
-                                    errText ?? '無錯誤紀錄',
+                                    displayText,
                                     style: const TextStyle(
                                       fontSize: 12,
                                       fontFamily: 'monospace',
@@ -409,11 +418,11 @@ void showAppSettingsSheet(
                                   ),
                                 ),
                                 actions: [
-                                  if (errText != null)
+                                  if (errText != null || diag.lastSearchQuery != null)
                                     TextButton(
                                       onPressed: () async {
                                         await Clipboard.setData(
-                                          ClipboardData(text: errText),
+                                          ClipboardData(text: displayText),
                                         );
                                         if (dlgCtx.mounted) {
                                           Navigator.pop(dlgCtx);

@@ -37,12 +37,20 @@ class RemoteDataService {
     List<TrustedPublicKey>? trustedKeys,
     this.allowUnsignedForDebug = false,
     @visibleForTesting this.isReleaseModeOverride,
+    Map<String, int>? bundledFileVersions,
   })  : _httpClient = httpClient ?? http.Client(),
         _prefsProvider = prefsProvider ?? SharedPreferences.getInstance,
         _clock = clock ?? DateTime.now,
-        _trustedKeys = trustedKeys ?? kTrustedManifestKeys;
+        _trustedKeys = trustedKeys ?? kTrustedManifestKeys,
+        _bundledFileVersions = bundledFileVersions ?? defaultBundledFileVersions;
 
   static final RemoteDataService instance = RemoteDataService();
+
+  /// Bundled asset versions; remote/cached files older than these are ignored
+  /// so a newer app release always wins over stale cached data.
+  static const Map<String, int> defaultBundledFileVersions = {
+    'hk_places.json': 5,
+  };
 
   /// Placeholder GitHub Pages / raw static JSON base URL.
   static const String baseUrl =
@@ -72,6 +80,7 @@ class RemoteDataService {
   final DateTime Function() _clock;
   final String? baseUrlOverride;
   final List<TrustedPublicKey> _trustedKeys;
+  final Map<String, int> _bundledFileVersions;
   final bool allowUnsignedForDebug;
   @visibleForTesting
   final bool? isReleaseModeOverride;
@@ -124,7 +133,11 @@ class RemoteDataService {
     try {
       final dir = await _getCacheDir();
       final cachedFile = File('${dir.path}/$name');
-      if (cachedFile.existsSync()) {
+      final bundledVer = _bundledFileVersions[name];
+      final cachedVer = await _readCachedVersion(dir, name);
+      final cacheIsOlderThanBundled =
+          bundledVer != null && (cachedVer == null || cachedVer < bundledVer);
+      if (!cacheIsOlderThanBundled && cachedFile.existsSync()) {
         final candidate = await cachedFile.readAsString();
         if (_validate(name, candidate)) {
           raw = candidate;
@@ -359,6 +372,11 @@ class RemoteDataService {
         final expectedSha256 = meta['sha256']?.toString().toLowerCase();
         final fileUrl = meta['url']?.toString();
         if (remoteVersion is! int || expectedSha256 == null || fileUrl == null) {
+          continue;
+        }
+
+        final bundledVersion = _bundledFileVersions[name];
+        if (bundledVersion != null && remoteVersion < bundledVersion) {
           continue;
         }
 
