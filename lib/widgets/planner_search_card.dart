@@ -54,6 +54,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
 
   _ActiveSearchField _activeField = _ActiveSearchField.none;
   List<TransitPlace> _geoSuggestions = const [];
+  Map<String, String> _geoTypeById = const {};
   bool _isSearchingGeo = false;
   bool _offlineLocalOnlyHint = false;
 
@@ -107,17 +108,24 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     final localSw = Stopwatch()..start();
     final localHits = LocalPlaceIndex.instance.searchWithDetails(
       trimmed,
-      maxResults: 12,
+      maxResults: 24,
     );
-    final local = localHits.map((h) => h.place).toList(growable: false);
+    final collapsedLocal = LocalPlaceIndex.mergeAndRankHits(
+      localHits,
+      const [],
+      maxResults: 10,
+    );
+    final local = collapsedLocal.map((h) => h.place).toList(growable: false);
+    final localTypes = {for (final h in collapsedLocal) h.place.id: h.type};
     localSw.stop();
     final localMs = localSw.elapsedMilliseconds;
     ErrorDiagnosticsService.instance.recordLastSearchResults(
       trimmed,
-      localHits.take(8).map((h) => h.toDiagnosticLine()).toList(),
+      collapsedLocal.take(8).map((h) => h.toDiagnosticLine()).toList(),
     );
     setState(() {
       _geoSuggestions = local;
+      _geoTypeById = localTypes;
       _offlineLocalOnlyHint = false;
     });
 
@@ -126,16 +134,24 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
         if (!mounted || _searchCtrl.text.trim() != trimmed) return;
         final refreshedHits = LocalPlaceIndex.instance.searchWithDetails(
           trimmed,
-          maxResults: 12,
+          maxResults: 24,
+        );
+        final collapsedRefreshed = LocalPlaceIndex.mergeAndRankHits(
+          refreshedHits,
+          const [],
+          maxResults: 10,
         );
         ErrorDiagnosticsService.instance.recordLastSearchResults(
           trimmed,
-          refreshedHits.take(8).map((h) => h.toDiagnosticLine()).toList(),
+          collapsedRefreshed.take(8).map((h) => h.toDiagnosticLine()).toList(),
         );
-        setState(
-          () => _geoSuggestions =
-              refreshedHits.map((h) => h.place).toList(growable: false),
-        );
+        setState(() {
+          _geoSuggestions =
+              collapsedRefreshed.map((h) => h.place).toList(growable: false);
+          _geoTypeById = {
+            for (final h in collapsedRefreshed) h.place.id: h.type,
+          };
+        });
       });
     }
 
@@ -171,7 +187,9 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
           mergedHits.take(8).map((h) => h.toDiagnosticLine()).toList(),
         );
         setState(() {
-          _geoSuggestions = mergedHits.map((h) => h.place).toList(growable: false);
+          _geoSuggestions =
+              mergedHits.map((h) => h.place).toList(growable: false);
+          _geoTypeById = {for (final h in mergedHits) h.place.id: h.type};
           _offlineLocalOnlyHint = res.isEmpty && local.isNotEmpty;
         });
       },
@@ -184,12 +202,18 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     _geoSession.cancel();
     final localHits = LocalPlaceIndex.instance.searchWithDetails(
       trimmed,
-      maxResults: 12,
+      maxResults: 24,
     );
-    final local = localHits.map((h) => h.place).toList(growable: false);
+    final collapsedLocal = LocalPlaceIndex.mergeAndRankHits(
+      localHits,
+      const [],
+      maxResults: 10,
+    );
+    final local = collapsedLocal.map((h) => h.place).toList(growable: false);
     setState(() {
       _isSearchingGeo = true;
       _geoSuggestions = local;
+      _geoTypeById = {for (final h in collapsedLocal) h.place.id: h.type};
       _offlineLocalOnlyHint = false;
     });
     final res = await HkLocationSearchService.searchLocations(
@@ -210,6 +234,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     setState(() {
       _isSearchingGeo = false;
       _geoSuggestions = mergedHits.map((h) => h.place).toList(growable: false);
+      _geoTypeById = {for (final h in mergedHits) h.place.id: h.type};
       _offlineLocalOnlyHint = res.isEmpty && local.isNotEmpty;
     });
   }
@@ -272,6 +297,10 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
 
   String _badgeForPlace(TransitPlace p) {
     if (p.id.startsWith('geo-')) return '地政總署';
+    final type = _geoTypeById[p.id];
+    if (type != null) {
+      return LocalPlaceIndex.labelForType(type, p.category);
+    }
     return p.category.label;
   }
 

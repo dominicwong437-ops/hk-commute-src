@@ -9,6 +9,14 @@ import 'error_diagnostics_service.dart';
 import 'remote_data_service.dart';
 import 'transit_database.dart';
 
+/// Coarse result kind used for runtime duplicate collapsing.
+enum PlaceResultKind {
+  station,
+  busStop,
+  poi,
+  naturalArea,
+}
+
 /// Detailed search hit used by both UI suggestion merging and diagnostics.
 class PlaceSearchHit {
   const PlaceSearchHit({
@@ -17,6 +25,7 @@ class PlaceSearchHit {
     required this.source,
     required this.tier,
     required this.score,
+    this.collapsedCount = 1,
   });
 
   final TransitPlace place;
@@ -24,9 +33,12 @@ class PlaceSearchHit {
   final String source; // 'local' or 'online'
   final String tier; // 'exact', 'alias-exact', 'prefix', 'substring', 'token', 'online'
   final int score;
+  final int collapsedCount;
 
-  String toDiagnosticLine() =>
-      '${place.nameZh} (${place.nameEn}) | type=$type | src=$source | tier=$tier | score=$score';
+  String toDiagnosticLine() {
+    final countSuffix = collapsedCount > 1 ? ' | x$collapsedCount' : '';
+    return '${place.nameZh} (${place.nameEn}) | type=$type | src=$source | tier=$tier | score=$score$countSuffix';
+  }
 }
 
 class _IndexedPlace {
@@ -152,7 +164,7 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
         category: isMtr ? PlaceCategory.mtr : PlaceCategory.busStop,
         subtitle: isMtr ? '港鐵站' : '巴士/渡輪站',
       ),
-      placeType: isMtr ? 'mtr' : 'station',
+      placeType: isMtr ? 'mtr' : 'bus_stop',
       typePriority: isMtr ? 60 : 30,
     );
   }
@@ -540,41 +552,221 @@ class LocalPlaceIndex {
     return (score: best + entry.typePriority, tier: tier);
   }
 
+  /// Returns a short Traditional Chinese chip label for [type].
+  static String labelForType(String type, PlaceCategory fallback) {
+    switch (type) {
+      case 'hospital':
+        return '醫院';
+      case 'school':
+        return '學校';
+      case 'mall':
+        return '商場';
+      case 'peak':
+      case 'hill':
+        return '山峰';
+      case 'park':
+        return '公園';
+      case 'attraction':
+      case 'viewpoint':
+      case 'historic':
+        return '景點';
+      case 'beach':
+        return '沙灘';
+      case 'island':
+        return '島嶼';
+      case 'area':
+      case 'village':
+        return '地區';
+      case 'estate':
+        return '屋苑';
+      case 'library':
+        return '圖書館';
+      case 'sports':
+        return '運動場';
+      case 'market':
+        return '街市';
+      case 'community':
+      case 'worship':
+        return '社區';
+      case 'mtr':
+      case 'station':
+        return '港鐵站';
+      case 'ferry':
+        return '渡輪';
+      case 'bus_stop':
+        return '巴士站';
+      case 'mtr_exit':
+        return '港鐵出口';
+      case 'landmark':
+        return '地標';
+      case 'online':
+        return '地政總署';
+      default:
+        return fallback.label;
+    }
+  }
+
+  /// Classifies a hit into one of the 4 coarse kinds used for deduplication.
+  static PlaceResultKind kindForHit(PlaceSearchHit hit) {
+    switch (hit.type) {
+      case 'mtr':
+      case 'ferry':
+      case 'lrt':
+      case 'station':
+        return PlaceResultKind.station;
+      case 'bus_stop':
+        return PlaceResultKind.busStop;
+      case 'peak':
+      case 'hill':
+      case 'beach':
+      case 'island':
+      case 'village':
+      case 'area':
+        return PlaceResultKind.naturalArea;
+      default:
+        if (hit.place.category == PlaceCategory.busStop ||
+            hit.place.category == PlaceCategory.minibusStop) {
+          return PlaceResultKind.busStop;
+        }
+        if (hit.place.category == PlaceCategory.mtr) {
+          return PlaceResultKind.station;
+        }
+        return PlaceResultKind.poi;
+    }
+  }
+
+  static double _collapseRadiusMeters(PlaceResultKind kind) {
+    switch (kind) {
+      case PlaceResultKind.poi:
+        return 500.0;
+      case PlaceResultKind.busStop:
+        return 400.0;
+      case PlaceResultKind.naturalArea:
+        return 2000.0;
+      case PlaceResultKind.station:
+        return 300.0;
+    }
+  }
+
   /// Merges [local] (already ranked by [searchWithDetails]) and [online]
   /// results, preserving local exact/alias-exact matches above online
-  /// non-exact results and deduping within ~50m by normalized name.
+  /// non-exact results, and collapsing same-name + same-kind duplicates within
+  /// each kind's radius (POI 500m, bus stop 400m, natural/area 2km, station 300m).
+  ///
+  /// Bus stop note: `RoutePlanner.planRoutes` searches nearby stops by `(lat, lng)`
+  /// within `searchRadiusMeters` rather than by `stopId`, so picking the bus stop
+  /// nearest to the cluster centroid safely covers all bays in the cluster.
   static List<PlaceSearchHit> mergeAndRankHits(
     List<PlaceSearchHit> local,
     List<TransitPlace> online, {
     int maxResults = 10,
   }) {
-    final merged = <PlaceSearchHit>[];
-    for (final l in local) {
-      merged.add(l);
-      if (merged.length >= maxResults) return merged;
-    }
-    for (final o in online) {
-      final oZh = normalize(o.nameZh);
-      final oEn = normalize(o.nameEn);
-      final isDup = merged.any((h) {
-        final l = h.place;
-        final sameName = (oZh.isNotEmpty && normalize(l.nameZh) == oZh) ||
-            (oEn.isNotEmpty && normalize(l.nameEn) == oEn);
-        if (!sameName) return false;
-        return _haversineMeters(l.lat, l.lng, o.lat, o.lng) <= 50.0;
-      });
-      if (!isDup) {
-        merged.add(PlaceSearchHit(
+    final all = <PlaceSearchHit>[
+      ...local,
+      for (final o in online)
+        PlaceSearchHit(
           place: o,
           type: 'online',
           source: 'online',
           tier: 'online',
           score: 0,
-        ));
+        ),
+    ];
+
+    final groups = <({
+      String keyName,
+      PlaceResultKind kind,
+      List<PlaceSearchHit> members,
+    })>[];
+
+    for (final hit in all) {
+      final normZh = normalize(hit.place.nameZh);
+      final keyName = normZh.isNotEmpty ? normZh : normalize(hit.place.nameEn);
+      final kind = kindForHit(hit);
+      final radius = _collapseRadiusMeters(kind);
+
+      var matched = false;
+      for (final g in groups) {
+        if (g.kind != kind || g.keyName != keyName || keyName.isEmpty) {
+          continue;
+        }
+        final within = g.members.any(
+          (m) =>
+              _haversineMeters(
+                m.place.lat,
+                m.place.lng,
+                hit.place.lat,
+                hit.place.lng,
+              ) <=
+              radius,
+        );
+        if (within) {
+          g.members.add(hit);
+          matched = true;
+          break;
+        }
       }
-      if (merged.length >= maxResults) break;
+      if (!matched) {
+        groups.add((keyName: keyName, kind: kind, members: [hit]));
+      }
     }
-    return merged;
+
+    final collapsed = <PlaceSearchHit>[];
+    for (final g in groups) {
+      final members = g.members;
+      PlaceSearchHit rep = members.first;
+
+      if (g.kind == PlaceResultKind.busStop && members.length > 1) {
+        var sumLat = 0.0;
+        var sumLng = 0.0;
+        for (final m in members) {
+          sumLat += m.place.lat;
+          sumLng += m.place.lng;
+        }
+        final cLat = sumLat / members.length;
+        final cLng = sumLng / members.length;
+        var bestDist = double.infinity;
+        for (final m in members) {
+          final d = _haversineMeters(m.place.lat, m.place.lng, cLat, cLng);
+          if (d < bestDist) {
+            bestDist = d;
+            rep = m;
+          }
+        }
+      }
+
+      // Preserve highest score/tier from members.first and carry non-empty nameEn if needed.
+      final bestHead = members.first;
+      var repPlace = rep.place;
+      if (repPlace.nameEn.isEmpty) {
+        for (final m in members) {
+          if (m.place.nameEn.isNotEmpty) {
+            repPlace = TransitPlace(
+              id: repPlace.id,
+              nameZh: repPlace.nameZh,
+              nameEn: m.place.nameEn,
+              lat: repPlace.lat,
+              lng: repPlace.lng,
+              category: repPlace.category,
+              subtitle: repPlace.subtitle,
+            );
+            break;
+          }
+        }
+      }
+
+      collapsed.add(PlaceSearchHit(
+        place: repPlace,
+        type: bestHead.type,
+        source: bestHead.source,
+        tier: bestHead.tier,
+        score: bestHead.score,
+        collapsedCount: members.length,
+      ));
+      if (collapsed.length >= maxResults) break;
+    }
+
+    return collapsed;
   }
 
   /// Merges [local] and [online] results, deduping online entries that match a

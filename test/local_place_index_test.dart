@@ -405,4 +405,151 @@ void main() {
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
     }
   });
+
+  test('mergeAndRankHits collapses same-name same-kind duplicates within radius and keeps far-apart POIs separate', () async {
+    await LocalPlaceIndex.instance.ensureLoaded();
+
+    // Fake bus stops: 3 named 又一城 within 300m, 1 named 屯門醫院
+    final fakeBusStopsFestivalWalk = [
+      const PlaceSearchHit(
+        place: TransitPlace(
+          id: 'stop_fw_1',
+          nameZh: '又一城',
+          nameEn: 'Festival Walk',
+          lat: 22.3370,
+          lng: 114.1745,
+          category: PlaceCategory.busStop,
+          subtitle: '巴士/渡輪站',
+        ),
+        type: 'bus_stop',
+        source: 'local',
+        tier: 'exact',
+        score: 1030,
+      ),
+      const PlaceSearchHit(
+        place: TransitPlace(
+          id: 'stop_fw_2',
+          nameZh: '又一城',
+          nameEn: 'Festival Walk',
+          lat: 22.3375,
+          lng: 114.1750,
+          category: PlaceCategory.busStop,
+          subtitle: '巴士/渡輪站',
+        ),
+        type: 'bus_stop',
+        source: 'local',
+        tier: 'exact',
+        score: 1030,
+      ),
+      const PlaceSearchHit(
+        place: TransitPlace(
+          id: 'stop_fw_3',
+          nameZh: '又一城',
+          nameEn: 'Festival Walk',
+          lat: 22.3380,
+          lng: 114.1755,
+          category: PlaceCategory.busStop,
+          subtitle: '巴士/渡輪站',
+        ),
+        type: 'bus_stop',
+        source: 'local',
+        tier: 'exact',
+        score: 1030,
+      ),
+    ];
+    final fakeBusStopTmh = [
+      const PlaceSearchHit(
+        place: TransitPlace(
+          id: 'stop_tmh_1',
+          nameZh: '屯門醫院',
+          nameEn: 'Tuen Mun Hospital',
+          lat: 22.4071,
+          lng: 113.9762,
+          category: PlaceCategory.busStop,
+          subtitle: '巴士/渡輪站',
+        ),
+        type: 'bus_stop',
+        source: 'local',
+        tier: 'exact',
+        score: 1030,
+      ),
+    ];
+
+    // 1. 屯門醫院: 3 local POIs + 1 bus stop -> <= 2 rows (1 POI x3 + 1 bus stop)
+    final tmhLocal = [
+      ...LocalPlaceIndex.instance.searchWithDetails('屯門醫院', maxResults: 24),
+      ...fakeBusStopTmh,
+    ];
+    final tmhMerged = LocalPlaceIndex.mergeAndRankHits(tmhLocal, const [], maxResults: 10);
+    expect(tmhMerged.length, lessThanOrEqualTo(2));
+    expect(tmhMerged.first.place.nameZh, equals('屯門醫院'));
+    expect(tmhMerged.first.collapsedCount, greaterThanOrEqualTo(3));
+    expect(tmhMerged.first.toDiagnosticLine(), contains('| x'));
+
+    // 2. 又一城: 1 landmark + 3 bus stops within 300m -> <= 2 rows (1 POI + 1 bus stop x3, centroid = stop_fw_2)
+    final fwLocal = [
+      ...LocalPlaceIndex.instance.searchWithDetails('又一城', maxResults: 24),
+      ...fakeBusStopsFestivalWalk,
+    ];
+    final fwMerged = LocalPlaceIndex.mergeAndRankHits(fwLocal, const [], maxResults: 10);
+    expect(fwMerged.length, lessThanOrEqualTo(2));
+    final fwBus = fwMerged.firstWhere((h) => LocalPlaceIndex.kindForHit(h) == PlaceResultKind.busStop);
+    expect(fwBus.collapsedCount, equals(3));
+    expect(fwBus.place.id, equals('stop_fw_2'));
+
+    // 3. 畢架山: 筆架山 peak + area (~1km apart, <= 2km naturalArea radius) -> 1 row (peak kept)
+    final bhLocal = LocalPlaceIndex.instance.searchWithDetails('畢架山', maxResults: 24);
+    final bhMerged = LocalPlaceIndex.mergeAndRankHits(bhLocal, const [], maxResults: 10);
+    expect(bhMerged.first.place.nameZh, equals('筆架山'));
+    expect(bhMerged.first.type, equals('peak'));
+    expect(bhMerged.where((h) => h.place.nameZh == '筆架山').length, equals(1));
+    expect(bhMerged.first.collapsedCount, equals(2));
+
+    // 4. Far-apart same-name POIs (> 500m) remain separate
+    final farPois = [
+      const PlaceSearchHit(
+        place: TransitPlace(
+          id: 'poi_a',
+          nameZh: '測試廣場',
+          nameEn: 'Test Plaza A',
+          lat: 22.2800,
+          lng: 114.1500,
+          category: PlaceCategory.landmark,
+          subtitle: '',
+        ),
+        type: 'mall',
+        source: 'local',
+        tier: 'exact',
+        score: 1040,
+      ),
+      const PlaceSearchHit(
+        place: TransitPlace(
+          id: 'poi_b',
+          nameZh: '測試廣場',
+          nameEn: 'Test Plaza B',
+          lat: 22.3500,
+          lng: 114.1500,
+          category: PlaceCategory.landmark,
+          subtitle: '',
+        ),
+        type: 'mall',
+        source: 'local',
+        tier: 'exact',
+        score: 1040,
+      ),
+    ];
+    final farMerged = LocalPlaceIndex.mergeAndRankHits(farPois, const [], maxResults: 10);
+    expect(farMerged.length, equals(2));
+
+    // 5. Type-specific chip labels
+    expect(LocalPlaceIndex.labelForType('hospital', PlaceCategory.landmark), equals('醫院'));
+    expect(LocalPlaceIndex.labelForType('school', PlaceCategory.landmark), equals('學校'));
+    expect(LocalPlaceIndex.labelForType('mall', PlaceCategory.landmark), equals('商場'));
+    expect(LocalPlaceIndex.labelForType('peak', PlaceCategory.landmark), equals('山峰'));
+    expect(LocalPlaceIndex.labelForType('park', PlaceCategory.landmark), equals('公園'));
+    expect(LocalPlaceIndex.labelForType('area', PlaceCategory.landmark), equals('地區'));
+    expect(LocalPlaceIndex.labelForType('estate', PlaceCategory.landmark), equals('屋苑'));
+    expect(LocalPlaceIndex.labelForType('bus_stop', PlaceCategory.busStop), equals('巴士站'));
+    expect(LocalPlaceIndex.labelForType('mtr', PlaceCategory.mtr), equals('港鐵站'));
+  });
 }
