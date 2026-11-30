@@ -180,6 +180,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
         final mergedHits = LocalPlaceIndex.mergeAndRankHits(
           localHits,
           res,
+          query: trimmed,
           maxResults: 10,
         );
         ErrorDiagnosticsService.instance.recordLastSearchResults(
@@ -207,6 +208,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     final collapsedLocal = LocalPlaceIndex.mergeAndRankHits(
       localHits,
       const [],
+      query: trimmed,
       maxResults: 10,
     );
     final local = collapsedLocal.map((h) => h.place).toList(growable: false);
@@ -225,6 +227,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     final mergedHits = LocalPlaceIndex.mergeAndRankHits(
       localHits,
       res,
+      query: trimmed,
       maxResults: 10,
     );
     ErrorDiagnosticsService.instance.recordLastSearchResults(

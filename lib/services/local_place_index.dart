@@ -243,8 +243,80 @@ class LocalPlaceIndex {
   bool _loaded = false;
   Future<void>? _loading;
 
+  Map<String, int> _bigramDf = const {};
+
   bool get isLoaded => _loaded;
   int get length => _entries.length;
+
+  void _rebuildBigramDf() {
+    final df = <String, int>{};
+    for (final e in _entries) {
+      if (e.normZh.isEmpty) continue;
+      final seen = extractBigrams(e.normZh).toSet();
+      for (final bg in seen) {
+        df[bg] = (df[bg] ?? 0) + 1;
+      }
+    }
+    _bigramDf = df;
+  }
+
+  /// Extracts character bigrams from a normalized string (spaces removed).
+  static List<String> extractBigrams(String norm) {
+    final compact = norm.replaceAll(' ', '');
+    if (compact.isEmpty) return const [];
+    if (compact.length < 2) return [compact];
+    final out = <String>[];
+    for (var i = 0; i < compact.length - 1; i++) {
+      out.add(compact.substring(i, i + 2));
+    }
+    return out;
+  }
+
+  /// IDF weight for a character bigram based on local index document frequency.
+  double idfForBigram(String bigram) {
+    final n = math.max(_entries.length, 1);
+    final df = _bigramDf[bigram] ?? 0;
+    return math.log((n + 1) / (df + 1)) + 1.0;
+  }
+
+  /// Computes IDF-weighted bigram coverage of [query] in [candidateText] and
+  /// whether the highest-IDF bigram of [query] is matched.
+  ({double coverage, bool matchesTopBigram}) scoreBigramIdf(
+    String query,
+    String candidateText,
+  ) {
+    final qNorm = normalize(query);
+    final cCompact = normalize(candidateText).replaceAll(' ', '');
+    final rawBigrams = extractBigrams(qNorm);
+    final leadingBigram = rawBigrams.isNotEmpty ? rawBigrams.first : '';
+    final qBigrams = rawBigrams.toSet().toList(growable: false);
+    if (qBigrams.isEmpty || cCompact.isEmpty) {
+      return (coverage: 0.0, matchesTopBigram: false);
+    }
+    var totalIdf = 0.0;
+    var matchedIdf = 0.0;
+    var maxIdf = 0.0;
+    final weights = <String, double>{};
+    for (final bg in qBigrams) {
+      final base = idfForBigram(bg);
+      final w = bg == leadingBigram ? base * 2.0 : base;
+      weights[bg] = w;
+      totalIdf += w;
+      if (w > maxIdf) maxIdf = w;
+    }
+    var matchesTop = false;
+    for (final bg in qBigrams) {
+      if (cCompact.contains(bg)) {
+        final w = weights[bg]!;
+        matchedIdf += w;
+        if (w >= maxIdf - 1e-6) {
+          matchesTop = true;
+        }
+      }
+    }
+    final cov = totalIdf > 0 ? matchedIdf / totalIdf : 0.0;
+    return (coverage: cov, matchesTopBigram: matchesTop);
+  }
 
   /// Validates `schemaVersion` and `minAppVersion` of `hk_places.json`.
   static bool validatePayload(
@@ -315,6 +387,7 @@ class LocalPlaceIndex {
       _buildIndexIsolate,
       _BuildIndexInput(rawJson: raw, transitStops: stops),
     );
+    _rebuildBigramDf();
     sw.stop();
     ErrorDiagnosticsService.instance.lastIndexBuildMs = sw.elapsedMilliseconds;
     _loaded = true;
@@ -329,12 +402,14 @@ class LocalPlaceIndex {
       _buildIndexIsolate,
       _BuildIndexInput(rawJson: raw, transitStops: transitStops),
     );
+    _rebuildBigramDf();
     _loaded = true;
   }
 
   @visibleForTesting
   void resetForTest() {
     _entries = const [];
+    _bigramDf = const {};
     _loaded = false;
     _loading = null;
   }
@@ -673,19 +748,57 @@ class LocalPlaceIndex {
   static List<PlaceSearchHit> mergeAndRankHits(
     List<PlaceSearchHit> local,
     List<TransitPlace> online, {
+    String? query,
     int maxResults = 10,
   }) {
-    final all = <PlaceSearchHit>[
-      ...local,
-      for (final o in online)
-        PlaceSearchHit(
-          place: o,
-          type: 'online',
-          source: 'online',
-          tier: 'online',
-          score: 0,
-        ),
-    ];
+    final qNorm = query != null ? normalize(query) : '';
+    final scoredOnline = <PlaceSearchHit>[];
+    for (final o in online) {
+      int score = 0;
+      String tier = 'online';
+      if (qNorm.isNotEmpty) {
+        final oZh = normalize(o.nameZh);
+        final oEn = normalize(o.nameEn);
+        if (oZh == qNorm || oEn == qNorm) {
+          score = 1000;
+          tier = 'online-exact';
+        } else if (oZh.startsWith(qNorm) || oEn.startsWith(qNorm)) {
+          score = 700;
+          tier = 'online-prefix';
+        } else if (oZh.contains(qNorm) || oEn.contains(qNorm)) {
+          score = 400;
+          tier = 'online-substring';
+        } else {
+          final idf = instance.scoreBigramIdf(qNorm, '${o.nameZh} ${o.nameEn}');
+          if (idf.coverage >= 0.5 && idf.matchesTopBigram) {
+            score = 200 + (idf.coverage * 180).round();
+            tier = 'online-idf';
+          } else if (idf.matchesTopBigram) {
+            score = 120 + (idf.coverage * 80).round();
+            tier = 'online-top-bigram';
+          } else {
+            score = 10 + (idf.coverage * 50).round();
+            tier = 'online-weak';
+          }
+        }
+      }
+      scoredOnline.add(PlaceSearchHit(
+        place: o,
+        type: 'online',
+        source: 'online',
+        tier: tier,
+        score: score,
+      ));
+    }
+
+    final all = <PlaceSearchHit>[...local, ...scoredOnline];
+    all.sort((a, b) {
+      final cmp = b.score.compareTo(a.score);
+      if (cmp != 0) return cmp;
+      if (a.source == 'local' && b.source != 'local') return -1;
+      if (b.source == 'local' && a.source != 'local') return 1;
+      return 0;
+    });
 
     final groups = <({
       String keyName,

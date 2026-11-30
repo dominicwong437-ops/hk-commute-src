@@ -577,4 +577,39 @@ void main() {
     expect(LocalPlaceIndex.labelForType('bus_stop', PlaceCategory.busStop), equals('巴士站'));
     expect(LocalPlaceIndex.labelForType('mtr', PlaceCategory.mtr), equals('港鐵站'));
   });
+
+  test('bigram IDF scoring ranks 滙豐總行大廈 above 恒生銀行總行大廈 for 匯豐銀行總行', () async {
+    await LocalPlaceIndex.instance.ensureLoaded();
+
+    final fakeOnline = [
+      const TransitPlace(
+        id: 'geo-hangseng',
+        nameZh: '恒生銀行總行大廈',
+        nameEn: 'Hang Seng Bank Headquarters',
+        lat: 22.2836,
+        lng: 114.1558,
+        category: PlaceCategory.landmark,
+        subtitle: '中環',
+      ),
+      const TransitPlace(
+        id: 'geo-hsbc',
+        nameZh: '滙豐總行大廈',
+        nameEn: 'HSBC Main Building',
+        lat: 22.2800,
+        lng: 114.1594,
+        category: PlaceCategory.landmark,
+        subtitle: '中環',
+      ),
+    ];
+
+    final merged = LocalPlaceIndex.mergeAndRankHits(
+      const [],
+      fakeOnline,
+      query: '匯豐銀行總行',
+      maxResults: 10,
+    );
+    expect(merged, isNotEmpty);
+    expect(merged.first.place.nameZh, equals('滙豐總行大廈'));
+    expect(merged.first.score, greaterThan(merged.last.score));
+  });
 }
