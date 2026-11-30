@@ -680,4 +680,44 @@ void main() {
     expect(aliases, isNot(contains('環球貿易廣場')));
     expect(aliases, contains('圓方'));
   });
+
+  test('filterOnlinePlaces drops WiFi hotspot entries unless query asks for wifi', () {
+    final fakeOnline = [
+      const TransitPlace(
+        id: 'geo-wifi',
+        nameZh: '已登記的WiFi 熱點: 香港寬頻網絡有限公司',
+        nameEn: 'Registered WiFi Access Points: HKBN',
+        lat: 22.281,
+        lng: 114.158,
+        category: PlaceCategory.landmark,
+        subtitle: '中環',
+      ),
+      const TransitPlace(
+        id: 'geo-normal',
+        nameZh: '中環中心',
+        nameEn: 'The Center',
+        lat: 22.2848,
+        lng: 114.1546,
+        category: PlaceCategory.landmark,
+        subtitle: '中環',
+      ),
+    ];
+
+    final filtered = LocalPlaceIndex.mergeAndRankHits(
+      const [],
+      fakeOnline,
+      query: '中環',
+      maxResults: 10,
+    );
+    expect(filtered.length, equals(1));
+    expect(filtered.first.place.id, equals('geo-normal'));
+
+    final keptForWifi = LocalPlaceIndex.mergeAndRankHits(
+      const [],
+      fakeOnline,
+      query: 'wifi',
+      maxResults: 10,
+    );
+    expect(keptForWifi.any((h) => h.place.id == 'geo-wifi'), isTrue);
+  });
 }

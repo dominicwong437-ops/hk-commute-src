@@ -799,6 +799,40 @@ class LocalPlaceIndex {
   /// Bus stop note: `RoutePlanner.planRoutes` searches nearby stops by `(lat, lng)`
   /// within `searchRadiusMeters` rather than by `stopId`, so picking the bus stop
   /// nearest to the cluster centroid safely covers all bays in the cluster.
+  static const List<String> _onlineNoisePatterns = [
+    '已登記的wifi',
+    'wifi 熱點',
+    'wi-fi 熱點',
+    'wifi熱點',
+    'registered wifi',
+    'wifi access point',
+    'wi-fi access point',
+  ];
+
+  /// Drops non-place online results (such as registered WiFi hotspots) unless
+  /// [query] itself contains `wifi`, `wi-fi`, or `熱點`.
+  static List<TransitPlace> filterOnlinePlaces(
+    List<TransitPlace> online,
+    String? query,
+  ) {
+    final qLower = (query ?? '').toLowerCase();
+    if (qLower.contains('wifi') ||
+        qLower.contains('wi-fi') ||
+        qLower.contains('熱點')) {
+      return online;
+    }
+    return online.where((o) {
+      final zh = o.nameZh.toLowerCase();
+      final en = o.nameEn.toLowerCase();
+      for (final pat in _onlineNoisePatterns) {
+        if (zh.contains(pat) || en.contains(pat)) {
+          return false;
+        }
+      }
+      return true;
+    }).toList(growable: false);
+  }
+
   static List<PlaceSearchHit> mergeAndRankHits(
     List<PlaceSearchHit> local,
     List<TransitPlace> online, {
@@ -808,9 +842,10 @@ class LocalPlaceIndex {
     int maxResults = 10,
     int maxPerNameKind = 3,
   }) {
+    final filteredOnline = filterOnlinePlaces(online, query);
     final qNorm = query != null ? normalize(query) : '';
     final scoredOnline = <PlaceSearchHit>[];
-    for (final o in online) {
+    for (final o in filteredOnline) {
       int score = 0;
       String tier = 'online';
       if (qNorm.isNotEmpty) {
