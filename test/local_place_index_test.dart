@@ -720,4 +720,57 @@ void main() {
     );
     expect(keptForWifi.any((h) => h.place.id == 'geo-wifi'), isTrue);
   });
+
+  test('optimized normalize matches legacy implementation on all hk_places.json entries and edge cases', () {
+    final legacyScToTc = LocalPlaceIndex.scToTcForTest;
+    String legacyNormalize(String input) {
+      final trimmed = input.trim().toLowerCase();
+      if (trimmed.isEmpty) return '';
+      final sb = StringBuffer();
+      for (final rune in trimmed.runes) {
+        if (rune == 0x3000) {
+          sb.writeCharCode(0x20);
+        } else if (rune >= 0xFF01 && rune <= 0xFF5E) {
+          sb.writeCharCode(rune - 0xFEE0);
+        } else {
+          final ch = String.fromCharCode(rune);
+          sb.write(legacyScToTc[ch] ?? ch);
+        }
+      }
+      return sb.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+    }
+
+    final decoded = jsonDecode(File('assets/hk_places.json').readAsStringSync()) as Map<String, dynamic>;
+    final places = decoded['places'] as List<dynamic>;
+    for (final p in places) {
+      if (p is! Map) continue;
+      final zh = (p['zh'] ?? '').toString();
+      final en = (p['en'] ?? '').toString();
+      expect(LocalPlaceIndex.normalize(zh), equals(legacyNormalize(zh)), reason: 'zh: $zh');
+      expect(LocalPlaceIndex.normalize(en), equals(legacyNormalize(en)), reason: 'en: $en');
+      final aliases = p['aliases'];
+      if (aliases is List) {
+        for (final a in aliases) {
+          final s = a.toString();
+          expect(LocalPlaceIndex.normalize(s), equals(legacyNormalize(s)), reason: 'alias: $s');
+        }
+      }
+    }
+
+    const edgeCases = [
+      '',
+      '   ',
+      '　　中環　站  ',
+      'ＡＢＣ　１２３！',
+      '铜锣湾  时代广场',
+      'central  station',
+      'Central\t\nStation',
+      '🚇 港鐵 中環站 🚇',
+      'ifc mall',
+      '匯豐總行大廈 峯 衞生署',
+    ];
+    for (final e in edgeCases) {
+      expect(LocalPlaceIndex.normalize(e), equals(legacyNormalize(e)), reason: 'edge: $e');
+    }
+  });
 }

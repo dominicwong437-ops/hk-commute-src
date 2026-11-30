@@ -505,23 +505,68 @@ class LocalPlaceIndex {
     '衆': '眾',
   };
 
+  @visibleForTesting
+  static Map<String, String> get scToTcForTest => _scToTc;
+
+  static final Map<int, int> _scToTcCodeUnits = {
+    for (final e in _scToTc.entries) e.key.codeUnitAt(0): e.value.codeUnitAt(0),
+  };
+
   /// Normalizes text: trims, lowercases, converts full-width ASCII/digits/space
   /// to half-width, and maps common Simplified Chinese characters to Traditional.
   static String normalize(String input) {
-    final trimmed = input.trim().toLowerCase();
-    if (trimmed.isEmpty) return '';
-    final sb = StringBuffer();
-    for (final rune in trimmed.runes) {
-      if (rune == 0x3000) {
-        sb.writeCharCode(0x20);
-      } else if (rune >= 0xFF01 && rune <= 0xFF5E) {
-        sb.writeCharCode(rune - 0xFEE0);
+    final len = input.length;
+    if (len == 0) return '';
+
+    // Fast path: all ASCII, no uppercase, no non-space whitespace,
+    // no leading/trailing/double space.
+    var prevSpace = true;
+    var fast = true;
+    for (var i = 0; i < len; i++) {
+      final cu = input.codeUnitAt(i);
+      if (cu >= 0x80 || (cu >= 0x41 && cu <= 0x5A) || cu < 0x20 || cu == 0x7F) {
+        fast = false;
+        break;
+      }
+      if (cu == 0x20) {
+        if (prevSpace) {
+          fast = false;
+          break;
+        }
+        prevSpace = true;
       } else {
-        final ch = String.fromCharCode(rune);
-        sb.write(_scToTc[ch] ?? ch);
+        prevSpace = false;
       }
     }
-    return sb.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (fast && !prevSpace) return input;
+
+    final sb = StringBuffer();
+    var inSpace = true;
+    for (var i = 0; i < len; i++) {
+      var cu = input.codeUnitAt(i);
+      if (cu == 0x20 || cu == 0x3000 || (cu >= 0x09 && cu <= 0x0D)) {
+        if (!inSpace) {
+          sb.writeCharCode(0x20);
+          inSpace = true;
+        }
+        continue;
+      }
+      inSpace = false;
+      if (cu >= 0x41 && cu <= 0x5A) {
+        sb.writeCharCode(cu + 32);
+      } else if (cu >= 0xFF01 && cu <= 0xFF5E) {
+        cu -= 0xFEE0;
+        if (cu >= 0x41 && cu <= 0x5A) cu += 32;
+        sb.writeCharCode(cu);
+      } else if (cu >= 0x4E00) {
+        sb.writeCharCode(_scToTcCodeUnits[cu] ?? cu);
+      } else {
+        sb.writeCharCode(cu);
+      }
+    }
+    if (sb.isEmpty) return '';
+    final out = sb.toString();
+    return inSpace ? out.substring(0, out.length - 1) : out;
   }
 
   int _lastScannedCount = 0;
