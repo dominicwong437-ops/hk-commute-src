@@ -5,6 +5,14 @@ import '../services/app_prefs.dart';
 import '../services/cache_manager.dart';
 import '../services/error_diagnostics_service.dart';
 import '../services/remote_data_service.dart';
+import 'top_toast.dart';
+
+String _withTimestamp(String message) {
+  final now = DateTime.now();
+  final hh = now.hour.toString().padLeft(2, '0');
+  final mm = now.minute.toString().padLeft(2, '0');
+  return '$message · $hh:$mm';
+}
 
 void showAppSettingsSheet(
   BuildContext context, {
@@ -16,7 +24,10 @@ void showAppSettingsSheet(
   bool isClearingCache = false;
   bool isResettingPlanner = false;
   bool isCheckingUpdates = false;
-  final rootMessenger = ScaffoldMessenger.of(context);
+  String? clearCacheStatus;
+  String? resetPlannerStatus;
+  String? checkUpdatesStatus;
+  String? diagnosticsStatus;
   showModalBottomSheet(
     context: context,
     showDragHandle: true,
@@ -173,9 +184,9 @@ void showAppSettingsSheet(
                               : AppStrings.clearCacheTitle,
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                        subtitle: const Text(
-                          AppStrings.clearCacheSubtitle,
-                          style: TextStyle(fontSize: 12),
+                        subtitle: Text(
+                          clearCacheStatus ?? AppStrings.clearCacheSubtitle,
+                          style: const TextStyle(fontSize: 12),
                         ),
                         trailing: const Icon(Icons.chevron_right, size: 18),
                         onTap: isClearingCache
@@ -219,23 +230,35 @@ void showAppSettingsSheet(
                                   final res = await (clearCacheAction ??
                                       CacheManager.clearAll)();
                                   onCacheCleared?.call();
-                                  rootMessenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        AppStrings.clearCacheSuccess(
-                                          res.formattedMb,
-                                        ),
-                                      ),
-                                    ),
+                                  final msg = AppStrings.clearCacheSuccess(
+                                    res.formattedMb,
                                   );
+                                  if (sheetCtx.mounted) {
+                                    setSheetState(
+                                      () => clearCacheStatus =
+                                          _withTimestamp(msg),
+                                    );
+                                    TopToast.show(
+                                      sheetCtx,
+                                      msg,
+                                      style: TopToastStyle.success,
+                                    );
+                                  }
                                 } catch (e) {
-                                  rootMessenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        AppStrings.clearCacheFailure('$e'),
-                                      ),
-                                    ),
+                                  final msg = AppStrings.clearCacheFailure(
+                                    '$e',
                                   );
+                                  if (sheetCtx.mounted) {
+                                    setSheetState(
+                                      () => clearCacheStatus =
+                                          _withTimestamp(msg),
+                                    );
+                                    TopToast.show(
+                                      sheetCtx,
+                                      msg,
+                                      style: TopToastStyle.error,
+                                    );
+                                  }
                                 } finally {
                                   if (sheetCtx.mounted) {
                                     setSheetState(
@@ -251,9 +274,10 @@ void showAppSettingsSheet(
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.restart_alt),
                           title: const Text('重設規劃輸入'),
-                          subtitle: const Text(
-                            '將起點、目的地、出發時間、車費設定及篩選條件還原為預設值',
-                            style: TextStyle(fontSize: 12),
+                          subtitle: Text(
+                            resetPlannerStatus ??
+                                '將起點、目的地、出發時間、車費設定及篩選條件還原為預設值',
+                            style: const TextStyle(fontSize: 12),
                           ),
                           trailing: isResettingPlanner
                               ? const SizedBox(
@@ -272,12 +296,18 @@ void showAppSettingsSheet(
                                   );
                                   try {
                                     await onResetPlannerInputs();
-                                    rootMessenger.showSnackBar(
-                                      const SnackBar(
-                                        content: Text('已重設規劃輸入'),
-                                        duration: Duration(seconds: 2),
-                                      ),
-                                    );
+                                    const msg = '已重設規劃輸入';
+                                    if (sheetCtx.mounted) {
+                                      setSheetState(
+                                        () => resetPlannerStatus =
+                                            _withTimestamp(msg),
+                                      );
+                                      TopToast.show(
+                                        sheetCtx,
+                                        msg,
+                                        style: TopToastStyle.success,
+                                      );
+                                    }
                                   } finally {
                                     if (sheetCtx.mounted) {
                                       setSheetState(
@@ -292,9 +322,10 @@ void showAppSettingsSheet(
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.system_update_alt),
                           title: const Text(AppStrings.checkRemoteUpdatesTitle),
-                          subtitle: const Text(
-                            AppStrings.checkRemoteUpdatesSubtitle,
-                            style: TextStyle(fontSize: 12),
+                          subtitle: Text(
+                            checkUpdatesStatus ??
+                                AppStrings.checkRemoteUpdatesSubtitle,
+                            style: const TextStyle(fontSize: 12),
                           ),
                           trailing: isCheckingUpdates
                               ? const SizedBox(
@@ -316,20 +347,31 @@ void showAppSettingsSheet(
                                         await (remoteDataService ??
                                                 RemoteDataService.instance)
                                             .checkForUpdatesNow();
-                                    final msg = switch (result) {
-                                      RemoteDataCheckResult.updated =>
-                                        AppStrings.checkRemoteUpdatesUpdated,
-                                      RemoteDataCheckResult.alreadyLatest =>
-                                        AppStrings.checkRemoteUpdatesLatest,
-                                      RemoteDataCheckResult.failed =>
-                                        AppStrings.checkRemoteUpdatesFailed,
+                                    final (msg, style) = switch (result) {
+                                      RemoteDataCheckResult.updated => (
+                                          AppStrings.checkRemoteUpdatesUpdated,
+                                          TopToastStyle.success,
+                                        ),
+                                      RemoteDataCheckResult.alreadyLatest => (
+                                          AppStrings.checkRemoteUpdatesLatest,
+                                          TopToastStyle.info,
+                                        ),
+                                      RemoteDataCheckResult.failed => (
+                                          AppStrings.checkRemoteUpdatesFailed,
+                                          TopToastStyle.error,
+                                        ),
                                     };
-                                    rootMessenger.showSnackBar(
-                                      SnackBar(
-                                        content: Text(msg),
-                                        duration: const Duration(seconds: 3),
-                                      ),
-                                    );
+                                    if (sheetCtx.mounted) {
+                                      setSheetState(
+                                        () => checkUpdatesStatus =
+                                            _withTimestamp(msg),
+                                      );
+                                      TopToast.show(
+                                        sheetCtx,
+                                        msg,
+                                        style: style,
+                                      );
+                                    }
                                   } finally {
                                     if (sheetCtx.mounted) {
                                       setSheetState(
@@ -344,9 +386,9 @@ void showAppSettingsSheet(
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.bug_report_outlined),
                           title: const Text('診斷 / 上次錯誤'),
-                          subtitle: const Text(
-                            '檢視或複製最近一次未捕捉錯誤紀錄',
-                            style: TextStyle(fontSize: 12),
+                          subtitle: Text(
+                            diagnosticsStatus ?? '檢視或複製最近一次未捕捉錯誤紀錄',
+                            style: const TextStyle(fontSize: 12),
                           ),
                           onTap: () async {
                             final errText = await ErrorDiagnosticsService
@@ -376,12 +418,18 @@ void showAppSettingsSheet(
                                         if (dlgCtx.mounted) {
                                           Navigator.pop(dlgCtx);
                                         }
-                                        rootMessenger.showSnackBar(
-                                          const SnackBar(
-                                            content: Text('已複製錯誤紀錄'),
-                                            duration: Duration(seconds: 2),
-                                          ),
-                                        );
+                                        const msg = '已複製錯誤紀錄';
+                                        if (sheetCtx.mounted) {
+                                          setSheetState(
+                                            () => diagnosticsStatus =
+                                                _withTimestamp(msg),
+                                          );
+                                          TopToast.show(
+                                            sheetCtx,
+                                            msg,
+                                            style: TopToastStyle.success,
+                                          );
+                                        }
                                       },
                                       child: const Text('複製'),
                                     ),

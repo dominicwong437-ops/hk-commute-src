@@ -7,6 +7,7 @@ import 'package:hk_transit_app/l10n/app_strings.dart';
 import 'package:hk_transit_app/services/cache_manager.dart';
 import 'package:hk_transit_app/services/remote_data_service.dart';
 import 'package:hk_transit_app/widgets/settings_sheet.dart';
+import 'package:hk_transit_app/widgets/top_toast.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeRemoteDataService extends RemoteDataService {
@@ -29,6 +30,10 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  tearDown(() {
+    TopToast.dismiss();
   });
 
   Future<void> pumpAndTapUpdateTile(
@@ -311,4 +316,70 @@ void main() {
     expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
     expect(selectedTab, equals(3));
   });
+
+  testWidgets(
+    'TopToast is visible above open sheet, auto-dismisses after 3s, and second toast replaces first',
+    (tester) async {
+      final fake = _FakeRemoteDataService(RemoteDataCheckResult.updated);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => showAppSettingsSheet(
+                  context,
+                  onResetPlannerInputs: () async {},
+                  remoteDataService: fake,
+                  clearCacheAction: () async =>
+                      const CacheClearResult(clearedBytes: 0),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      // 1. Trigger reset planner -> toast visible while sheet stays open
+      final resetTile = find.text('重設規劃輸入');
+      await tester.scrollUntilVisible(resetTile, 200);
+      await tester.tap(resetTile);
+      await tester.pump();
+      expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+      expect(find.byKey(const ValueKey('top_toast_container')), findsOneWidget);
+      expect(find.text('已重設規劃輸入'), findsOneWidget);
+      expect(find.textContaining('已重設規劃輸入 · '), findsOneWidget);
+
+      // 2. Trigger check updates immediately -> second toast replaces first
+      final updateTile = find.text(AppStrings.checkRemoteUpdatesTitle);
+      await tester.scrollUntilVisible(updateTile, 200);
+      await tester.tap(updateTile);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('top_toast_container')), findsOneWidget);
+      expect(find.text(AppStrings.checkRemoteUpdatesUpdated), findsOneWidget);
+      expect(find.text('已重設規劃輸入'), findsNothing);
+
+      // 3. Auto-dismiss after 3s
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byKey(const ValueKey('top_toast_container')), findsNothing);
+      expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+
+      // 4. Clear cache -> toast visible while sheet stays open, then disappears after 3s
+      final clearTile = find.text(AppStrings.clearCacheTitle);
+      await tester.scrollUntilVisible(clearTile, 200);
+      await tester.tap(clearTile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(AppStrings.clearCacheConfirm));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('top_toast_container')), findsOneWidget);
+      expect(find.text(AppStrings.settingsSheetTitle), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byKey(const ValueKey('top_toast_container')), findsNothing);
+    },
+  );
 }
