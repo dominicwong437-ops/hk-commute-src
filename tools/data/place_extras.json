@@ -1,0 +1,47 @@
+[
+  {
+    "id": "manual_hang_seng_hq",
+    "zh": "恒生銀行總行大廈",
+    "en": "Hang Seng Bank Headquarters Building",
+    "lat": 22.284555065341298,
+    "lng": 114.1561802864651,
+    "type": "landmark",
+    "source": "manual",
+    "aliases": [
+      "恒生銀行總行",
+      "恆生銀行總行",
+      "恒生總行",
+      "Hang Seng Bank HQ"
+    ]
+  },
+  {
+    "id": "manual_sc_bank_hq",
+    "zh": "渣打銀行大廈",
+    "en": "Standard Chartered Bank Building",
+    "lat": 22.28042762675808,
+    "lng": 114.1590611800935,
+    "type": "landmark",
+    "source": "manual",
+    "aliases": [
+      "渣打銀行總行",
+      "渣打總行",
+      "渣打銀行",
+      "Standard Chartered Bank HQ"
+    ]
+  },
+  {
+    "id": "manual_icc",
+    "zh": "環球貿易廣場",
+    "en": "International Commerce Centre",
+    "lat": 22.303418986236792,
+    "lng": 114.16017996643885,
+    "type": "landmark",
+    "source": "manual",
+    "aliases": [
+      "ICC",
+      "環球貿易廣場 ICC",
+      "International Commerce Centre",
+      "Sky100"
+    ]
+  }
+]

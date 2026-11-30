@@ -423,8 +423,8 @@ void main() {
         bundledAssetPath: 'assets/hk_places.json',
       );
       final decoded = jsonDecode(loaded) as Map<String, dynamic>;
-      // Must have loaded the real bundled asset (version 7, 16,666 places), NOT the stale empty cache
-      expect(decoded['version'], equals(7));
+      // Must have loaded the real bundled asset (version 8, 16,669 places), NOT the stale empty cache
+      expect(decoded['version'], equals(8));
       expect((decoded['places'] as List).length, greaterThan(10000));
     } finally {
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
@@ -650,13 +650,24 @@ void main() {
     }
   });
 
-  test('ICC / 環球貿易廣場 does not return 圓方 as top hit', () async {
+  test('ICC / 環球貿易廣場, 恒生銀行總行, 渣打銀行大廈 return matching manual record first', () async {
     await LocalPlaceIndex.instance.ensureLoaded();
 
+    final iccEn = LocalPlaceIndex.instance.search('ICC');
+    expect(iccEn, isNotEmpty);
+    expect(iccEn.any((p) => p.id == 'manual_icc' && p.nameZh == '環球貿易廣場'), isTrue);
+
     final iccZh = LocalPlaceIndex.instance.search('環球貿易廣場');
-    if (iccZh.isNotEmpty) {
-      expect(iccZh.first.nameZh.contains('圓方'), isFalse);
-    }
+    expect(iccZh, isNotEmpty);
+    expect(iccZh.first.nameZh, equals('環球貿易廣場'));
+
+    final hangSeng = LocalPlaceIndex.instance.search('恒生銀行總行');
+    expect(hangSeng, isNotEmpty);
+    expect(hangSeng.first.nameZh, equals('恒生銀行總行大廈'));
+
+    final scBank = LocalPlaceIndex.instance.search('渣打銀行大廈');
+    expect(scBank, isNotEmpty);
+    expect(scBank.first.nameZh, equals('渣打銀行大廈'));
 
     // Verify elements record in assets/hk_places.json has no ICC / 環球貿易廣場 aliases
     final raw = File('assets/hk_places.json').readAsStringSync();
