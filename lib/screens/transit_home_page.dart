@@ -38,7 +38,13 @@ class _TransitHomePageState extends State<TransitHomePage>
     AppPrefs.instance.addListener(_onStateChanged);
     _ctrl.addListener(_onStateChanged);
     _plannerScrollCtrl.addListener(_onPlannerScroll);
-    _ctrl.initDatabase();
+    _ctrl.initDatabase().then((_) {
+      LocalPlaceIndex.instance.ensureLoaded().catchError(
+        (Object e, StackTrace st) {
+          ErrorDiagnosticsService.instance.recordError(e, st);
+        },
+      );
+    });
   }
 
   @override
