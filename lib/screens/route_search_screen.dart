@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/hk_gov_api.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
-import '../widgets/transport_mode_pattern.dart';
 import 'route_detail_screen.dart';
 
 /// Single-select operator filter for [RouteSearchTab].
@@ -190,11 +190,14 @@ class RouteSearchTab extends StatefulWidget {
 class _RouteSearchTabState extends State<RouteSearchTab> {
   final TextEditingController _ctrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
-  final GlobalKey _lastTappedKey = GlobalKey();
-  DbRoute? _lastTappedRoute;
   DbRoute? _selectedRoute;
   late RouteOperatorFilter _operatorFilter;
   List<DbRoute> _results = [];
+
+  final Map<int, List<EtaEntry>> _stopEtas = {};
+  final Set<int> _loadingEtaPos = {};
+  final Set<int> _etaErrorPos = {};
+  bool _refreshingEtas = false;
 
   @override
   void initState() {
@@ -202,6 +205,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     _operatorFilter = widget.initialOperatorFilter;
     if (widget.initialQuery != null) {
       _ctrl.text = widget.initialQuery!;
+    }
+    if (widget.overrideStopEtas != null) {
+      _stopEtas.addAll(widget.overrideStopEtas!);
     }
     AppPrefs.instance.addListener(_onPrefsChanged);
     _search();
@@ -217,7 +223,97 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
 
   void _onPrefsChanged() {
     if (mounted) {
-      _search();
+      setState(() {});
+    }
+  }
+
+  void _selectRoute(DbRoute r) {
+    if (_selectedRoute?.idx == r.idx) return;
+    setState(() {
+      _selectedRoute = r;
+      _stopEtas.clear();
+      _loadingEtaPos.clear();
+      _etaErrorPos.clear();
+      if (widget.overrideStopEtas != null) {
+        _stopEtas.addAll(widget.overrideStopEtas!);
+      }
+    });
+  }
+
+  Future<void> _fetchEtaForPosition(DbRoute r, int rawPos) async {
+    if (_loadingEtaPos.contains(rawPos)) return;
+    final allStops = widget.overrideStops ?? TransitDatabase.instance.stops;
+    if (rawPos < 0 || rawPos >= r.stopIndices.length) return;
+    final sIdx = r.stopIndices[rawPos];
+    if (sIdx < 0 || sIdx >= allStops.length) return;
+    final s = allStops[sIdx];
+    final db = TransitDatabase.instance;
+
+    setState(() {
+      _loadingEtaPos.add(rawPos);
+      _etaErrorPos.remove(rawPos);
+    });
+    final leg = RouteLeg(
+      mode: r.mode,
+      routeIdx: r.idx,
+      stopIdx: s.idx,
+      routeNo: r.routeNo,
+      routeDisplay: db.routeDisplayName(r),
+      fromName: s.nameZh,
+      toName: r.destZh,
+      stopsCount: 1,
+      durationMin: 1,
+      adultFare: r.fareAtPosition(rawPos),
+      note: '',
+      stopId: s.stopId,
+      bound: r.bound,
+      serviceType: r.serviceType,
+      gtfsId: r.gtfsId,
+      mtrLine: r.mode == TransportMode.mtr ? r.routeNo : null,
+      mtrFromSta: r.mode == TransportMode.mtr ? s.stopId : null,
+    );
+    try {
+      final etas = await HkGovApi.fetchEtaForLeg(leg, forceRefresh: true);
+      if (!mounted || _selectedRoute?.idx != r.idx) return;
+      setState(() {
+        _loadingEtaPos.remove(rawPos);
+        _etaErrorPos.remove(rawPos);
+        _stopEtas[rawPos] = etas;
+      });
+    } catch (_) {
+      if (!mounted || _selectedRoute?.idx != r.idx) return;
+      setState(() {
+        _loadingEtaPos.remove(rawPos);
+        _etaErrorPos.add(rawPos);
+      });
+    }
+  }
+
+  Future<void> _refreshSelectedRouteEtas(
+    DbRoute r,
+    List<({int rawPos, DbStop stop})> displayStops,
+    int? nearestDisplayIdx,
+  ) async {
+    if (_refreshingEtas || displayStops.isEmpty) return;
+    setState(() => _refreshingEtas = true);
+    try {
+      final targets = <int>{
+        if (nearestDisplayIdx != null &&
+            nearestDisplayIdx >= 0 &&
+            nearestDisplayIdx < displayStops.length)
+          displayStops[nearestDisplayIdx].rawPos,
+        ..._stopEtas.keys,
+      };
+      if (targets.isEmpty) {
+        for (final entry in displayStops.take(5)) {
+          targets.add(entry.rawPos);
+        }
+      }
+      await Future.wait(
+        targets.take(8).map((pos) => _fetchEtaForPosition(r, pos)),
+      );
+    } finally {
+      if (mounted) setState(() => _refreshingEtas = false);
     }
   }
 
@@ -281,20 +377,67 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         .take(120)
         .toList();
 
+    final prevSelectedIdx = _selectedRoute?.idx;
+    final nextSelected = (prevSelectedIdx != null &&
+            nextResults.any((r) => r.idx == prevSelectedIdx))
+        ? nextResults.firstWhere((r) => r.idx == prevSelectedIdx)
+        : (nextResults.isNotEmpty ? nextResults.first : null);
+
     setState(() {
       _results = nextResults;
-      if (_selectedRoute == null ||
-          !nextResults.any((r) => r.idx == _selectedRoute!.idx)) {
-        _selectedRoute = nextResults.isNotEmpty ? nextResults.first : null;
+      if (_selectedRoute?.idx != nextSelected?.idx) {
+        _selectedRoute = nextSelected;
+        _stopEtas.clear();
+        _loadingEtaPos.clear();
+        _etaErrorPos.clear();
+        if (widget.overrideStopEtas != null) {
+          _stopEtas.addAll(widget.overrideStopEtas!);
+        }
       }
     });
+  }
+
+  (int? displayIdx, int? walkMin) _findNearestStop(
+    List<({int rawPos, DbStop stop})> displayStops,
+  ) {
+    if (widget.overrideNearestStopPos != null) {
+      final idx = widget.overrideNearestStopPos!;
+      if (idx >= 0 && idx < displayStops.length) {
+        return (idx, widget.overrideNearestWalkMin ?? 3);
+      }
+    }
+    final gps = widget.userGpsLocation;
+    if (gps == null || displayStops.isEmpty) return (null, null);
+    int? bestIdx;
+    double bestDist = double.infinity;
+    for (int i = 0; i < displayStops.length; i++) {
+      final s = displayStops[i].stop;
+      final d = TransitDatabase.distanceMeters(
+        gps.latitude,
+        gps.longitude,
+        s.lat,
+        s.lng,
+      );
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx == null || bestDist > 2000) return (null, null);
+    final walkMin = (bestDist / 75).clamp(1, 30).round();
+    return (bestIdx, walkMin);
   }
 
   @override
   Widget build(BuildContext context) {
     final db = TransitDatabase.instance;
-    final nowHk = TransitDatabase.nowHongKong();
     final t = AppTokens.of(context);
+    final selected = _selectedRoute;
+    final allStops = widget.overrideStops ?? db.stops;
+    final displayStops = selected != null
+        ? RouteDetailScreen.collapseConsecutiveStops(selected, allStops)
+        : const <({int rawPos, DbStop stop})>[];
+    final (nearestDisplayIdx, nearestWalkMin) = _findNearestStop(displayStops);
 
     return Material(
       color: t.canvas,
@@ -386,13 +529,13 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       separatorBuilder: (_, _) => const SizedBox(width: 8),
                       itemBuilder: (context, i) {
                         final r = _results[i];
-                        final selected = _selectedRoute?.idx == r.idx;
+                        final isSelected = selected?.idx == r.idx;
                         final sep = r.isCircular ? '⟳' : '→';
                         final shortLabel =
                             '${_shortRouteTerminus(r.origZh)} $sep ${_shortRouteTerminus(r.destZh)}';
                         return InkWell(
                           borderRadius: BorderRadius.circular(10),
-                          onTap: () => setState(() => _selectedRoute = r),
+                          onTap: () => _selectRoute(r),
                           child: Container(
                             height: 44,
                             padding:
@@ -401,8 +544,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                               color: t.surface,
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                color: selected ? t.ink : t.border,
-                                width: selected ? 2 : 1,
+                                color: isSelected ? t.ink : t.border,
+                                width: isSelected ? 2 : 1,
                               ),
                             ),
                             child: Row(
@@ -433,7 +576,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                                   shortLabel,
                                   style: TextStyle(
                                     fontSize: 13,
-                                    color: selected ? t.ink : t.muted,
+                                    color: isSelected ? t.ink : t.muted,
                                   ),
                                 ),
                               ],
@@ -447,202 +590,434 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
               ],
             ),
           ),
-          Expanded(
-            child: _results.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(
-                            AppStrings.emptySearchRoutes,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: t.muted),
-                          ),
-                        ),
-                      )
-                    : ListView.separated(
-                        controller: _scrollCtrl,
-                        padding: EdgeInsets.only(
-                          bottom: MediaQuery.paddingOf(context).bottom + 12,
-                        ),
-                        itemCount: _results.length,
-                        separatorBuilder: (_, _) =>
-                            Divider(height: 1, color: t.divider),
-                        itemBuilder: (context, idx) {
-                        final r = _results[idx];
-                        final fullFare = r.fares.isNotEmpty ? r.fares.first : 0.0;
-                        final running = db.isRouteOperating(r, nowHk);
-                        final isFav = AppPrefs.instance.isRouteFavorite(r);
+          if (selected == null)
+            Expanded(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    AppStrings.emptySearchRoutes,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.muted),
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            _buildSelectedRouteHeader(context, selected, displayStops, t),
+            _buildEtaSubBar(selected, displayStops, nearestDisplayIdx, t),
+            Expanded(
+              child: _buildStopList(
+                context,
+                selected,
+                displayStops,
+                nearestDisplayIdx,
+                nearestWalkMin,
+                t,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
-                        return ListTile(
-                          key: r == _lastTappedRoute ? _lastTappedKey : null,
-                          dense: true,
-                          leading: TransportModeBadge(
-                            mode: r.mode,
-                            backgroundColor: r.badgeColor,
-                            textColor: r.badgeTextColor,
-                            width: 66,
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-                            borderRadius: 7,
-                            fontSize: 12,
-                            text: shortBadgeLabel(r),
-                          ),
-                          title: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  AppStrings.routeToDest(PlaceNames.instance.display(r.destZh)),
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              if (r.hasSectionFares)
-                                Container(
-                                  margin: const EdgeInsets.only(left: 4),
-                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF0284C7).withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: const Text(
-                                    AppStrings.sectionFareBadge,
-                                    style: TextStyle(
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF0369A1),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          subtitle: Row(
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: running ? const Color(0xFF059669) : Colors.grey,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: Text(
-                                  AppStrings.routeOriginSummary(
-                                      PlaceNames.instance.display(r.origZh), r.serviceHoursRange, r.stopIndices.length),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11),
-                                ),
-                              ),
-                            ],
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  if (fullFare > 0)
-                                    Text(
-                                      '\$${fullFare.toStringAsFixed(1)}',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13,
-                                      ),
-                                    )
-                                  else
-                                    Text(
-                                      r.mode.label,
-                                      style: const TextStyle(fontSize: 11, color: Colors.grey),
-                                    ),
-                                  Text(
-                                    AppStrings.approxMinutes(r.jtMin),
-                                    style: const TextStyle(fontSize: 10, color: Colors.grey),
-                                  ),
-                                ],
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                                tooltip: isFav
-                                    ? AppStrings.removeFavorite
-                                    : AppStrings.favoriteRoute,
-                                icon: Icon(
-                                  isFav ? Icons.star : Icons.star_border,
-                                  size: 19,
-                                  color: isFav ? Colors.amber.shade700 : Colors.grey,
-                                ),
-                                onPressed: () => AppPrefs.instance.toggleFavoriteRoute(r),
-                              ),
-                            ],
-                          ),
-                          onTap: () async {
-                            final targetRoute = r;
-                            final originalIdx = idx;
-                            final savedOffset =
-                                _scrollCtrl.hasClients ? _scrollCtrl.offset : 0.0;
-                            setState(() => _lastTappedRoute = targetRoute);
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => RouteDetailScreen(
-                                  route: r,
-                                  userGpsLocation: widget.userGpsLocation,
-                                  onPickPlaceForPlanner: widget.onPickPlaceForPlanner,
-                                ),
-                              ),
-                            );
-                            if (!mounted) return;
-                            final targetIdx =
-                                _results.indexWhere((e) => e == targetRoute);
-                            if (targetIdx < 0 || !_scrollCtrl.hasClients) return;
+  Widget _buildSelectedRouteHeader(
+    BuildContext context,
+    DbRoute r,
+    List<({int rawPos, DbStop stop})> displayStops,
+    AppPaletteTokens t,
+  ) {
+    final db = TransitDatabase.instance;
+    final opBg = _routeOperatorBg(r);
+    final opFg = _routeOperatorFg(r);
+    final isFav = AppPrefs.instance.isRouteFavorite(r);
+    final fullFare = r.fares.isNotEmpty ? r.fares.first : 0.0;
+    final sep = r.isCircular ? '⟳' : '→';
+    final origDisp = PlaceNames.instance.display(r.origZh);
+    final destDisp = PlaceNames.instance.display(r.destZh);
+    final dirLabel = r.isCircular ? '循環線' : '往 $destDisp';
+    final farePart =
+        fullFare > 0 ? ' · 全程 \$${fullFare.toStringAsFixed(1)}' : '';
+    final routeLabel =
+        r.mode == TransportMode.mtr ? db.routeDisplayName(r) : r.routeNo;
 
-                            void ensureTargetVisible() {
-                              if (!mounted) return;
-                              final ctx = _lastTappedKey.currentContext;
-                              if (ctx != null) {
-                                Scrollable.ensureVisible(
-                                  ctx,
-                                  alignment: 0.3,
-                                  duration: const Duration(milliseconds: 220),
-                                  curve: Curves.easeOut,
-                                );
-                              }
-                            }
-
-                            if (targetIdx == originalIdx) {
-                              final maxExtent =
-                                  _scrollCtrl.position.maxScrollExtent;
-                              final clamped = savedOffset.clamp(0.0, maxExtent);
-                              if ((_scrollCtrl.offset - clamped).abs() > 1.0) {
-                                _scrollCtrl.jumpTo(clamped);
-                              }
-                              WidgetsBinding.instance
-                                  .addPostFrameCallback((_) => ensureTargetVisible());
-                            } else if (_lastTappedKey.currentContext != null) {
-                              ensureTargetVisible();
-                            } else {
-                              final estItemHeight =
-                                  (originalIdx > 0 && savedOffset > 0)
-                                      ? (savedOffset / originalIdx).clamp(48.0, 96.0)
-                                      : 60.0;
-                              final maxExtent =
-                                  _scrollCtrl.position.maxScrollExtent;
-                              final roughOffset =
-                                  (targetIdx * estItemHeight).clamp(0.0, maxExtent);
-                              _scrollCtrl.jumpTo(roughOffset);
-                              WidgetsBinding.instance
-                                  .addPostFrameCallback((_) => ensureTargetVisible());
-                            }
-                          },
-                        );
-                      },
+    return Material(
+      color: opBg,
+      child: InkWell(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => RouteDetailScreen(
+                route: r,
+                userGpsLocation: widget.userGpsLocation,
+                onPickPlaceForPlanner: widget.onPickPlaceForPlanner,
+              ),
+            ),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Text(
+                routeLabel,
+                style: TextStyle(
+                  fontSize: routeLabel.length > 4 ? 26 : 38,
+                  fontWeight: FontWeight.w900,
+                  height: 1.0,
+                  letterSpacing: -1,
+                  color: opFg,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$origDisp $sep $destDisp',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: opFg,
+                      ),
                     ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${r.mode.label} · $dirLabel · ${displayStops.length} 站$farePart',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: opFg.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Semantics(
+                button: true,
+                label: isFav
+                    ? AppStrings.removeFavorite
+                    : AppStrings.favoriteRoute,
+                child: Tooltip(
+                  message: isFav
+                      ? AppStrings.removeFavorite
+                      : AppStrings.favoriteRoute,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => AppPrefs.instance.toggleFavoriteRoute(r),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: opFg.withValues(alpha: 0.5),
+                          width: 1,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        isFav ? Icons.star : Icons.star_border,
+                        size: 20,
+                        color: opFg,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEtaSubBar(
+    DbRoute r,
+    List<({int rawPos, DbStop stop})> displayStops,
+    int? nearestDisplayIdx,
+    AppPaletteTokens t,
+  ) {
+    return Container(
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(
+          bottom: BorderSide(color: t.border, width: 1),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '到站時間 · 每 60 秒更新',
+              style: TextStyle(
+                fontSize: 13,
+                color: t.muted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: _refreshingEtas
+                ? null
+                : () =>
+                    _refreshSelectedRouteEtas(r, displayStops, nearestDisplayIdx),
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: t.borderStrong, width: 1),
+              ),
+              alignment: Alignment.center,
+              child: _refreshingEtas
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: t.ink,
+                      ),
+                    )
+                  : Text(
+                      '更新到站',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: t.ink,
+                      ),
+                    ),
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildStopList(
+    BuildContext context,
+    DbRoute r,
+    List<({int rawPos, DbStop stop})> displayStops,
+    int? nearestDisplayIdx,
+    int? nearestWalkMin,
+    AppPaletteTokens t,
+  ) {
+    final opColor = _routeOperatorBg(r);
+    return ListView.builder(
+      controller: _scrollCtrl,
+      padding: EdgeInsets.fromLTRB(
+        16,
+        4,
+        16,
+        110 + MediaQuery.paddingOf(context).bottom,
+      ),
+      itemCount: displayStops.length,
+      itemBuilder: (context, i) {
+        final entry = displayStops[i];
+        final isFirst = i == 0;
+        final isLast = i == displayStops.length - 1;
+        final isNear = nearestDisplayIdx == i;
+        final etas = _stopEtas[entry.rawPos];
+        final isLoading = _loadingEtaPos.contains(entry.rawPos);
+        final isError = _etaErrorPos.contains(entry.rawPos);
+
+        return InkWell(
+          onTap: () => _fetchEtaForPosition(r, entry.rawPos),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 24,
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            width: 4,
+                            color: isFirst ? Colors.transparent : opColor,
+                          ),
+                        ),
+                        Container(
+                          width: isNear ? 16 : 12,
+                          height: isNear ? 16 : 12,
+                          decoration: BoxDecoration(
+                            color: t.surface,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: isNear ? t.brand : opColor,
+                              width: isNear ? 4 : 3,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Container(
+                            width: 4,
+                            color: isLast ? Colors.transparent : opColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            entry.stop.nameZh,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: isNear ? 16 : 15,
+                              fontWeight:
+                                  isNear ? FontWeight.w900 : FontWeight.w500,
+                              color: t.ink,
+                            ),
+                          ),
+                          if (isNear && nearestWalkMin != null)
+                            Text(
+                              '最近你 · 步行 $nearestWalkMin 分',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: t.brand,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _buildStopEtaColumn(
+                    isFirst: isFirst,
+                    isNear: isNear,
+                    isLoading: isLoading,
+                    isError: isError,
+                    etas: etas,
+                    t: t,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildStopEtaColumn({
+    required bool isFirst,
+    required bool isNear,
+    required bool isLoading,
+    required bool isError,
+    required List<EtaEntry>? etas,
+    required AppPaletteTokens t,
+  }) {
+    if (isLoading) {
+      return Center(
+        child: Text(
+          '載入中',
+          style: TextStyle(fontSize: 13, color: t.muted),
+        ),
+      );
+    }
+    if (isError || (etas != null && etas.isEmpty)) {
+      return Center(
+        child: Text(
+          '暫無班次',
+          style: TextStyle(fontSize: 13, color: t.muted),
+        ),
+      );
+    }
+    if (etas == null) {
+      return Center(
+        child: Text(
+          isFirst ? '總站' : '查閱到站',
+          style: TextStyle(fontSize: 13, color: t.muted),
+        ),
+      );
+    }
+
+    final first = etas.first;
+    final firstText = first.minutes <= 0 ? '即將到站' : '${first.minutes} 分';
+    final nextTwo = etas.skip(1).take(2).map((e) => '${e.minutes}').join('・');
+
+    final Widget firstBadge;
+    if (isNear) {
+      firstBadge = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: t.brand,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          firstText,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w900,
+            color: t.onBrand,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      );
+    } else if (first.minutes <= 3) {
+      firstBadge = Text(
+        firstText,
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w900,
+          color: t.positive,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    } else {
+      firstBadge = Text(
+        firstText,
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: t.ink,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        firstBadge,
+        if (nextTwo.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 52),
+            child: Text(
+              nextTwo,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 13,
+                color: t.muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
