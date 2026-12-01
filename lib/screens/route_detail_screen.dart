@@ -587,7 +587,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    '$statusBanner${fullFare > 0 ? " · \$${fullFare.toStringAsFixed(1)}" : ""}',
+                    statusBanner,
                     style: TextStyle(
                       fontSize: 12,
                       color: colorScheme.onSurfaceVariant,
