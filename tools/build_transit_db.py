@@ -504,19 +504,25 @@ def build_db(
         base_to_hb[chosen] = hi
         matched_hb.add(hi)
 
-    # Index unmatched base routes by (op, norm_route_no, bound, orig_zh, dest_zh) and (op, norm_route_no)
+    # Index unmatched base routes by (op, norm_route_no, bound, orig_zh, dest_zh), (op, gtfsId), and (op, norm_route_no)
     unmatched_by_a_key: dict[tuple[int, str, str, str, str], list[int]] = {}
+    unmatched_by_op_gtfs: dict[tuple[int, str], list[int]] = {}
     unmatched_by_op_rno: dict[tuple[int, str], list[int]] = {}
     for idx, br in enumerate(base_routes):
         if idx in base_to_hb:
             continue
         op_i = int(br[0])
         nrno_i = _norm_route_no(str(br[1]))
+        gtfs_i = str(br[9] or '')
         unmatched_by_a_key.setdefault(
             (op_i, nrno_i, str(br[2]), str(br[4]), str(br[5])),
             [],
         ).append(idx)
+        if gtfs_i:
+            unmatched_by_op_gtfs.setdefault((op_i, gtfs_i), []).append(idx)
         unmatched_by_op_rno.setdefault((op_i, nrno_i), []).append(idx)
+
+    fallback_c_by_op: dict[int, int] = {}
 
     # Pass 2: Fallback (a) op + norm(routeNo) + bound + orig/dest names
     for hi, cand in enumerate(hb_candidates):
@@ -546,14 +552,46 @@ def build_db(
         fallback_key_map[chosen] = (stable_route_key(base_routes[chosen]), cand['skey'])
         fallback_a_by_op[cand['op_code']] = fallback_a_by_op.get(cand['op_code'], 0) + 1
 
-    # Pass 3: Fallback (b) op + norm(routeNo) + stop-id overlap >= 70%
+    # Pass 3: Fallback (c) op + non-empty gtfsId + normalized stop-id overlap >= 70%, ignoring routeNo
+    for hi, cand in enumerate(hb_candidates):
+        if hi in matched_hb or not cand['gtfs_id']:
+            continue
+        nset = cand['norm_stop_set']
+        if not nset:
+            continue
+        best: tuple[tuple[int, float, int, int], int] | None = None
+        for idx in unmatched_by_op_gtfs.get((cand['op_code'], cand['gtfs_id']), ()):
+            if idx in base_to_hb:
+                continue
+            bset = base_norm_stop_sets[idx]
+            if not bset:
+                continue
+            ov = len(nset & bset) / max(len(nset), len(bset))
+            if ov >= 0.70:
+                score = (
+                    1 if str(base_routes[idx][2]) == cand['bound'] else 0,
+                    ov,
+                    1 if str(base_routes[idx][4]) == cand['orig_zh'] else 0,
+                    -idx,
+                )
+                if best is None or score > best[0]:
+                    best = (score, idx)
+        if best is None:
+            continue
+        chosen = best[1]
+        base_to_hb[chosen] = hi
+        matched_hb.add(hi)
+        fallback_key_map[chosen] = (stable_route_key(base_routes[chosen]), cand['skey'])
+        fallback_c_by_op[cand['op_code']] = fallback_c_by_op.get(cand['op_code'], 0) + 1
+
+    # Pass 4: Fallback (b) op + norm(routeNo) + stop-id overlap >= 70%
     for hi, cand in enumerate(hb_candidates):
         if hi in matched_hb:
             continue
         nset = cand['norm_stop_set']
         if not nset:
             continue
-        best: tuple[tuple[float, int, int, int], int] | None = None
+        best_b: tuple[tuple[float, int, int, int], int] | None = None
         for idx in unmatched_by_op_rno.get((cand['op_code'], cand['norm_route_no']), ()):
             if idx in base_to_hb:
                 continue
@@ -568,11 +606,11 @@ def build_db(
                     1 if str(base_routes[idx][1]) == cand['route_no'] else 0,
                     -idx,
                 )
-                if best is None or score > best[0]:
-                    best = (score, idx)
-        if best is None:
+                if best_b is None or score > best_b[0]:
+                    best_b = (score, idx)
+        if best_b is None:
             continue
-        chosen = best[1]
+        chosen = best_b[1]
         base_to_hb[chosen] = hi
         matched_hb.add(hi)
         fallback_key_map[chosen] = (stable_route_key(base_routes[chosen]), cand['skey'])
@@ -769,8 +807,10 @@ def build_db(
         'new_stops': len(new_stop_ids),
         'fallback_a_count': sum(fallback_a_by_op.values()),
         'fallback_b_count': sum(fallback_b_by_op.values()),
+        'fallback_c_count': sum(fallback_c_by_op.values()),
         'fallback_a_by_op': dict(sorted(fallback_a_by_op.items())),
         'fallback_b_by_op': dict(sorted(fallback_b_by_op.items())),
+        'fallback_c_by_op': dict(sorted(fallback_c_by_op.items())),
         'preserved_routes': stale_routes_count,
         'kmb_bbi_routes': len(remapped_bbi),
         'unmapped_bbi_rules': unmapped_bbi,

@@ -228,6 +228,40 @@ class BuildTransitDbTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_prefix_identity(base, swapped)
 
+    def test_fallback_c_gtfs_stop_overlap_preserves_identity(self):
+        hb, base = self._sample_inputs()
+        base['stops'].extend([
+            ['FERRY_101102', '中環五號碼頭', 'Central Pier 5', 22.287, 114.158, 512],
+            ['FERRY_101101', '長洲碼頭', 'Cheung Chau', 22.208, 114.027, 512],
+        ])
+        base['routes'].extend([
+            [10, '民光街中環五-新興海傍街長', 'O', '1', '中環五號碼頭', '長洲碼頭', 60, [2, 3], [16.7], '7005', []],
+            [10, '新興海傍街長-民光街中環五', 'I', '1', '長洲碼頭', '中環五號碼頭', 60, [3, 2], [16.7], '7005', []],
+        ])
+        hb['stopList']['101102'] = {'location': {'lat': 22.287, 'lng': 114.158}, 'name': {'zh': '中環五號碼頭', 'en': 'Central 5'}}
+        hb['stopList']['101101'] = {'location': {'lat': 22.208, 'lng': 114.027}, 'name': {'zh': '長洲碼頭', 'en': 'Cheung Chau'}}
+        hb['routeList']['CECC'] = {
+            'co': ['sunferry'], 'route': 'CECC', 'bound': {'sunferry': 'O'}, 'serviceType': '1',
+            'orig': {'zh': '中環', 'en': 'Central'}, 'dest': {'zh': '長洲', 'en': 'Cheung Chau'},
+            'jt': 40, 'gtfsId': '7005', 'stops': {'sunferry': ['101102', '101101']},
+            'fares': ['16.7'], 'freq': {},
+        }
+        hb['routeList']['CCCE'] = {
+            'co': ['sunferry'], 'route': 'CCCE', 'bound': {'sunferry': 'I'}, 'serviceType': '1',
+            'orig': {'zh': '長洲', 'en': 'Cheung Chau'}, 'dest': {'zh': '中環', 'en': 'Central'},
+            'jt': 40, 'gtfsId': '7005', 'stops': {'sunferry': ['101101', '101102']},
+            'fares': ['16.7'], 'freq': {},
+        }
+        out, stats = build_db(hb, base)
+        self.assertEqual(len(out['routes']), 4)
+        self.assertEqual(stats['fallback_c_count'], 2)
+        self.assertEqual(stats['fallback_c_by_op'], {10: 2})
+        # Bound-aware matching keeps O at idx 2 and I at idx 3 with base routeNo preserved
+        self.assertEqual(out['routes'][2][1], '民光街中環五-新興海傍街長')
+        self.assertEqual(out['routes'][2][2], 'O')
+        self.assertEqual(out['routes'][3][1], '新興海傍街長-民光街中環五')
+        self.assertEqual(out['routes'][3][2], 'I')
+
     def test_fare_compaction_and_fare_fixes(self):
         hb, base = self._sample_inputs()
         # Non-uniform stays full length; uniform compacts to [fare]; FARE_UPDATES overrides stale fare
