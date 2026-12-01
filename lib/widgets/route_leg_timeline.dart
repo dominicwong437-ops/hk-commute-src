@@ -457,6 +457,10 @@ class RouteLegTimeline extends StatelessWidget {
     final xferMatch = RegExp(r'^於\s+.+?\s+轉乘往\s+(.+)$').firstMatch(l.note);
 
     if (l.isTransferLeg) {
+      final isZeroMin = (l.walkMin ?? l.durationMin) <= 0;
+      final title = isZeroMin
+          ? (fromClean.isNotEmpty ? '$fromClean · 同站轉乘 0 分鐘' : '同站轉乘 0 分鐘')
+          : (fromClean.isNotEmpty ? '$fromClean · 站內轉線' : '站內轉線');
       final hint = xferMatch != null
           ? '往 ${xferMatch.group(1)!.trim()}'
           : (l.note.isNotEmpty ? l.note : '站內步行轉乘');
@@ -464,11 +468,12 @@ class RouteLegTimeline extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            fromClean.isNotEmpty ? '$fromClean · 站內轉線' : '站內轉線',
+            title,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
               color: tokens.ink,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(height: 6),
@@ -650,6 +655,24 @@ class RouteLegTimeline extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
+            if (isLegTight) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: tokens.warnBg,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '時間緊迫',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.warnInk,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
             fareWidget,
           ],
         ),
@@ -826,7 +849,7 @@ class RouteLegTimeline extends StatelessWidget {
       } else if (etaChecked) {
         final estWait =
             legEstWait ?? RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
-        fallback = '暫無即時資料 · 預計候車約 $estWait 分鐘';
+        fallback = '即時班次：暫無資料 · 預計候車約 $estWait 分鐘';
       } else {
         final estWait =
             legEstWait ?? RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
