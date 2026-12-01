@@ -241,7 +241,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   final Set<int> _loadingEtaPos = {};
   final Set<int> _etaErrorPos = {};
   bool _refreshingEtas = false;
-  bool _bbiExpanded = false;
   int _etaRefreshGen = 0;
 
   @override
@@ -284,7 +283,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     setState(() {
       _resultEntries = [];
       _selectedRoute = null;
-      _bbiExpanded = false;
       _etaRefreshGen++;
       _refreshingEtas = false;
       _stopEtas.clear();
@@ -350,7 +348,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     if (_selectedRoute?.idx == r.idx) return;
     setState(() {
       _selectedRoute = r;
-      _bbiExpanded = false;
       _etaRefreshGen++;
       _refreshingEtas = false;
       _stopEtas.clear();
@@ -617,7 +614,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       _resultEntries = nextEntries;
       if (_selectedRoute?.idx != nextSelected?.idx) {
         _selectedRoute = nextSelected;
-        _bbiExpanded = false;
         _etaRefreshGen++;
         _refreshingEtas = false;
         _stopEtas.clear();
@@ -843,35 +839,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     );
   }
 
-  (Color bg, Color fg) _modePlateColors(TransportMode mode, String routeNo) {
-    switch (mode) {
-      case TransportMode.kmb:
-      case TransportMode.kmbCtb:
-        return (OperatorColors.kmb, OperatorColors.onKmb);
-      case TransportMode.ctb:
-        return (OperatorColors.ctb, OperatorColors.onCtb);
-      case TransportMode.lwb:
-        return (OperatorColors.lwb, OperatorColors.onLwb);
-      case TransportMode.nlb:
-        return (OperatorColors.nlb, OperatorColors.onNlb);
-      case TransportMode.gmb:
-        return (OperatorColors.gmb, OperatorColors.onGmb);
-      case TransportMode.mtr:
-        return (AppTokens.mtrLineColor(routeNo), AppTokens.mtrLineOnColor(routeNo));
-      case TransportMode.lrt:
-        return (AppTokens.mtrLineColor('LRT'), AppTokens.mtrLineOnColor('LRT'));
-      case TransportMode.mtrBus:
-        return (OperatorColors.mtrBrand, OperatorColors.onMtrBrand);
-      case TransportMode.tram:
-        return (OperatorColors.tram, OperatorColors.onTram);
-      case TransportMode.ferry:
-      case TransportMode.starFerry:
-        return (OperatorColors.ferry, OperatorColors.onFerry);
-      case TransportMode.walk:
-        return (OperatorColors.walkDash, const Color(0xFFFFFFFF));
-    }
-  }
-
   void _openRouteDetailBbi(BuildContext context, DbRoute r) {
     Navigator.push(
       context,
@@ -903,159 +870,49 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
           ),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            onTap: () => _openRouteDetailBbi(context, r),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(Icons.swap_horiz, size: 18, color: t.positive),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        text: '轉乘優惠',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: t.positive,
-                        ),
-                        children: [
-                          TextSpan(
-                            text: ' · 乘此線後轉 $totalCount 條路線有折扣',
-                            style: const TextStyle(fontWeight: FontWeight.w400),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (_bbiExpanded)
-                    Text(
-                      '收起',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: t.positive,
-                      ),
-                    )
-                  else
-                    InkWell(
-                      borderRadius: BorderRadius.circular(4),
-                      onTap: () => _openRouteDetailBbi(context, r),
-                      child: Text(
-                        '查看',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: t.positive,
-                        ),
-                      ),
-                    ),
-                  InkWell(
-                    key: const Key('bbi_bar_expand_toggle'),
-                    borderRadius: BorderRadius.circular(4),
-                    onTap: () => setState(() => _bbiExpanded = !_bbiExpanded),
-                    child: Icon(
-                      _bbiExpanded ? Icons.expand_less : Icons.expand_more,
-                      size: 18,
+      child: InkWell(
+        onTap: () => _openRouteDetailBbi(context, r),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Icon(Icons.swap_horiz, size: 18, color: t.positive),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: '轉乘優惠',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
                       color: t.positive,
                     ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_bbiExpanded)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 180),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (var gi = 0; gi < groups.length; gi++) ...[
-                      if (gi > 0) const SizedBox(height: 10),
-                      Text(
-                        groups[gi].label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: t.positive,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          for (final target in groups[gi].targets.take(8))
-                            Builder(
-                              builder: (_) {
-                                final (bg, fg) = _modePlateColors(
-                                  target.mode,
-                                  target.routeNo,
-                                );
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: bg,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    target.routeNo,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w900,
-                                      color: fg,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          if (groups[gi].targets.length > 8)
-                            InkWell(
-                              borderRadius: BorderRadius.circular(4),
-                              onTap: () => _openRouteDetailBbi(context, r),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 3,
-                                ),
-                                child: Text(
-                                  '等 ${groups[gi].targets.length - 8} 條',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: t.positive,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
+                    children: [
+                      TextSpan(
+                        text: ' · 乘此線後轉 $totalCount 條路線有折扣',
+                        style: const TextStyle(fontWeight: FontWeight.w400),
                       ),
                     ],
-                    const SizedBox(height: 10),
-                    Text(
-                      '須於指定時間內以同一張八達通轉乘',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: t.positive,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-        ],
+              const SizedBox(width: 8),
+              Text(
+                '查看',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: t.positive,
+                ),
+              ),
+              Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: t.positive,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -600,17 +600,9 @@ void main() {
     Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
     await tester.pumpAndSettle();
 
-    // 3. Tap expand chevron to expand inline, then tap 「等 N 條」 -> pushes RouteDetailScreen with BBI expanded
-    await tester.tap(find.byKey(const Key('bbi_bar_expand_toggle')));
-    await tester.pump();
-    final moreFinder = find.textContaining(RegExp(r'^等 \d+ 條$'));
-    expect(moreFinder, findsWidgets);
-    await tester.tap(moreFinder.first);
-    await tester.pumpAndSettle();
-    expect(find.byType(RouteDetailScreen), findsOneWidget);
-    final detail2 = tester.widget<RouteDetailScreen>(find.byType(RouteDetailScreen));
-    expect(detail2.initialExpandBbi, isTrue);
-    expect(find.textContaining('搜尋可轉乘路線'), findsOneWidget);
+    // 3. Inline expand drawer removed: no expand toggle button or inline 「等 N 條」 chips
+    expect(find.byKey(const Key('bbi_bar_expand_toggle')), findsNothing);
+    expect(find.textContaining(RegExp(r'^等 \d+ 條$')), findsNothing);
   });
 
   testWidgets('Smart sort orders results by nearest stop with GPS and hides distance without GPS', (tester) async {
