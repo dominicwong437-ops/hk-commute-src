@@ -373,7 +373,8 @@ class RouteOptionCard extends StatelessWidget {
       departureTimeHk: depTime,
       ferryClassForLeg: (leg) => controller.ferryClassForLeg(route.id, leg),
     );
-    final hasDiscount = !farePending && origFare > fare + 0.05;
+    final hasDiscount =
+        !farePending && !route.hasUnknownFare && origFare > fare + 0.05;
 
     final borderColor = expanded
         ? tokens.brand

@@ -797,8 +797,9 @@ class _TransitHomePageState extends State<TransitHomePage>
                         icon: Icons.savings_outlined,
                         title: '最平',
                         routeTitle: cheapest.title,
-                        bigStat:
-                            '\$${_ctrl.fareFor(cheapest).toStringAsFixed(1)}',
+                        bigStat: cheapest.hasUnknownFare
+                            ? '車資待定'
+                            : '\$${_ctrl.fareFor(cheapest).toStringAsFixed(1)}',
                         secondaryStat: '約 $cheapestMin 分鐘',
                         subStat: '預計 $cheapestArr 到達',
                         accent: const Color(0xFF059669),
@@ -816,8 +817,9 @@ class _TransitHomePageState extends State<TransitHomePage>
                         title: '最快',
                         routeTitle: fastest.title,
                         bigStat: '$fastestMin 分鐘',
-                        secondaryStat:
-                            '\$${_ctrl.fareFor(fastest).toStringAsFixed(1)}',
+                        secondaryStat: fastest.hasUnknownFare
+                            ? '車資待定'
+                            : '\$${_ctrl.fareFor(fastest).toStringAsFixed(1)}',
                         subStat: '預計 $fastestArr 到達',
                         accent: const Color(0xFF2563EB),
                         isSelected: _ctrl.sortBy == 'fastest',

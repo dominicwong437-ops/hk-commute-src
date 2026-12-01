@@ -1005,6 +1005,21 @@ class RouteLeg {
       mode != TransportMode.walk &&
       mode != TransportMode.mtr &&
       fullAdultFare > adultFare + 0.05;
+
+  /// Genuinely free transit routes (e.g., NLB cemetery shuttles 34S / 7S).
+  static const Set<(TransportMode, String)> freeTransitRoutes = {
+    (TransportMode.nlb, '34S'),
+    (TransportMode.nlb, '7S'),
+  };
+
+  bool get isGenuinelyFreeRoute =>
+      freeTransitRoutes.contains((mode, routeNo.trim().toUpperCase()));
+
+  bool get hasUnknownFare =>
+      mode != TransportMode.walk &&
+      mode != TransportMode.mtr &&
+      adultFare <= 0 &&
+      !isGenuinelyFreeRoute;
 }
 
 class RouteOption {
@@ -1036,6 +1051,8 @@ class RouteOption {
   }
 
   bool get hasSectionFare => legs.any((l) => l.isSectionFare);
+
+  bool get hasUnknownFare => legs.any((l) => l.hasUnknownFare);
 
   /// Matches the earliest catchable live ETA (T_valid >= W1) for the first transit leg.
   /// Returns null if there are no live ETAs or all ETAs are earlier than initial walk W1.

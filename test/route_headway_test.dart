@@ -1,5 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/controllers/planner_controller.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/services/fare_calculator.dart';
+import 'package:hk_transit_app/widgets/route_option_card.dart';
 
 DbRoute _routeWithSchedules(List<List<int>> schedules) {
   return DbRoute(
@@ -50,5 +54,134 @@ void main() {
 
     final sunBanner = withHw.statusAndScheduleBanner(DateTime(2026, 11, 29, 8, 30), holidays);
     expect(sunBanner, contains('分鐘一班（估算）'));
+  });
+
+  test('hasUnknownFare flags zero-fare non-walk/MTR legs except 34S/7S and avoids cheapest', () {
+    final unknownOpt = RouteOption(
+      id: 'unk',
+      title: '68X',
+      totalTimeMin: 15,
+      originalAdultFare: 0.0,
+      discountedAdultFare: 0.0,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.kmb,
+          routeNo: '68X',
+          routeDisplay: '九巴 68X',
+          fromName: 'A',
+          toName: 'B',
+          stopsCount: 3,
+          durationMin: 15,
+          adultFare: 0.0,
+          note: '',
+        ),
+      ],
+    );
+    final freeShuttleOpt = RouteOption(
+      id: 'free',
+      title: '34S',
+      totalTimeMin: 15,
+      originalAdultFare: 0.0,
+      discountedAdultFare: 0.0,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.nlb,
+          routeNo: '34S',
+          routeDisplay: '嶼巴 34S',
+          fromName: 'A',
+          toName: 'B',
+          stopsCount: 3,
+          durationMin: 15,
+          adultFare: 0.0,
+          note: '',
+        ),
+      ],
+    );
+    final paidOpt = RouteOption(
+      id: 'paid',
+      title: '68M',
+      totalTimeMin: 20,
+      originalAdultFare: 11.1,
+      discountedAdultFare: 11.1,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.kmb,
+          routeNo: '68M',
+          routeDisplay: '九巴 68M',
+          fromName: 'A',
+          toName: 'B',
+          stopsCount: 4,
+          durationMin: 20,
+          adultFare: 11.1,
+          note: '',
+        ),
+      ],
+    );
+
+    expect(unknownOpt.hasUnknownFare, isTrue);
+    expect(freeShuttleOpt.hasUnknownFare, isFalse);
+    expect(FareCalculator.formatOptionFareLabel(unknownOpt, PassengerType.adult), '車資待定');
+    expect(FareCalculator.formatOptionFareLabel(freeShuttleOpt, PassengerType.adult), '\$0.0');
+
+    final ctrl = PlannerController();
+    addTearDown(ctrl.dispose);
+    final pair = ctrl.cheapestAndFastest([unknownOpt, paidOpt]);
+    expect(pair.cheapest?.id, 'paid');
+    expect(pair.fastest?.id, 'unk');
+  });
+
+  testWidgets('RouteOptionCard shows 車資待定 instead of \$0.0 or partial sum when a leg has unknown fare', (tester) async {
+    final opt = RouteOption(
+      id: 'partial_unknown',
+      title: '1 + 610',
+      totalTimeMin: 30,
+      originalAdultFare: 5.8,
+      discountedAdultFare: 5.8,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.kmb,
+          routeNo: '1',
+          routeDisplay: '九巴 1',
+          fromName: 'A',
+          toName: 'B',
+          stopsCount: 3,
+          durationMin: 15,
+          adultFare: 5.8,
+          note: '',
+        ),
+        RouteLeg(
+          mode: TransportMode.lrt,
+          routeNo: '610*',
+          routeDisplay: '輕鐵 610*',
+          fromName: 'B',
+          toName: 'C',
+          stopsCount: 3,
+          durationMin: 15,
+          adultFare: 0.0,
+          note: '',
+        ),
+      ],
+    );
+
+    final ctrl = PlannerController();
+    addTearDown(ctrl.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteOptionCard(
+            route: opt,
+            controller: ctrl,
+            isCheapest: false,
+            isFastest: false,
+            onRefreshLiveEta: () {},
+            onPickPlaceForPlanner: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('車資待定'), findsOneWidget);
+    expect(find.text('\$5.8'), findsNothing);
+    expect(find.text('\$0.0'), findsNothing);
   });
 }

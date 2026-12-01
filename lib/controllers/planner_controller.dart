@@ -759,25 +759,27 @@ class PlannerController extends ChangeNotifier {
     return delta;
   }
 
-  double cheapestFareForRanking(RouteOption opt) =>
-      FareCalculator.calculateOptionFare(
-        opt,
-        passengerType,
-        applyDiscount: true,
-        paymentMethod: paymentMethod,
-        departureTimeHk: effectiveDepartureHk(),
-        ferryClassForLeg: (leg) {
-          final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
-          return FerryFareService.instance.defaultClassName(
-            opCode,
-            leg.routeNo,
-            leg.bound ?? 'O',
-            hkTime: effectiveDepartureHk(),
-            holidays: TransitDatabase.instance.holidays,
-            preferFastest: false,
-          );
-        },
-      );
+  double cheapestFareForRanking(RouteOption opt) {
+    if (opt.hasUnknownFare) return double.infinity;
+    return FareCalculator.calculateOptionFare(
+      opt,
+      passengerType,
+      applyDiscount: true,
+      paymentMethod: paymentMethod,
+      departureTimeHk: effectiveDepartureHk(),
+      ferryClassForLeg: (leg) {
+        final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+        return FerryFareService.instance.defaultClassName(
+          opCode,
+          leg.routeNo,
+          leg.bound ?? 'O',
+          hkTime: effectiveDepartureHk(),
+          holidays: TransitDatabase.instance.holidays,
+          preferFastest: false,
+        );
+      },
+    );
+  }
 
   int fastestTimeMinForRanking(RouteOption r) {
     final base = r.effectiveTotalTimeMin(

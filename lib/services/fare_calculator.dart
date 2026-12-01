@@ -144,6 +144,9 @@ class FareCalculator {
     DateTime? departureTimeHk,
     String Function(RouteLeg leg)? ferryClassForLeg,
   }) {
+    if (opt.hasUnknownFare) {
+      return '車資待定';
+    }
     if (isFarePendingConfirmation(opt, type, paymentMethod: paymentMethod)) {
       return AppStrings.farePendingConfirm;
     }
