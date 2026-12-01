@@ -959,9 +959,7 @@ class RouteOptionCard extends StatelessWidget {
     String belowLabel;
 
     if (leg.mode == TransportMode.mtr) {
-      primaryText = leg.stopsCount > 0
-          ? '${leg.routeDisplay} · ${leg.stopsCount} 站'
-          : leg.routeDisplay;
+      primaryText = leg.routeDisplay;
       shortFallback = _shortMtrName(leg);
       belowLabel = leg.routeDisplay.isNotEmpty ? leg.routeDisplay : shortFallback;
     } else if (leg.mode == TransportMode.ferry ||
