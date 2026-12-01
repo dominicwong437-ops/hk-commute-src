@@ -5,9 +5,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/controllers/planner_controller.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/nearby_map_screen.dart';
 import 'package:hk_transit_app/screens/route_search_screen.dart';
 import 'package:hk_transit_app/screens/traffic_news_screen.dart';
+import 'package:hk_transit_app/screens/transit_home_page.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
 import 'package:hk_transit_app/services/planner_input_persistence.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
@@ -207,5 +209,73 @@ void main() {
     expect(controller.origin, isNotNull);
     expect(controller.dest, isNotNull);
     controller.dispose();
+  });
+
+  testWidgets('Favourite chips fill focused field / replace dest, and long-press menu supports set origin/dest/edit/delete', (
+    tester,
+  ) async {
+    await tester.runAsync(() => TransitDatabase.instance.ensureLoaded());
+    const mk = TransitPlace(
+      id: 'fav_mk',
+      nameZh: '旺角站',
+      nameEn: 'Mong Kok',
+      lat: 22.319,
+      lng: 114.169,
+      category: PlaceCategory.mtr,
+      subtitle: '港鐵',
+    );
+    const cwb = TransitPlace(
+      id: 'fav_cwb',
+      nameZh: '銅鑼灣站',
+      nameEn: 'Causeway Bay',
+      lat: 22.280,
+      lng: 114.185,
+      category: PlaceCategory.mtr,
+      subtitle: '港鐵',
+    );
+    await AppPrefs.instance.toggleFavoritePlace(mk);
+    await AppPrefs.instance.toggleFavoritePlace(cwb);
+
+    await tester.pumpWidget(
+      const MaterialApp(home: TransitHomePage()),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Default init sets SHT -> CEN. Neither focused & both filled: tap chip replaces dest.
+    await tester.tap(find.text('★ 旺角站'));
+    await tester.pump();
+    expect(find.text('旺角站'), findsWidgets);
+
+    // Focus origin field, then tap ★ 銅鑼灣站 -> fills origin.
+    await tester.tap(find.byType(PlannerPlaceTile).first);
+    await tester.pump();
+    await tester.tap(find.text('★ 銅鑼灣站'));
+    await tester.pump();
+    expect(find.text('銅鑼灣站'), findsWidgets);
+
+    // Long-press shows menu: 設為起點 / 設為終點 / 編輯 / 刪除
+    await tester.longPress(find.text('★ 旺角站'));
+    await tester.pumpAndSettle();
+    expect(find.text('設為起點'), findsOneWidget);
+    expect(find.text('設為終點'), findsOneWidget);
+    expect(find.text('編輯'), findsOneWidget);
+    expect(find.text('刪除'), findsOneWidget);
+
+    // Test 編輯
+    await tester.tap(find.text('編輯'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '旺角東');
+    await tester.tap(find.text('儲存'));
+    await tester.pumpAndSettle();
+    expect(find.text('★ 旺角東'), findsOneWidget);
+
+    // Test 刪除
+    await tester.longPress(find.text('★ 旺角東'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('刪除'));
+    await tester.pumpAndSettle();
+    expect(find.text('★ 旺角東'), findsNothing);
+    expect(AppPrefs.instance.isPlaceFavorite('fav_mk'), isFalse);
   });
 }

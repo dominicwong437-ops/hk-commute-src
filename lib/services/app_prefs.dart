@@ -442,6 +442,35 @@ class AppPrefs extends ChangeNotifier {
     return added;
   }
 
+  Future<void> renameFavoritePlace(String placeId, String newNameZh) async {
+    final trimmed = newNameZh.trim();
+    if (trimmed.isEmpty) return;
+    final idx = _favoritePlaces.indexWhere((p) => p.id == placeId);
+    if (idx < 0) return;
+    final old = _favoritePlaces[idx];
+    _favoritePlaces[idx] = TransitPlace(
+      id: old.id,
+      nameZh: trimmed,
+      nameEn: old.nameEn,
+      lat: old.lat,
+      lng: old.lng,
+      category: old.category,
+      subtitle: old.subtitle,
+      dbStopIdx: old.dbStopIdx,
+      isGps: old.isGps,
+    );
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> removeFavoritePlace(String placeId) async {
+    final before = _favoritePlaces.length;
+    _favoritePlaces.removeWhere((p) => p.id == placeId);
+    if (_favoritePlaces.length == before) return;
+    notifyListeners();
+    await _persist();
+  }
+
   bool isRouteFavorite(DbRoute route) {
     final k = '${route.opCode}|${route.routeNo}|${route.bound}|${route.serviceType}';
     return _favoriteRoutes.any((r) => r.key == k);

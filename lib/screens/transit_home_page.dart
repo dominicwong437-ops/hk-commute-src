@@ -31,6 +31,7 @@ class _TransitHomePageState extends State<TransitHomePage>
   int _currentTab = 0; // 0: 規劃, 1: 路線, 2: 地圖, 3: 消息
   int _mapInitialSubTab = 0; // 0: 附近車站, 1: 特惠站
   bool _showBackToTop = false;
+  bool? _lastFocusedOrigin;
 
   @override
   void initState() {
@@ -84,6 +85,103 @@ class _TransitHomePageState extends State<TransitHomePage>
       duration: const Duration(milliseconds: 350),
       curve: Curves.easeOutCubic,
     );
+  }
+
+  void _applyFavoritePlace(TransitPlace place) {
+    if (_lastFocusedOrigin == true) {
+      _ctrl.setOrigin(place);
+    } else if (_lastFocusedOrigin == false) {
+      _ctrl.setDest(place);
+    } else if (_ctrl.origin == null) {
+      _ctrl.setOrigin(place);
+    } else if (_ctrl.dest == null) {
+      _ctrl.setDest(place);
+    } else {
+      _ctrl.setDest(place);
+    }
+  }
+
+  Future<void> _showFavoritePlaceMenu(
+    BuildContext context,
+    TransitPlace place,
+  ) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final tokens = AppTokens.of(ctx);
+        return Material(
+          color: tokens.canvas,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      place.nameZh,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.ink,
+                      ),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  leading: Icon(Icons.trip_origin, color: tokens.ink),
+                  title: Text('設為起點', style: TextStyle(color: tokens.ink)),
+                  onTap: () => Navigator.of(ctx).pop('origin'),
+                ),
+                ListTile(
+                  leading: Icon(Icons.place, color: tokens.ink),
+                  title: Text('設為終點', style: TextStyle(color: tokens.ink)),
+                  onTap: () => Navigator.of(ctx).pop('dest'),
+                ),
+                ListTile(
+                  leading: Icon(Icons.edit_outlined, color: tokens.ink),
+                  title: Text('編輯', style: TextStyle(color: tokens.ink)),
+                  onTap: () => Navigator.of(ctx).pop('edit'),
+                ),
+                ListTile(
+                  leading: Icon(Icons.delete_outline, color: tokens.danger),
+                  title: Text('刪除', style: TextStyle(color: tokens.danger)),
+                  onTap: () => Navigator.of(ctx).pop('delete'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'origin':
+        _ctrl.setOrigin(place);
+      case 'dest':
+        _ctrl.setDest(place);
+      case 'edit':
+        await _editFavoritePlaceName(place);
+      case 'delete':
+        await AppPrefs.instance.removeFavoritePlace(place.id);
+    }
+  }
+
+  Future<void> _editFavoritePlaceName(TransitPlace place) async {
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _EditFavoriteNameDialog(initialName: place.nameZh),
+    );
+    if (newName != null && newName.trim().isNotEmpty) {
+      await AppPrefs.instance.renameFavoritePlace(place.id, newName);
+    }
   }
 
   void _onStateChanged() {
@@ -566,6 +664,7 @@ class _TransitHomePageState extends State<TransitHomePage>
               final shouldReplan = _ctrl.toggleMode(m, val);
               if (shouldReplan) _planRoutes();
             },
+            onFieldFocused: (isOrigin) => _lastFocusedOrigin = isOrigin,
           ),
 
           Padding(
@@ -595,7 +694,8 @@ class _TransitHomePageState extends State<TransitHomePage>
                   ),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(20),
-                    onTap: () => _ctrl.setDest(place),
+                    onTap: () => _applyFavoritePlace(place),
+                    onLongPress: () => _showFavoritePlaceMenu(context, place),
                     child: SizedBox(
                       height: 40,
                       child: Padding(
@@ -996,6 +1096,48 @@ class _AppBarCircleToggle extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _EditFavoriteNameDialog extends StatefulWidget {
+  final String initialName;
+  const _EditFavoriteNameDialog({required this.initialName});
+
+  @override
+  State<_EditFavoriteNameDialog> createState() =>
+      _EditFavoriteNameDialogState();
+}
+
+class _EditFavoriteNameDialogState extends State<_EditFavoriteNameDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initialName);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('編輯收藏地點'),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        decoration: const InputDecoration(labelText: '地點名稱'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text),
+          child: const Text('儲存'),
+        ),
+      ],
     );
   }
 }

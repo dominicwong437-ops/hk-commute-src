@@ -23,6 +23,7 @@ class PlannerSearchCard extends StatefulWidget {
   final void Function(bool selected)? onToggleMtrModes;
   final void Function(bool selected)? onToggleFerryModes;
   final void Function(TransportMode mode, bool selected) onToggleMode;
+  final void Function(bool isOrigin)? onFieldFocused;
 
   const PlannerSearchCard({
     super.key,
@@ -38,6 +39,7 @@ class PlannerSearchCard extends StatefulWidget {
     this.onToggleMtrModes,
     this.onToggleFerryModes,
     required this.onToggleMode,
+    this.onFieldFocused,
   });
 
   @override
@@ -58,9 +60,45 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
   bool _isSearchingGeo = false;
   bool _offlineLocalOnlyHint = false;
   bool _showRadiusSlider = false;
+  TransitPlace? _lastCtrlOrigin;
+  TransitPlace? _lastCtrlDest;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastCtrlOrigin = widget.controller.origin;
+    _lastCtrlDest = widget.controller.dest;
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant PlannerSearchCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      _lastCtrlOrigin = widget.controller.origin;
+      _lastCtrlDest = widget.controller.dest;
+      widget.controller.addListener(_onControllerChanged);
+    }
+  }
+
+  void _onControllerChanged() {
+    final orig = widget.controller.origin;
+    final dest = widget.controller.dest;
+    final origChanged = orig != _lastCtrlOrigin;
+    final destChanged = dest != _lastCtrlDest;
+    _lastCtrlOrigin = orig;
+    _lastCtrlDest = dest;
+    if (!mounted) return;
+    if ((_activeField == _ActiveSearchField.origin && origChanged) ||
+        (_activeField == _ActiveSearchField.dest && destChanged)) {
+      _closeInlineSearch();
+    }
+  }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _geoSession.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
@@ -69,6 +107,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
 
   void _openInlineSearch(_ActiveSearchField field) {
     LocalPlaceIndex.instance.ensureLoaded();
+    widget.onFieldFocused?.call(field == _ActiveSearchField.origin);
     setState(() {
       _activeField = field;
       _searchCtrl.clear();
