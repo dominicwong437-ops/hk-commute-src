@@ -871,7 +871,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         mainAxisSize: MainAxisSize.min,
         children: [
           InkWell(
-            onTap: () => setState(() => _bbiExpanded = !_bbiExpanded),
+            onTap: () => _openRouteDetailBbi(context, r),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
@@ -919,10 +919,15 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                         ),
                       ),
                     ),
-                  Icon(
-                    _bbiExpanded ? Icons.expand_less : Icons.expand_more,
-                    size: 18,
-                    color: t.positive,
+                  InkWell(
+                    key: const Key('bbi_bar_expand_toggle'),
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: () => setState(() => _bbiExpanded = !_bbiExpanded),
+                    child: Icon(
+                      _bbiExpanded ? Icons.expand_less : Icons.expand_more,
+                      size: 18,
+                      color: t.positive,
+                    ),
                   ),
                 ],
               ),

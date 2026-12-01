@@ -582,8 +582,19 @@ void main() {
     Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
     await tester.pumpAndSettle();
 
-    // 2. Tap left side of BBI bar to expand inline, then tap 「等 N 條」 -> pushes RouteDetailScreen with BBI expanded
+    // 2. Tap whole BBI bar (「轉乘優惠」 text) -> pushes RouteDetailScreen with BBI expanded
     await tester.tap(find.textContaining('轉乘優惠'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RouteDetailScreen), findsOneWidget);
+    final detailBar = tester.widget<RouteDetailScreen>(find.byType(RouteDetailScreen));
+    expect(detailBar.initialExpandBbi, isTrue);
+    expect(find.textContaining('搜尋可轉乘路線'), findsOneWidget);
+
+    Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
+    await tester.pumpAndSettle();
+
+    // 3. Tap expand chevron to expand inline, then tap 「等 N 條」 -> pushes RouteDetailScreen with BBI expanded
+    await tester.tap(find.byKey(const Key('bbi_bar_expand_toggle')));
     await tester.pump();
     final moreFinder = find.textContaining(RegExp(r'^等 \d+ 條$'));
     expect(moreFinder, findsWidgets);
