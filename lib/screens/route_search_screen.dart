@@ -6,6 +6,7 @@ import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
 import '../services/bbi_rule_engine.dart';
 import '../services/hk_gov_api.dart';
+import '../services/location_service.dart';
 import '../services/route_bbi_summary.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
@@ -164,12 +165,14 @@ class _RouteSearchEntry {
   final DbRoute primary;
   final DbRoute? opposite;
   final String? variantLabel;
+  final double? nearestMeters;
 
   const _RouteSearchEntry({
     required this.key,
     required this.primary,
     this.opposite,
     this.variantLabel,
+    this.nearestMeters,
   });
 
   bool containsIdx(int idx) =>
@@ -235,6 +238,14 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     }
     AppPrefs.instance.addListener(_onPrefsChanged);
     _search();
+  }
+
+  @override
+  void didUpdateWidget(covariant RouteSearchTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.userGpsLocation != widget.userGpsLocation) {
+      _search();
+    }
   }
 
   @override
@@ -505,9 +516,54 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         opposite: opposite,
         variantLabel: variantLabel,
       ));
-      if (entries.length >= 120) break;
     }
-    return entries;
+
+    final fix = widget.userGpsLocation ?? LocationService.cachedLatLng;
+    final allStops = widget.overrideStops ?? db.stops;
+    if (fix != null && allStops.isNotEmpty) {
+      double? nearestFor(DbRoute pr, DbRoute? opp) {
+        double? best;
+        void scan(DbRoute rt) {
+          for (final sIdx in rt.stopIndices) {
+            if (sIdx < 0 || sIdx >= allStops.length) continue;
+            final st = allStops[sIdx];
+            final d = TransitDatabase.distanceMeters(
+              fix.latitude,
+              fix.longitude,
+              st.lat,
+              st.lng,
+            );
+            if (best == null || d < best!) best = d;
+          }
+        }
+        scan(pr);
+        if (opp != null) scan(opp);
+        return best;
+      }
+
+      final withDist = [
+        for (var i = 0; i < entries.length; i++)
+          (
+            order: i,
+            entry: _RouteSearchEntry(
+              key: entries[i].key,
+              primary: entries[i].primary,
+              opposite: entries[i].opposite,
+              variantLabel: entries[i].variantLabel,
+              nearestMeters: nearestFor(entries[i].primary, entries[i].opposite),
+            ),
+          ),
+      ];
+      withDist.sort((a, b) {
+        final da = a.entry.nearestMeters ?? double.infinity;
+        final dbDist = b.entry.nearestMeters ?? double.infinity;
+        final cmp = da.compareTo(dbDist);
+        return cmp != 0 ? cmp : a.order.compareTo(b.order);
+      });
+      return withDist.take(120).map((e) => e.entry).toList();
+    }
+
+    return entries.take(120).toList();
   }
 
   void _search() {
@@ -962,6 +1018,14 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     );
   }
 
+  static String _formatNearestStopDistance(double meters) {
+    final m = meters.round();
+    if (m >= 1000) {
+      return '最近站 ${(m / 1000).toStringAsFixed(1)} 公里';
+    }
+    return '最近站 $m 米';
+  }
+
   Widget _buildVerticalResultsList(AppPaletteTokens t) {
     final db = TransitDatabase.instance;
     return ListView.separated(
@@ -1007,68 +1071,91 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Flexible(
-                          child: r.isCircular
-                              ? Text.rich(
-                                  TextSpan(
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                      color: t.ink,
-                                    ),
-                                    children: [
-                                      TextSpan(text: origDisp),
-                                      WidgetSpan(
-                                        alignment: PlaceholderAlignment.middle,
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 4,
-                                          ),
-                                          child: Icon(
-                                            Icons.loop,
-                                            size: 15,
-                                            color: t.ink,
-                                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: r.isCircular
+                                  ? Text.rich(
+                                      TextSpan(
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
+                                          color: t.ink,
                                         ),
+                                        children: [
+                                          TextSpan(text: origDisp),
+                                          WidgetSpan(
+                                            alignment:
+                                                PlaceholderAlignment.middle,
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 4,
+                                              ),
+                                              child: Icon(
+                                                Icons.loop,
+                                                size: 15,
+                                                color: t.ink,
+                                              ),
+                                            ),
+                                          ),
+                                          TextSpan(text: destDisp),
+                                        ],
                                       ),
-                                      TextSpan(text: destDisp),
-                                    ],
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                )
-                              : Text(
-                                  '$origDisp → $destDisp',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    )
+                                  : Text(
+                                      '$origDisp → $destDisp',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        color: t.ink,
+                                      ),
+                                    ),
+                            ),
+                            if (entry.variantLabel != null) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.segmentBg,
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: t.border, width: 1),
+                                ),
+                                child: Text(
+                                  entry.variantLabel!,
                                   style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: t.ink,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.muted,
                                   ),
                                 ),
-                        ),
-                        if (entry.variantLabel != null) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: t.segmentBg,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: t.border, width: 1),
-                            ),
-                            child: Text(
-                              entry.variantLabel!,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: t.muted,
                               ),
+                            ],
+                          ],
+                        ),
+                        if (entry.nearestMeters != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            _formatNearestStopDistance(entry.nearestMeters!),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: t.muted,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         ],

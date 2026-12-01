@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:latlong2/latlong.dart';
 import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import 'transit_database.dart';
@@ -22,6 +23,10 @@ class LocationService {
   static TransitPlace? _cachedPlace;
   static bool _cachedIsCoarse = false;
   static DateTime? _cachedAt;
+
+  static LatLng? get cachedLatLng => _cachedPlace != null
+      ? LatLng(_cachedPlace!.lat, _cachedPlace!.lng)
+      : null;
 
   static void clearCache() {
     _cachedPlace = null;

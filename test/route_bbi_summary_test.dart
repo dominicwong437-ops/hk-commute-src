@@ -9,8 +9,10 @@ import 'package:hk_transit_app/screens/route_search_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
 import 'package:hk_transit_app/services/bbi_rule_engine.dart';
 import 'package:hk_transit_app/services/hk_gov_api.dart';
+import 'package:hk_transit_app/services/location_service.dart';
 import 'package:hk_transit_app/services/route_bbi_summary.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 DbRoute _fakeRoute(int idx, TransportMode mode, String routeNo, {String bound = 'O'}) {
@@ -592,4 +594,94 @@ void main() {
     expect(detail2.initialExpandBbi, isTrue);
     expect(find.textContaining('搜尋可轉乘路線'), findsOneWidget);
   });
+
+  testWidgets('Smart sort orders results by nearest stop with GPS and hides distance without GPS', (tester) async {
+    LocationService.clearCache();
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+
+    // GPS at (22.3000, 114.1700)
+    // Stop 0 (~1.2 km away), Stop 1 (~200 m away)
+    const stops = [
+      DbStop(idx: 0, stopId: 'FAR', nameZh: '遠站', nameEn: 'Far', lat: 22.3108, lng: 114.1700, mask: 1),
+      DbStop(idx: 1, stopId: 'NEAR', nameZh: '近站', nameEn: 'Near', lat: 22.3018, lng: 114.1700, mask: 1),
+    ];
+    const routes = [
+      DbRoute(
+        idx: 0,
+        opCode: 0,
+        mode: TransportMode.kmb,
+        routeNo: '10',
+        bound: 'O',
+        serviceType: '1',
+        origZh: '遠總站',
+        destZh: '市中心',
+        jtMin: 30,
+        stopIndices: [0],
+        fares: [5.1],
+        gtfsId: 'KMB_10',
+      ),
+      DbRoute(
+        idx: 1,
+        opCode: 0,
+        mode: TransportMode.kmb,
+        routeNo: '10X',
+        bound: 'O',
+        serviceType: '1',
+        origZh: '近總站',
+        destZh: '尖沙咀',
+        jtMin: 20,
+        stopIndices: [1],
+        fares: [6.2],
+        gtfsId: 'KMB_10X',
+      ),
+    ];
+
+    // Without GPS: keeps original order (10 before 10X), no distance text
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: _noopPick,
+            initialQuery: '10',
+            overrideRoutes: routes,
+            overrideStops: stops,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('最近站'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('遠總站 → 市中心')).dy,
+      lessThan(tester.getTopLeft(find.text('近總站 → 尖沙咀')).dy),
+    );
+
+    // With GPS: sorts 10X (~200 米) before 10 (~1.2 公里)
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: LatLng(22.3000, 114.1700),
+            onPickPlaceForPlanner: _noopPick,
+            initialQuery: '10',
+            overrideRoutes: routes,
+            overrideStops: stops,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('最近站 200 米'), findsOneWidget);
+    expect(find.textContaining('最近站 1.2 公里'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('近總站 → 尖沙咀')).dy,
+      lessThan(tester.getTopLeft(find.text('遠總站 → 市中心')).dy),
+    );
+  });
 }
+
+void _noopPick(TransitPlace _, bool _) {}
