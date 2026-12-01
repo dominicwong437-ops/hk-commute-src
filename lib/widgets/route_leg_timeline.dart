@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/transit_models.dart';
@@ -110,7 +109,6 @@ class RouteLegTimeline extends StatelessWidget {
   Widget build(BuildContext context) {
     final db = TransitDatabase.instance;
     final tokens = AppTokens.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final transitLegs =
         route.legs.where((l) => l.mode != TransportMode.walk).toList();
 
@@ -123,7 +121,6 @@ class RouteLegTimeline extends StatelessWidget {
         context: context,
         db: db,
         tokens: tokens,
-        isDark: isDark,
         transitLegs: transitLegs,
         legIdx: legIdx,
         legStartTime: legStart,
@@ -203,7 +200,6 @@ class RouteLegTimeline extends StatelessWidget {
     required BuildContext context,
     required TransitDatabase db,
     required AppPaletteTokens tokens,
-    required bool isDark,
     required List<RouteLeg> transitLegs,
     required int legIdx,
     required DateTime legStartTime,
@@ -336,7 +332,6 @@ class RouteLegTimeline extends StatelessWidget {
       dbRoute ??= fallback;
     }
 
-    final dotColor = isDark ? tokens.muted : AppTokens.dark.muted;
     final legColor = _legFillColor(l);
     final legOnColor = _legOnColor(l);
 
@@ -377,14 +372,12 @@ class RouteLegTimeline extends StatelessWidget {
                     ),
                   )
                 else
-                  Container(
-                    width: 14,
-                    height: 14,
-                    margin: const EdgeInsets.only(top: 2),
-                    decoration: BoxDecoration(
-                      color: tokens.surface,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: tokens.ink, width: 3),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      Icons.directions_walk,
+                      size: 16,
+                      color: tokens.muted,
                     ),
                   ),
                 Expanded(
@@ -398,10 +391,11 @@ class RouteLegTimeline extends StatelessWidget {
                           ),
                         )
                       : Container(
-                          width: 3,
+                          width: 2,
                           margin: const EdgeInsets.symmetric(vertical: 2),
-                          child: CustomPaint(
-                            painter: _VerticalDottedRailPainter(color: dotColor),
+                          decoration: BoxDecoration(
+                            color: tokens.borderStrong,
+                            borderRadius: BorderRadius.circular(1),
                           ),
                         ),
                 ),
@@ -933,30 +927,4 @@ class RouteLegTimeline extends StatelessWidget {
         return null;
     }
   }
-}
-
-class _VerticalDottedRailPainter extends CustomPainter {
-  final Color color;
-
-  const _VerticalDottedRailPainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 3.0
-      ..strokeCap = StrokeCap.round;
-    final x = size.width / 2;
-    const dotStep = 6.0;
-    var y = 2.0;
-    while (y < size.height - 2) {
-      final yEnd = math.min(y + 1.0, size.height - 2);
-      canvas.drawLine(Offset(x, y), Offset(x, yEnd), paint);
-      y += dotStep;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _VerticalDottedRailPainter oldDelegate) =>
-      oldDelegate.color != color;
 }

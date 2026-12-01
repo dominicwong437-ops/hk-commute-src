@@ -968,17 +968,12 @@ class RouteOptionCard extends StatelessWidget {
     required void Function(Color color, String label) onOverflowLabel,
   }) {
     if (leg.mode == TransportMode.walk) {
-      if (segWidth < 28) {
-        return Center(
-          child: Icon(
-            Icons.directions_walk,
-            size: 13,
-            color: tokens.muted,
-          ),
-        );
-      }
-      return const CustomPaint(
-        painter: _DashedWalkLinePainter(),
+      return Center(
+        child: Icon(
+          Icons.directions_walk,
+          size: 14,
+          color: tokens.muted,
+        ),
       );
     }
 
@@ -1311,28 +1306,4 @@ class RouteOptionCard extends StatelessWidget {
       ],
     );
   }
-}
-
-class _DashedWalkLinePainter extends CustomPainter {
-  const _DashedWalkLinePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = OperatorColors.walkDash
-      ..strokeWidth = 3.0
-      ..strokeCap = StrokeCap.butt;
-    final y = size.height / 2;
-    const dashWidth = 4.0;
-    const gapWidth = 3.0;
-    var x = 0.0;
-    while (x < size.width) {
-      final endX = math.min(x + dashWidth, size.width);
-      canvas.drawLine(Offset(x, y), Offset(endX, y), paint);
-      x += dashWidth + gapWidth;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedWalkLinePainter oldDelegate) => false;
 }
