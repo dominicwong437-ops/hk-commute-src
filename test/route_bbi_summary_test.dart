@@ -771,6 +771,50 @@ void main() {
     }
   });
 
+  testWidgets('Shared BBI detail resolver populates kmbBbi-only routes (B1, B9, B9A, HK1) in RouteDetailScreen', (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+      await TransitDatabase.instance.ensureLoaded();
+      await BbiRuleEngine.instance.ensureLoaded();
+    });
+    addTearDown(() async {
+      await tester.runAsync(() => AppPrefs.instance.setEcoDataSaver(false));
+    });
+
+    final db = TransitDatabase.instance;
+    final targetNos = {'B1', 'B9', 'B9A', 'HK1'};
+    final kmbOnlyRoutes = [
+      for (final r in db.routes)
+        if (r.opCode == 0 &&
+            targetNos.contains(r.routeNo) &&
+            groupKmbBbiTargets(r.idx, db.kmbBbi, db.routes).isNotEmpty &&
+            BbiRuleEngine.instance.getInterchangeInfoForRoute(r).isEmpty)
+          r,
+    ];
+    expect(kmbOnlyRoutes.length, 6);
+    for (final r in kmbOnlyRoutes) {
+      final groups = resolveRouteBbiGroups(r, kmbBbi: db.kmbBbi, routes: db.routes);
+      final detailItems = resolveRouteBbiDetailItems(r, kmbBbi: db.kmbBbi, routes: db.routes);
+      expect(groups, isNotEmpty, reason: '${r.routeNo} search groups');
+      expect(detailItems, isNotEmpty, reason: '${r.routeNo} detail items');
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RouteDetailScreen(
+          route: kmbOnlyRoutes.first,
+          onPickPlaceForPlanner: _noopPick,
+          initialExpandBbi: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('route_detail_bbi_tile')), findsOneWidget);
+    expect(find.textContaining('搜尋可轉乘路線'), findsOneWidget);
+  });
+
   testWidgets('RouteSearchTab preserves scroll offset when opening route detail and popping back', (tester) async {
     await tester.runAsync(() async {
       SharedPreferences.setMockInitialValues({});

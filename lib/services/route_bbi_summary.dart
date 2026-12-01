@@ -149,3 +149,76 @@ int countDistinctBbiRoutes(List<RouteBbiGroup> groups) {
   }
   return seen.length;
 }
+
+/// Converts `kmbBbi[routeIdx]` partner codes into [RouteBbiDisplayItem] entries
+/// as a fallback when [BbiRuleEngine.getInterchangeInfoForRoute] returns empty.
+List<RouteBbiDisplayItem> kmbBbiToDisplayItems(
+  int routeIdx,
+  Map<int, Map<int, String>> kmbBbi,
+  List<DbRoute> routes,
+) {
+  final partners = kmbBbi[routeIdx];
+  if (partners == null || partners.isEmpty) return const [];
+
+  final byKey = <String, RouteBbiDisplayItem>{};
+  for (final entry in partners.entries) {
+    final targetIdx = entry.key;
+    if (targetIdx < 0 || targetIdx >= routes.length) continue;
+    final parsed = parseKmbBbiCode(entry.value);
+    if (parsed == null) continue;
+    final (label, sortRank) = parsed;
+    final target = routes[targetIdx];
+    final dedupKey = '${target.routeNo}|${target.destZh}|$label';
+    byKey.putIfAbsent(
+      dedupKey,
+      () => RouteBbiDisplayItem(
+        partnerRouteNo: target.routeNo,
+        partnerMode: target.mode,
+        partnerDest: target.destZh,
+        leg2FareLabel: label,
+        interchangeLocation: '指定轉車站（八達通轉乘）',
+        timeLimitMinutes: 0,
+        sourceLabel: '九巴官方',
+        partnerRouteIdx: targetIdx,
+        sortRank: sortRank,
+      ),
+    );
+  }
+
+  final out = byKey.values.toList()
+    ..sort((a, b) {
+      final c1 = a.sortRank.compareTo(b.sortRank);
+      if (c1 != 0) return c1;
+      return a.partnerRouteNo.compareTo(b.partnerRouteNo);
+    });
+  return out;
+}
+
+/// Shared summary resolver (`kmbBbi` first, [BbiRuleEngine] fallback) used by RouteSearchTab.
+List<RouteBbiGroup> resolveRouteBbiGroups(
+  DbRoute route, {
+  required Map<int, Map<int, String>> kmbBbi,
+  required List<DbRoute> routes,
+  BbiRuleEngine? engine,
+  bool allowEngineFallback = true,
+}) {
+  final fromKmbMap = groupKmbBbiTargets(route.idx, kmbBbi, routes);
+  if (fromKmbMap.isNotEmpty) return fromKmbMap;
+  if (!allowEngineFallback) return const [];
+  final engineItems = (engine ?? BbiRuleEngine.instance).getInterchangeInfoForRoute(route);
+  return groupBbiDisplayItems(engineItems);
+}
+
+/// Shared detail resolver preferring rich [BbiRuleEngine] items and falling back to
+/// `kmbBbi` so every route that shows the search BBI bar has detail entries too.
+List<RouteBbiDisplayItem> resolveRouteBbiDetailItems(
+  DbRoute route, {
+  required Map<int, Map<int, String>> kmbBbi,
+  required List<DbRoute> routes,
+  BbiRuleEngine? engine,
+}) {
+  final engineItems = (engine ?? BbiRuleEngine.instance).getInterchangeInfoForRoute(route);
+  if (engineItems.isNotEmpty) return engineItems;
+  return kmbBbiToDisplayItems(route.idx, kmbBbi, routes);
+}
+

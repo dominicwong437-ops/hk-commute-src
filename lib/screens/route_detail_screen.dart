@@ -10,6 +10,7 @@ import '../services/app_prefs.dart';
 import '../services/bbi_rule_engine.dart';
 import '../services/hk_gov_api.dart';
 import '../services/location_service.dart';
+import '../services/route_bbi_summary.dart';
 import '../services/route_geometry_service.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
@@ -192,8 +193,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _currentRoute = widget.route;
     _loadRouteGeometry();
     _currentGpsLocation = widget.userGpsLocation;
-    _oppositeRoute = TransitDatabase.instance.findOppositeRoute(_currentRoute);
-    _cachedBbiItems = BbiRuleEngine.instance.getInterchangeInfoForRoute(_currentRoute);
+    final db = TransitDatabase.instance;
+    _oppositeRoute = db.findOppositeRoute(_currentRoute);
+    _cachedBbiItems = resolveRouteBbiDetailItems(
+      _currentRoute,
+      kmbBbi: db.kmbBbi,
+      routes: db.routes,
+    );
     if (widget.initialStopId != null && widget.boardingStopIdx == null) {
       final db = TransitDatabase.instance;
       for (final entry in RouteDetailScreen.collapseConsecutiveStops(_currentRoute, db.stops)) {
@@ -350,7 +356,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _routeGeometry = null;
       _loadRouteGeometry();
       _oppositeRoute = db.findOppositeRoute(opposite);
-      _cachedBbiItems = BbiRuleEngine.instance.getInterchangeInfoForRoute(opposite);
+      _cachedBbiItems = resolveRouteBbiDetailItems(
+        opposite,
+        kmbBbi: db.kmbBbi,
+        routes: db.routes,
+      );
       _bbiSearchController.clear();
       _bbiSearchQuery = '';
       _showAllBbi = false;

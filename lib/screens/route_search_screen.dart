@@ -632,13 +632,12 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
 
   List<RouteBbiGroup> _resolveBbiGroups(DbRoute r) {
     final db = TransitDatabase.instance;
-    final bbiMap = widget.overrideKmbBbi ?? db.kmbBbi;
-    final routes = widget.overrideRoutes ?? db.routes;
-    final fromKmbMap = groupKmbBbiTargets(r.idx, bbiMap, routes);
-    if (fromKmbMap.isNotEmpty) return fromKmbMap;
-    if (widget.overrideKmbBbi != null) return const [];
-    final engineItems = BbiRuleEngine.instance.getInterchangeInfoForRoute(r);
-    return groupBbiDisplayItems(engineItems);
+    return resolveRouteBbiGroups(
+      r,
+      kmbBbi: widget.overrideKmbBbi ?? db.kmbBbi,
+      routes: widget.overrideRoutes ?? db.routes,
+      allowEngineFallback: widget.overrideKmbBbi == null,
+    );
   }
 
   (int? displayIdx, int? walkMin) _findNearestStop(
