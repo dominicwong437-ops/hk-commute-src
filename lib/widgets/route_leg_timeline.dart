@@ -1,12 +1,14 @@
-import '../services/place_names.dart';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/transit_models.dart';
 import '../screens/route_detail_screen.dart';
 import '../services/fare_calculator.dart';
 import '../services/ferry_fare_service.dart';
+import '../services/place_names.dart';
 import '../services/route_planner.dart';
 import '../services/transit_database.dart';
+import '../theme/app_tokens.dart';
 
 class RouteLegTimeline extends StatelessWidget {
   final RouteOption route;
@@ -38,31 +40,176 @@ class RouteLegTimeline extends StatelessWidget {
     this.ferryClassForLeg,
   });
 
+  static Color _legFillColor(RouteLeg leg) {
+    switch (leg.mode) {
+      case TransportMode.mtr:
+        return AppTokens.mtrLineColor(leg.mtrLine ?? leg.routeNo);
+      case TransportMode.lrt:
+        return AppTokens.mtrLineColor('LRT');
+      case TransportMode.kmb:
+      case TransportMode.kmbCtb:
+        return OperatorColors.kmb;
+      case TransportMode.ctb:
+        return OperatorColors.ctb;
+      case TransportMode.nlb:
+        return OperatorColors.nlb;
+      case TransportMode.lwb:
+        return OperatorColors.lwb;
+      case TransportMode.mtrBus:
+        return OperatorColors.mtrBrand;
+      case TransportMode.gmb:
+        return OperatorColors.gmb;
+      case TransportMode.tram:
+        return OperatorColors.tram;
+      case TransportMode.ferry:
+      case TransportMode.starFerry:
+        return OperatorColors.ferry;
+      case TransportMode.walk:
+        return Colors.transparent;
+    }
+  }
+
+  static Color _legOnColor(RouteLeg leg) {
+    switch (leg.mode) {
+      case TransportMode.mtr:
+        return AppTokens.mtrLineOnColor(leg.mtrLine ?? leg.routeNo);
+      case TransportMode.lrt:
+        return AppTokens.mtrLineOnColor('LRT');
+      case TransportMode.kmb:
+      case TransportMode.kmbCtb:
+        return OperatorColors.onKmb;
+      case TransportMode.ctb:
+        return OperatorColors.onCtb;
+      case TransportMode.nlb:
+        return OperatorColors.onNlb;
+      case TransportMode.lwb:
+        return OperatorColors.onLwb;
+      case TransportMode.mtrBus:
+        return OperatorColors.onMtrBrand;
+      case TransportMode.gmb:
+        return OperatorColors.onGmb;
+      case TransportMode.tram:
+        return OperatorColors.onTram;
+      case TransportMode.ferry:
+      case TransportMode.starFerry:
+        return OperatorColors.onFerry;
+      case TransportMode.walk:
+        return AppTokens.light.ink;
+    }
+  }
+
+  static String _formatHHmm(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
+  static String _cleanStop(String s) => s
+      .replaceAll(RegExp(r'\s*[（(][東西南北]行方向[）)]'), '')
+      .replaceAll(RegExp(r'\s*[（(][A-Z0-9]+\s*出口[）)]'), '')
+      .trim();
+
   @override
   Widget build(BuildContext context) {
     final db = TransitDatabase.instance;
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final transitLegs =
         route.legs.where((l) => l.mode != TransportMode.walk).toList();
+
+    var cursor = depTime;
+    final legRows = <Widget>[];
+
+    for (int legIdx = 0; legIdx < route.legs.length; legIdx++) {
+      final legStart = cursor;
+      final item = _buildLegItem(
+        context: context,
+        db: db,
+        tokens: tokens,
+        isDark: isDark,
+        transitLegs: transitLegs,
+        legIdx: legIdx,
+        legStartTime: legStart,
+        onDurationComputed: (durMin) {
+          cursor = cursor.add(Duration(minutes: durMin));
+        },
+      );
+      legRows.add(item);
+    }
+
+    final finalDest = route.legs.isNotEmpty
+        ? _cleanStop(route.legs.last.toName)
+        : '';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (int legIdx = 0; legIdx < route.legs.length; legIdx++)
-          _buildLegItem(context, db, colorScheme, transitLegs, legIdx),
+        ...legRows,
+        if (finalDest.isNotEmpty)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 52,
+                child: Text(
+                  _formatHHmm(cursor),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.ink,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 20,
+                child: Center(
+                  child: Container(
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      color: tokens.ink,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: tokens.surface,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  finalDest,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }
 
-  Widget _buildLegItem(
-    BuildContext context,
-    TransitDatabase db,
-    ColorScheme colorScheme,
-    List<RouteLeg> transitLegs,
-    int legIdx,
-  ) {
+  Widget _buildLegItem({
+    required BuildContext context,
+    required TransitDatabase db,
+    required AppPaletteTokens tokens,
+    required bool isDark,
+    required List<RouteLeg> transitLegs,
+    required int legIdx,
+    required DateTime legStartTime,
+    required void Function(int durMin) onDurationComputed,
+  }) {
     final l = route.legs[legIdx];
-    final isLastLeg = legIdx == route.legs.length - 1;
     final legFare = FareCalculator.legFareForPassenger(
       l,
       passengerType,
@@ -88,7 +235,7 @@ class RouteLegTimeline extends StatelessWidget {
         ? (legFare - totalDiscount).clamp(0.0, legFare)
         : legFare;
 
-    // Per-class ferry journey time override (if defined for this route/class)
+    // Per-class ferry journey time override
     int? ferryClassJourneyMin;
     if (l.mode == TransportMode.ferry || l.mode == TransportMode.starFerry) {
       final opCode = l.mode == TransportMode.starFerry ? 9 : 10;
@@ -102,7 +249,6 @@ class RouteLegTimeline extends StatelessWidget {
       );
     }
 
-    // Unified wait & ride calculation across ALL transport modes and ALL legs (1st, 2nd, 3rd...)
     final int? legLiveWait;
     final int? legMatchedEta;
     final int? legEstWait;
@@ -115,7 +261,9 @@ class RouteLegTimeline extends StatelessWidget {
       legEstWait = null;
       legRideForDisplay = l.durationMin;
       legCombinedForDisplay = l.durationMin;
-      isLegTight = false;
+      isLegTight = l.isTightConnection ||
+          (legIdx + 1 < route.legs.length &&
+              route.legs[legIdx + 1].isTightConnection);
     } else if (l.rideMin != null) {
       legLiveWait = !isCustomDeparture ? l.liveWaitMin : null;
       legMatchedEta = !isCustomDeparture ? l.matchedEtaMin : null;
@@ -149,19 +297,14 @@ class RouteLegTimeline extends StatelessWidget {
       isLegTight = !isCustomDeparture && l.isTightConnection;
     }
 
-    final String legDurationLabel;
-    if (l.isTransferLeg) {
-      legDurationLabel = (l.walkMin ?? l.durationMin) > 0
-          ? '${l.durationMin} 分鐘'
-          : '同站轉乘 0 分鐘';
-    } else if (isTransit) {
-      final displayMin = ferryClassJourneyMin != null
-          ? legRideForDisplay
-          : legCombinedForDisplay;
-      legDurationLabel = '約 $displayMin 分鐘';
-    } else {
-      legDurationLabel = '${l.durationMin} 分鐘';
-    }
+    final int effectiveStepMin = isTransit
+        ? (ferryClassJourneyMin != null
+            ? legRideForDisplay
+            : legCombinedForDisplay)
+        : l.durationMin;
+    onDurationComputed(effectiveStepMin);
+
+    final String legDurationLabel = '約 $effectiveStepMin 分鐘';
 
     String fareLabel;
     if (l.mode == TransportMode.walk) {
@@ -193,315 +336,110 @@ class RouteLegTimeline extends StatelessWidget {
       dbRoute ??= fallback;
     }
 
+    final dotColor = isDark ? tokens.muted : AppTokens.dark.muted;
+    final legColor = _legFillColor(l);
+    final legOnColor = _legOnColor(l);
+
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Vertical itinerary timeline rail
+          // Time column (52)
           SizedBox(
-            width: 14,
+            width: 52,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Text(
+                _formatHHmm(legStartTime),
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.ink,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          // Rail column (20)
+          SizedBox(
+            width: 20,
             child: Column(
               children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  margin: const EdgeInsets.only(top: 5),
-                  decoration: BoxDecoration(
-                    color: l.mode == TransportMode.walk
-                        ? Colors.transparent
-                        : l.badgeColor,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: l.mode == TransportMode.walk
-                          ? colorScheme.onSurfaceVariant
-                          : l.badgeColor,
-                      width: 1.8,
+                if (isTransit)
+                  Container(
+                    width: 14,
+                    height: 14,
+                    margin: const EdgeInsets.only(top: 2),
+                    decoration: BoxDecoration(
+                      color: legColor,
+                      shape: BoxShape.circle,
+                    ),
+                  )
+                else
+                  Container(
+                    width: 14,
+                    height: 14,
+                    margin: const EdgeInsets.only(top: 2),
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: tokens.ink, width: 3),
                     ),
                   ),
+                Expanded(
+                  child: isTransit
+                      ? Container(
+                          width: 6,
+                          margin: const EdgeInsets.symmetric(vertical: 2),
+                          decoration: BoxDecoration(
+                            color: legColor,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        )
+                      : Container(
+                          width: 3,
+                          margin: const EdgeInsets.symmetric(vertical: 2),
+                          child: CustomPaint(
+                            painter: _VerticalDottedRailPainter(color: dotColor),
+                          ),
+                        ),
                 ),
-                if (!isLastLeg)
-                  Expanded(
-                    child: Container(
-                      width: 1.5,
-                      margin: const EdgeInsets.symmetric(vertical: 2),
-                      color: l.mode == TransportMode.walk
-                          ? colorScheme.outlineVariant
-                          : l.badgeColor.withValues(alpha: 0.4),
-                    ),
-                  ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
+          // Content column
           Expanded(
             child: Padding(
-              padding: EdgeInsets.only(bottom: isLastLeg ? 2 : 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            GestureDetector(
-                              onTap: dbRoute == null
-                                  ? null
-                                  : () => _openRouteDetail(context, dbRoute!, l),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: l.mode == TransportMode.walk
-                                      ? colorScheme.surfaceContainerHighest
-                                      : l.badgeColor,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  l.mode == TransportMode.mtr
-                                      ? l.routeDisplay
-                                      : (l.mode == TransportMode.walk
-                                          ? (l.routeNo == '轉車'
-                                              ? '轉車'
-                                              : '步行')
-                                          : '${l.mode.label} ${l.routeNo}'),
-                                  style: TextStyle(
-                                    color: l.mode == TransportMode.walk
-                                        ? colorScheme.onSurfaceVariant
-                                        : l.badgeTextColor,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                isTransit
-                                    ? (() {
-                                        final String? dirLabel;
-                                        if (l.mode == TransportMode.mtr) {
-                                          dirLabel = _mtrTerminusZh(
-                                                  l.mtrLine ?? l.routeNo,
-                                                  l.bound) ??
-                                              l.toName
-                                                  .replaceAll(
-                                                      RegExp(
-                                                          r'\s*[（(][東西南北]行方向[）)]'),
-                                                      '')
-                                                  .replaceAll(
-                                                      RegExp(r'站$'), '')
-                                                  .trim();
-                                        } else {
-                                          final xferMatch = RegExp(
-                                                  r'^於\s+.+?\s+轉乘往\s+(.+)$')
-                                              .firstMatch(l.note);
-                                          dirLabel = dbRoute != null
-                                              ? PlaceNames.instance
-                                                  .display(dbRoute.destZh)
-                                              : xferMatch?.group(1)?.trim();
-                                        }
-                                        if (dirLabel != null &&
-                                            dirLabel.isNotEmpty &&
-                                            l.stopsCount > 0) {
-                                          return '（往$dirLabel方向，共 ${l.stopsCount} 個站）';
-                                        } else if (dirLabel != null &&
-                                            dirLabel.isNotEmpty) {
-                                          return '（往$dirLabel方向）';
-                                        } else if (l.stopsCount > 0) {
-                                          return '（共 ${l.stopsCount} 個站）';
-                                        }
-                                        return '';
-                                      })()
-                                    : legDurationLabel,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: colorScheme.onSurfaceVariant,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures()
-                                  ],
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (isLegTight) ...[
-                              const SizedBox(width: 5),
-                              _pill('時間緊迫', const Color(0xFFD97706)),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Builder(builder: (context) {
-                          String cleanStop(String s) => s
-                              .replaceAll(
-                                  RegExp(r'\s*[（(][東西南北]行方向[）)]'), '')
-                              .replaceAll(
-                                  RegExp(r'\s*[（(][A-Z0-9]+\s*出口[）)]'), '')
-                              .trim();
-
-                          var fromClean = cleanStop(l.fromName);
-                          final toClean = cleanStop(l.toName);
-                          if (l.mode == TransportMode.mtr && l.etas.isNotEmpty) {
-                            final plat = l.etas.first.platform;
-                            if (plat != null && plat.isNotEmpty) {
-                              fromClean = '$fromClean（$plat號月台）';
-                            }
-                          }
-
-                          String? rightLabel;
-                          String displayNote = l.note;
-
-                          if (isTransit) {
-                            rightLabel = legDurationLabel;
-                            displayNote = '';
-                          } else {
-                            final xferMatch = RegExp(r'^於\s+.+?\s+轉乘往\s+(.+)$')
-                                .firstMatch(l.note);
-                            if (xferMatch != null) {
-                              rightLabel = '（往 ${xferMatch.group(1)!.trim()}）';
-                              displayNote = '';
-                            } else if (l.mode == TransportMode.walk) {
-                              if (displayNote.startsWith('同站轉乘')) {
-                                displayNote = '';
-                              } else {
-                                displayNote = displayNote
-                                    .replaceAllMapped(
-                                      RegExp(r'^實際步行：\s*\d+\s*分鐘\s*[（(]([^）)]+)[）)]$'),
-                                      (m) => m.group(1)!,
-                                    )
-                                    .replaceAllMapped(
-                                      RegExp(r'(實際步行：約\s*\d+\s*米)\s*[（(][^）)]*[）)]'),
-                                      (m) => m.group(1)!,
-                                    )
-                                    .replaceAll(
-                                      RegExp(r'\s*[，,·]\s*約\s*\d+\s*分鐘'),
-                                      '',
-                                    );
-                              }
-                            }
-                          }
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.baseline,
-                                textBaseline: TextBaseline.alphabetic,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      '$fromClean → $toClean',
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                  if (rightLabel != null) ...[
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      rightLabel,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              if (displayNote.isNotEmpty)
-                                Text(
-                                  displayNote,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                            ],
-                          );
-                        }),
-                        if (l.isSectionFare)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 3),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.sell_outlined,
-                                  size: 12,
-                                  color: Color(0xFF0369A1),
-                                ),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    '此站分段收費 \$${legFare.toStringAsFixed(1)}（本線全程 \$${legFullFare.toStringAsFixed(1)}）',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: Color(0xFF0369A1),
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        if (isTransit)
-                          _buildEtaAndWaitSection(
-                            colorScheme: colorScheme,
-                            leg: l,
-                            legIdx: legIdx,
-                            currentTransitIdx: currentTransitIdx,
-                            transitLegs: transitLegs,
-                            legLiveWait: legLiveWait,
-                            legMatchedEta: legMatchedEta,
-                            legEstWait: legEstWait,
-                            isLegTight: isLegTight,
-                          ),
-                      ],
+              padding: const EdgeInsets.only(bottom: 18),
+              child: isTransit
+                  ? _buildTransitContent(
+                      context: context,
+                      tokens: tokens,
+                      l: l,
+                      dbRoute: dbRoute,
+                      legColor: legColor,
+                      legOnColor: legOnColor,
+                      legDurationLabel: legDurationLabel,
+                      fareLabel: fareLabel,
+                      legFare: legFare,
+                      legFullFare: legFullFare,
+                      isDiscountedSecondLeg: isDiscountedSecondLeg,
+                      netLeg2Fare: netLeg2Fare,
+                      legIdx: legIdx,
+                      currentTransitIdx: currentTransitIdx,
+                      transitLegs: transitLegs,
+                      legLiveWait: legLiveWait,
+                      legMatchedEta: legMatchedEta,
+                      legEstWait: legEstWait,
+                      isLegTight: isLegTight,
+                    )
+                  : _buildWalkOrTransferContent(
+                      tokens: tokens,
+                      l: l,
+                      isLegTight: isLegTight,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        fareLabel,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          decoration: isDiscountedSecondLeg
-                              ? TextDecoration.lineThrough
-                              : null,
-                          color: l.mode == TransportMode.walk
-                              ? colorScheme.onSurfaceVariant
-                              : (l.isSectionFare
-                                  ? const Color(0xFF0369A1)
-                                  : null),
-                        ),
-                      ),
-                      if (isDiscountedSecondLeg)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            netLeg2Fare <= 0.05
-                                ? '轉乘免費'
-                                : '折後 \$${netLeg2Fare.toStringAsFixed(1)}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF059669),
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
             ),
           ),
         ],
@@ -509,8 +447,279 @@ class RouteLegTimeline extends StatelessWidget {
     );
   }
 
-  Widget _buildEtaAndWaitSection({
-    required ColorScheme colorScheme,
+  Widget _buildWalkOrTransferContent({
+    required AppPaletteTokens tokens,
+    required RouteLeg l,
+    required bool isLegTight,
+  }) {
+    final fromClean = _cleanStop(l.fromName);
+    final toClean = _cleanStop(l.toName);
+    final xferMatch = RegExp(r'^於\s+.+?\s+轉乘往\s+(.+)$').firstMatch(l.note);
+
+    if (l.isTransferLeg) {
+      final hint = xferMatch != null
+          ? '往 ${xferMatch.group(1)!.trim()}'
+          : (l.note.isNotEmpty ? l.note : '站內步行轉乘');
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            fromClean.isNotEmpty ? '$fromClean · 站內轉線' : '站內轉線',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: tokens.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (isLegTight)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.warnBg,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    '時間緊迫 · ${l.durationMin} 分鐘',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.warnInk,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              Text(
+                hint,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: tokens.muted,
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    final metersPart = (l.walkMeters != null && l.walkMeters! > 0)
+        ? ' · 約 ${l.walkMeters} 米'
+        : '';
+    final targetPart = toClean.isNotEmpty && toClean != fromClean
+        ? ' → $toClean'
+        : '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          fromClean.isNotEmpty ? fromClean : toClean,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: tokens.ink,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '步行 ${l.durationMin} 分鐘$metersPart$targetPart',
+          style: TextStyle(
+            fontSize: 14,
+            color: tokens.muted,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTransitContent({
+    required BuildContext context,
+    required AppPaletteTokens tokens,
+    required RouteLeg l,
+    required DbRoute? dbRoute,
+    required Color legColor,
+    required Color legOnColor,
+    required String legDurationLabel,
+    required String fareLabel,
+    required double legFare,
+    required double legFullFare,
+    required bool isDiscountedSecondLeg,
+    required double netLeg2Fare,
+    required int legIdx,
+    required int currentTransitIdx,
+    required List<RouteLeg> transitLegs,
+    required int? legLiveWait,
+    required int? legMatchedEta,
+    required int? legEstWait,
+    required bool isLegTight,
+  }) {
+    final String? dirLabel;
+    if (l.mode == TransportMode.mtr) {
+      dirLabel = _mtrTerminusZh(l.mtrLine ?? l.routeNo, l.bound) ??
+          l.toName
+              .replaceAll(RegExp(r'\s*[（(][東西南北]行方向[）)]'), '')
+              .replaceAll(RegExp(r'站$'), '')
+              .trim();
+    } else {
+      final xferMatch = RegExp(r'^於\s+.+?\s+轉乘往\s+(.+)$').firstMatch(l.note);
+      dirLabel = dbRoute != null
+          ? PlaceNames.instance.display(dbRoute.destZh)
+          : xferMatch?.group(1)?.trim();
+    }
+
+    var fromClean = _cleanStop(l.fromName);
+    final toClean = _cleanStop(l.toName);
+    if (l.mode == TransportMode.mtr && l.etas.isNotEmpty) {
+      final plat = l.etas.first.platform;
+      if (plat != null && plat.isNotEmpty) {
+        fromClean = '$fromClean（$plat 號月台）';
+      }
+    }
+
+    final plateText = l.mode == TransportMode.mtr
+        ? l.routeDisplay
+        : '${l.mode.label} ${l.routeNo}';
+
+    final Widget fareWidget;
+    if (isDiscountedSecondLeg) {
+      fareWidget = Text(
+        netLeg2Fare <= 0.05
+            ? '轉乘免費'
+            : '折後 \$${netLeg2Fare.toStringAsFixed(1)}',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: tokens.positive,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    } else {
+      fareWidget = Text(
+        fareLabel,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: tokens.ink,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Row 1: plate + direction + right fare
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: legColor,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                plateText,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: legOnColor,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                dirLabel != null && dirLabel.isNotEmpty
+                    ? '往${dirLabel}方向 · $legDurationLabel'
+                    : legDurationLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: tokens.muted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            fareWidget,
+          ],
+        ),
+        const SizedBox(height: 8),
+        // Stop line A -> B
+        Text(
+          '$fromClean → $toClean',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: tokens.ink,
+          ),
+        ),
+        if (l.isSectionFare) ...[
+          const SizedBox(height: 4),
+          Text(
+            '此站分段收費 \$${legFare.toStringAsFixed(1)}（本線全程 \$${legFullFare.toStringAsFixed(1)}）',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: tokens.brand,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        _buildEtaBox(
+          tokens: tokens,
+          leg: l,
+          legIdx: legIdx,
+          currentTransitIdx: currentTransitIdx,
+          transitLegs: transitLegs,
+          legLiveWait: legLiveWait,
+          legMatchedEta: legMatchedEta,
+          legEstWait: legEstWait,
+          isLegTight: isLegTight,
+        ),
+        if (dbRoute != null) ...[
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => _openRouteDetail(context, dbRoute, l),
+              style: TextButton.styleFrom(
+                foregroundColor: tokens.brand,
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
+              child: Text(
+                l.stopsCount > 0
+                    ? '${l.stopsCount} 個站 · 查看站點 ›'
+                    : '查看站點 ›',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.brand,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildEtaBox({
+    required AppPaletteTokens tokens,
     required RouteLeg leg,
     required int legIdx,
     required int currentTransitIdx,
@@ -537,81 +746,110 @@ class RouteLegTimeline extends StatelessWidget {
           firstLegMatch != null) {
         elapsed += firstLegMatch!.waitMin;
       }
-      minEta = elapsed + 1; // +1 min buffer
+      minEta = elapsed + 1;
     }
 
-    final String etaText;
-    final bool etaIsLiveHighlight;
-    if (isCustomDeparture) {
-      etaText = '即時班次：預約時段（按班次估算）';
-      etaIsLiveHighlight = false;
-    } else if (leg.etas.isNotEmpty) {
-      final catchableEtas =
-          leg.etas.where((e) => e.minutes >= minEta).take(3).toList();
-      if (catchableEtas.isNotEmpty) {
-        etaText =
-            '即時班次：${catchableEtas.map((e) => e.formatShort()).join(" / ")}';
-        etaIsLiveHighlight = true;
-      } else {
-        etaText = '即時班次：超出預報範圍（抵站時班次尚未公佈）';
-        etaIsLiveHighlight = false;
-      }
-    } else if (etaChecked) {
-      etaText = '即時班次：暫無資料';
-      etaIsLiveHighlight = false;
-    } else {
-      etaText = '即時班次：尚未載入（按上方「更新即時班次」查詢）';
-      etaIsLiveHighlight = false;
-    }
+    final catchableEtas = (!isCustomDeparture && leg.etas.isNotEmpty)
+        ? leg.etas.where((e) => e.minutes >= minEta).take(3).toList()
+        : const <EtaEntry>[];
 
     final bool hasLiveWait =
         !isCustomDeparture && legLiveWait != null && legMatchedEta != null;
-    final String waitText;
-    if (hasLiveWait) {
-      final target = legMatchedEta == 0
-          ? '趕上即將到站班次'
-          : '趕上 $legMatchedEta 分鐘後班次';
-      final tightStr = isLegTight ? ' · 時間緊迫' : '';
-      waitText = '實際候車：約 $legLiveWait 分鐘（$target$tightStr）';
+
+    Widget content;
+    if (catchableEtas.isNotEmpty) {
+      final first = catchableEtas.first;
+      final rest = catchableEtas.skip(1).toList();
+      final catchLabel = hasLiveWait
+          ? (legMatchedEta == 0
+              ? '趕上即將到站班次'
+              : '趕上 $legMatchedEta 分鐘後班次')
+          : null;
+      content = Row(
+        children: [
+          Text(
+            '即時',
+            style: TextStyle(fontSize: 12, color: tokens.muted),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            '${first.minutes}',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+              color: tokens.positive,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 2),
+          Text(
+            '分',
+            style: TextStyle(fontSize: 13, color: tokens.muted),
+          ),
+          for (final e in rest) ...[
+            const SizedBox(width: 10),
+            Text(
+              '${e.minutes}',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: tokens.muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+          const Spacer(),
+          if (catchLabel != null)
+            Flexible(
+              child: Text(
+                catchLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: isLegTight ? tokens.warnInk : tokens.positive,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+        ],
+      );
     } else {
-      final estWait = legEstWait ??
-          RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
-      waitText = '預計候車：約 $estWait 分鐘（按班次估算）';
+      final String fallback;
+      if (isCustomDeparture) {
+        final estWait =
+            legEstWait ?? RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
+        fallback = '預約時段 · 預計候車約 $estWait 分鐘';
+      } else if (leg.etas.isNotEmpty) {
+        fallback = '超出預報範圍（抵站時班次尚未公佈）';
+      } else if (etaChecked) {
+        final estWait =
+            legEstWait ?? RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
+        fallback = '暫無即時資料 · 預計候車約 $estWait 分鐘';
+      } else {
+        final estWait =
+            legEstWait ?? RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
+        fallback = '預計候車約 $estWait 分鐘（按班次估算）';
+      }
+      content = Text(
+        fallback,
+        style: TextStyle(
+          fontSize: 13,
+          color: tokens.muted,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 3),
-          child: Text(
-            etaText,
-            style: TextStyle(
-              fontSize: 11,
-              color: etaIsLiveHighlight
-                  ? const Color(0xFF059669)
-                  : colorScheme.onSurfaceVariant,
-              fontWeight:
-                  etaIsLiveHighlight ? FontWeight.w600 : FontWeight.normal,
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Text(
-            waitText,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: hasLiveWait ? FontWeight.w600 : FontWeight.normal,
-              color: hasLiveWait
-                  ? (isLegTight
-                      ? const Color(0xFFD97706)
-                      : const Color(0xFF059669))
-                  : colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ],
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: tokens.canvas,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: content,
     );
   }
 
@@ -628,24 +866,6 @@ class RouteLegTimeline extends StatelessWidget {
           alightingStopId: leg.mtrToSta,
           boardingStopName: leg.fromName,
           alightingStopName: leg.toName,
-        ),
-      ),
-    );
-  }
-
-  Widget _pill(String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          color: color,
         ),
       ),
     );
@@ -681,4 +901,30 @@ class RouteLegTimeline extends StatelessWidget {
         return null;
     }
   }
+}
+
+class _VerticalDottedRailPainter extends CustomPainter {
+  final Color color;
+
+  const _VerticalDottedRailPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.round;
+    final x = size.width / 2;
+    const dotStep = 6.0;
+    var y = 2.0;
+    while (y < size.height - 2) {
+      final yEnd = math.min(y + 1.0, size.height - 2);
+      canvas.drawLine(Offset(x, y), Offset(x, yEnd), paint);
+      y += dotStep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _VerticalDottedRailPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
