@@ -84,20 +84,69 @@ class BuildTransitDbTest(unittest.TestCase):
         hb, base = self._sample_inputs()
         out, stats = build_db(hb, base)
         self.assertEqual(stats['unmapped_bbi_rules'], 0)
-        # In base: route '2' was idx 0 -> partner '1' idx 1.
-        # In sorted output: route '1' is idx 0 -> route '2' is idx 1.
-        self.assertEqual(out['routes'][0][1], '1')
-        self.assertEqual(out['routes'][1][1], '2')
-        self.assertEqual(out['kmbBbi'], {'1': {'0': 'D4.2'}})
+        # Index-stable build keeps base order: idx 0 is '2', idx 1 is '1'.
+        self.assertEqual(out['routes'][0][1], '2')
+        self.assertEqual(out['routes'][1][1], '1')
+        self.assertEqual(out['kmbBbi'], {'0': {'1': 'D4.2'}})
 
-        # Unmapped partner is counted when missing from new routes
+        # remap_kmb_bbi still remaps accurately if target route list is reordered
+        reordered = [out['routes'][1], out['routes'][0]]
         remapped, unmapped = remap_kmb_bbi(
             {'0': {'1': 'D4.2', '99': 'F'}},
             base['routes'],
-            out['routes'],
+            reordered,
         )
         self.assertEqual(remapped, {'1': {'0': 'D4.2'}})
         self.assertEqual(unmapped, 1)
+
+    def test_index_stability_reorder_insertion_removal_and_guard(self):
+        from build_transit_db import verify_prefix_identity
+
+        hb, base = self._sample_inputs()
+        # Base has unsorted stops ['ST_B', 'ST_A'] + soon-removed ['ST_OLD'] at idx 2,
+        # and unsorted routes ['2', '1'] + soon-removed ['9'] at idx 2.
+        base['stops'].append(['ST_OLD', '舊站', 'Old Stop', 22.32, 114.19, 1])
+        base['routes'].append(
+            [0, '9', 'O', '1', '舊起', '舊訖', 12, [2, 1], [4.5], '1009', [[62, 400, 1200]]],
+        )
+        # Reorder hb routeList dict keys and update stop/route data,
+        # omit '9' and 'ST_OLD' (removal), and insert '3' + '0' + 'ST_NEW' + 'ST_ALPHA' (insertion).
+        hb['stopList']['ST_NEW'] = {'location': {'lat': 22.33, 'lng': 114.20}, 'name': {'zh': '新站', 'en': 'New'}}
+        hb['stopList']['ST_ALPHA'] = {'location': {'lat': 22.34, 'lng': 114.21}, 'name': {'zh': '甲站', 'en': 'Alpha'}}
+        hb['routeList'] = {
+            'z+3': {
+                'co': ['kmb'], 'route': '3', 'bound': {'kmb': 'O'}, 'serviceType': '1',
+                'orig': {'zh': '新站', 'en': 'N'}, 'dest': {'zh': '站A', 'en': 'A'},
+                'jt': 10, 'gtfsId': '1003', 'stops': {'kmb': ['ST_NEW', 'ST_A']},
+                'fares': ['5.0'], 'freq': {},
+            },
+            'a+0': {
+                'co': ['kmb'], 'route': '0', 'bound': {'kmb': 'O'}, 'serviceType': '1',
+                'orig': {'zh': '甲站', 'en': 'Alpha'}, 'dest': {'zh': '站B', 'en': 'B'},
+                'jt': 10, 'gtfsId': '1000', 'stops': {'kmb': ['ST_ALPHA', 'ST_B']},
+                'fares': ['4.0'], 'freq': {},
+            },
+            **dict(reversed(list(hb['routeList'].items()))),
+        }
+
+        out, stats = build_db(hb, base)
+        # Base prefixes are strictly preserved in original order (stale stays in place)
+        self.assertEqual([s[0] for s in out['stops'][:3]], ['ST_B', 'ST_A', 'ST_OLD'])
+        self.assertEqual([s[0] for s in out['stops'][3:]], ['ST_ALPHA', 'ST_NEW'])
+        self.assertEqual([r[1] for r in out['routes'][:3]], ['2', '1', '9'])
+        self.assertEqual([r[1] for r in out['routes'][3:]], ['0', '3'])
+        self.assertEqual(stats['stale_routes'], 1)
+        self.assertEqual(stats['stale_stops'], 1)
+        self.assertEqual(out['routes'][2][7], [2, 1])  # stale route keeps base stop indices
+        verify_prefix_identity(base, out)
+
+        # Guard rejects shifted/mismatched stop or route prefix
+        bad_stops = {**out, 'stops': [out['stops'][1], out['stops'][0], *out['stops'][2:]]}
+        with self.assertRaises(ValueError):
+            verify_prefix_identity(base, bad_stops)
+        bad_routes = {**out, 'routes': [out['routes'][1], out['routes'][0], *out['routes'][2:]]}
+        with self.assertRaises(ValueError):
+            verify_prefix_identity(base, bad_routes)
 
     def test_fare_compaction_and_fare_fixes(self):
         hb, base = self._sample_inputs()

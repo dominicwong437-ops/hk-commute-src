@@ -329,26 +329,63 @@ def remap_kmb_bbi(
     return remapped, unmapped
 
 
+def verify_prefix_identity(base: dict[str, Any], out: dict[str, Any]) -> None:
+    """Fails if any base stop or route index maps to a different stable key in out."""
+    base_stops = base.get('stops') or []
+    out_stops = out.get('stops') or []
+    if len(out_stops) < len(base_stops):
+        raise ValueError(
+            f'Stop prefix truncated: base={len(base_stops)}, out={len(out_stops)}',
+        )
+    for idx, bs in enumerate(base_stops):
+        out_sid = str(out_stops[idx][0])
+        base_sid = str(bs[0])
+        if out_sid != base_sid:
+            raise ValueError(
+                f'Stop prefix identity mismatch at idx {idx}: '
+                f'base={base_sid!r} != out={out_sid!r}',
+            )
+
+    base_routes = base.get('routes') or []
+    out_routes = out.get('routes') or []
+    if len(out_routes) < len(base_routes):
+        raise ValueError(
+            f'Route prefix truncated: base={len(base_routes)}, out={len(out_routes)}',
+        )
+    for idx, br in enumerate(base_routes):
+        out_key = stable_route_key(out_routes[idx])
+        base_key = stable_route_key(br)
+        if out_key != base_key:
+            raise ValueError(
+                f'Route prefix identity mismatch at idx {idx}: '
+                f'base={base_key!r} != out={out_key!r}',
+            )
+
+
 def build_db(
     hb: dict[str, Any],
     base: dict[str, Any],
     *,
     include_headway: bool = True,
 ) -> tuple[dict[str, Any], dict[str, int]]:
-    """Builds the deterministic hk_transit_db dict from hkbus JSON + base .bin."""
+    """Builds the index-stable hk_transit_db dict from hkbus JSON + base .bin."""
     base_stops = base['stops']
     base_routes = base['routes']
     base_lwb_routes = {str(r[1]) for r in base_routes if int(r[0]) == 3}
 
-    base_by_key = {stable_route_key(r): r for r in base_routes}
-    base_by_4key = {(int(r[0]), str(r[1]), str(r[2]), str(r[3])): r for r in base_routes}
+    base_indices_by_key: dict[tuple[int, str, str, str, str], list[int]] = {}
+    base_by_4key: dict[tuple[int, str, str, str], list[Any]] = {}
+    for idx, r in enumerate(base_routes):
+        base_indices_by_key.setdefault(stable_route_key(r), []).append(idx)
+        base_by_4key.setdefault((int(r[0]), str(r[1]), str(r[2]), str(r[3])), r)
 
     hb_stops = hb.get('stopList', {})
     hb_sdm = hb.get('serviceDayMap', {})
     hb_routes = hb.get('routeList', {})
 
-    # Collect raw route candidates from hkbus
-    built_routes_tmp: list[tuple[list[Any], list[str]]] = []
+    # Collect route updates for base indices and brand-new route candidates
+    matched_base_slots: dict[int, tuple[list[Any], list[str]]] = {}
+    new_routes_tmp: list[tuple[list[Any], list[str]]] = []
     seen_keys: set[tuple[int, str, str, str, str]] = set()
     fare_warnings: list[tuple[tuple[int, str, str, str, str], str]] = []
     new_routes_no_base_no_data = 0
@@ -382,9 +419,32 @@ def build_db(
 
         orig_zh = str((v.get('orig') or {}).get('zh') or '')
         dest_zh = str((v.get('dest') or {}).get('zh') or '')
-        jt_val = v.get('jt')
-        base_skey_match = base_by_key.get(skey)
+
+        candidate_slots = [
+            idx for idx in base_indices_by_key.get(skey, ())
+            if idx not in matched_base_slots
+        ]
+        chosen_slot: int | None = None
+        if candidate_slots:
+            if len(candidate_slots) == 1:
+                chosen_slot = candidate_slots[0]
+            else:
+                for idx in candidate_slots:
+                    br = base_routes[idx]
+                    if str(br[4]) == orig_zh and str(br[5]) == dest_zh:
+                        chosen_slot = idx
+                        break
+                if chosen_slot is None:
+                    for idx in candidate_slots:
+                        if len(base_routes[idx][7]) == len(stop_ids):
+                            chosen_slot = idx
+                            break
+                if chosen_slot is None:
+                    chosen_slot = candidate_slots[0]
+
+        base_skey_match = base_routes[chosen_slot] if chosen_slot is not None else None
         base_match = base_skey_match or base_by_4key.get((op_code, route_no, bound, service_type))
+        jt_val = v.get('jt')
         if isinstance(jt_val, (int, float)) and jt_val > 0:
             jt_min = int(round(jt_val))
         elif isinstance(jt_val, str) and jt_val.isdigit() and int(jt_val) > 0:
@@ -427,20 +487,21 @@ def build_db(
             gtfs_id,
             schedules,
         ]
-        built_routes_tmp.append((route_rec, stop_ids))
+        if chosen_slot is not None:
+            matched_base_slots[chosen_slot] = (route_rec, stop_ids)
+        else:
+            new_routes_tmp.append((route_rec, stop_ids))
 
-    # Preserve non-hkbus routes from base (tram, starFerry, extra ferry, unmatched NLB/LRT/etc.)
-    preserved_count = 0
-    for r in base_routes:
-        skey = stable_route_key(r)
-        if skey in seen_keys:
+    # Keep all base routes at exact original indices; absent/stale routes stay in place
+    ordered_routes_tmp: list[tuple[list[Any], list[str]]] = []
+    stale_routes_count = 0
+    for idx, r in enumerate(base_routes):
+        if idx in matched_base_slots:
+            ordered_routes_tmp.append(matched_base_slots[idx])
             continue
-        seen_keys.add(skey)
-        stop_ids = [str(base_stops[idx][0]) for idx in r[7] if 0 <= idx < len(base_stops)]
-        if not stop_ids:
-            continue
-        preserved_count += 1
-        scheds = [list(iv[:3]) for iv in r[10]] if len(r) > 10 else []
+        stale_routes_count += 1
+        stop_ids = [str(base_stops[s_idx][0]) for s_idx in r[7] if 0 <= s_idx < len(base_stops)]
+        scheds = [list(iv) for iv in r[10]] if len(r) > 10 else []
         route_rec = [
             int(r[0]),
             str(r[1]),
@@ -454,10 +515,10 @@ def build_db(
             str(r[9] or ''),
             scheds,
         ]
-        built_routes_tmp.append((route_rec, stop_ids))
+        ordered_routes_tmp.append((route_rec, stop_ids))
 
-    # Deterministic route ordering
-    built_routes_tmp.sort(
+    # Append brand-new routes in deterministic order after the base prefix
+    new_routes_tmp.sort(
         key=lambda item: (
             str(item[0][1]),
             int(item[0][0]),
@@ -468,19 +529,22 @@ def build_db(
             str(item[0][5]),
         )
     )
+    ordered_routes_tmp.extend(new_routes_tmp)
 
-    # Build stop table from referenced stops
-    base_stop_by_id = {str(s[0]): s for s in base_stops}
+    # Keep all base stops at exact original indices; append newly referenced stops deterministically
+    base_stop_ids = [str(s[0]) for s in base_stops]
+    base_stop_id_set = set(base_stop_ids)
     used_stop_ids: set[str] = set()
-    for _, sids in built_routes_tmp:
+    for _, sids in ordered_routes_tmp:
         used_stop_ids.update(sids)
 
-    sorted_stop_ids = sorted(used_stop_ids)
-    stop_id_to_idx = {sid: idx for idx, sid in enumerate(sorted_stop_ids)}
-    stop_masks = [0] * len(sorted_stop_ids)
+    new_stop_ids = sorted(sid for sid in used_stop_ids if sid not in base_stop_id_set)
+    ordered_stop_ids = base_stop_ids + new_stop_ids
+    stop_id_to_idx = {sid: idx for idx, sid in enumerate(ordered_stop_ids)}
+    stop_masks = [0] * len(ordered_stop_ids)
 
     final_routes: list[list[Any]] = []
-    for route_rec, sids in built_routes_tmp:
+    for route_rec, sids in ordered_routes_tmp:
         indices = [stop_id_to_idx[sid] for sid in sids]
         route_rec[7] = indices
         bit = OP_STOP_MASK.get(int(route_rec[0]), 0)
@@ -489,21 +553,26 @@ def build_db(
         final_routes.append(route_rec)
 
     final_stops: list[list[Any]] = []
-    for idx, sid in enumerate(sorted_stop_ids):
+    stale_stops_count = 0
+    for idx, sid in enumerate(ordered_stop_ids):
+        is_base = idx < len(base_stops)
+        if is_base and sid not in hb_stops:
+            stale_stops_count += 1
         if sid in hb_stops:
             hs = hb_stops[sid]
             loc = hs.get('location') or {}
             name = hs.get('name') or {}
+            mask = stop_masks[idx] or (int(base_stops[idx][5]) if is_base else 0)
             final_stops.append([
                 sid,
                 str(name.get('zh') or ''),
                 str(name.get('en') or ''),
                 float(loc.get('lat') or 0.0),
                 float(loc.get('lng') or 0.0),
-                stop_masks[idx],
+                mask,
             ])
         else:
-            bs = base_stop_by_id[sid]
+            bs = base_stops[idx]
             final_stops.append([
                 sid,
                 str(bs[1]),
@@ -526,11 +595,17 @@ def build_db(
         'kmbBbi': remapped_bbi,
         'holidays': base.get('holidays', []),
     }
+    verify_prefix_identity(base, out)
+
     disallowed_zero_fares = find_disallowed_zero_fare_routes(final_routes)
     stats = {
         'stops': len(final_stops),
         'routes': len(final_routes),
-        'preserved_routes': preserved_count,
+        'stale_routes': stale_routes_count,
+        'stale_stops': stale_stops_count,
+        'new_routes': len(new_routes_tmp),
+        'new_stops': len(new_stop_ids),
+        'preserved_routes': stale_routes_count,
         'kmb_bbi_routes': len(remapped_bbi),
         'unmapped_bbi_rules': unmapped_bbi,
         'fare_warnings_count': len(fare_warnings),
