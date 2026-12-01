@@ -773,4 +773,82 @@ void main() {
       expect(LocalPlaceIndex.normalize(e), equals(legacyNormalize(e)), reason: 'edge: $e');
     }
   });
+
+  test('distance ranking keeps exact > prefix > other and sorts closer first within tier', () async {
+    final payload = jsonEncode({
+      'schemaVersion': 1,
+      'minAppVersion': '1.0.0',
+      'places': [
+        {
+          'id': 'far_exact',
+          'zh': '試點',
+          'en': 'Far Exact',
+          'lat': 22.4000,
+          'lng': 114.2000,
+          'type': 'area', // typePriority 0
+        },
+        {
+          'id': 'far_prefix_mtr',
+          'zh': '試點站',
+          'en': 'Far Prefix Station',
+          'lat': 22.3800,
+          'lng': 114.1900,
+          'type': 'mtr', // typePriority 60
+        },
+        {
+          'id': 'near_prefix_mall',
+          'zh': '試點廣場',
+          'en': 'Near Prefix Mall',
+          'lat': 22.3018,
+          'lng': 114.1700,
+          'type': 'mall', // typePriority 40 (~200m from ref)
+        },
+        {
+          'id': 'near_sub_landmark',
+          'zh': '新試點中心',
+          'en': 'Near Sub Centre',
+          'lat': 22.3005,
+          'lng': 114.1700,
+          'type': 'landmark', // substring (~55m from ref)
+        },
+      ],
+    });
+    await LocalPlaceIndex.instance.loadFromRawForTest(payload);
+
+    // Without GPS: exact > prefix (mtr typePriority 60 before mall 40) > substring
+    final noGps = LocalPlaceIndex.mergeAndRankHits(
+      LocalPlaceIndex.instance.searchWithDetails('試點', maxResults: 12),
+      const [],
+      query: '試點',
+    );
+    expect(noGps.map((h) => h.place.id).toList(), [
+      'far_exact',
+      'far_prefix_mtr',
+      'near_prefix_mall',
+      'near_sub_landmark',
+    ]);
+
+    // With GPS at (22.3000, 114.1700): exact > prefix (near mall before far mtr) > substring
+    final withGps = LocalPlaceIndex.mergeAndRankHits(
+      LocalPlaceIndex.instance.searchWithDetails(
+        '試點',
+        maxResults: 12,
+        refLat: 22.3000,
+        refLng: 114.1700,
+      ),
+      const [],
+      query: '試點',
+      refLat: 22.3000,
+      refLng: 114.1700,
+    );
+    expect(withGps.map((h) => h.place.id).toList(), [
+      'far_exact',
+      'near_prefix_mall',
+      'far_prefix_mtr',
+      'near_sub_landmark',
+    ]);
+
+    expect(LocalPlaceIndex.formatResultDistance(199.6), '200 米');
+    expect(LocalPlaceIndex.formatResultDistance(1240), '1.2 公里');
+  });
 }

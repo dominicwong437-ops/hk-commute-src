@@ -6,6 +6,7 @@ import '../services/app_prefs.dart';
 import '../services/error_diagnostics_service.dart';
 import '../services/hk_location_search_service.dart';
 import '../services/local_place_index.dart';
+import '../services/location_service.dart';
 import '../theme/app_tokens.dart';
 
 enum _ActiveSearchField { none, origin, dest }
@@ -133,13 +134,10 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     });
   }
 
-  (double?, double?) _referenceLatLng() {
-    final gps = widget.controller.userGpsLocation;
+  (double?, double?) _gpsFixLatLng() {
+    final gps =
+        widget.controller.userGpsLocation ?? LocationService.cachedLatLng;
     if (gps != null) return (gps.latitude, gps.longitude);
-    final other = _activeField == _ActiveSearchField.origin
-        ? widget.controller.dest
-        : widget.controller.origin;
-    if (other != null) return (other.lat, other.lng);
     return (null, null);
   }
 
@@ -155,11 +153,13 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       return;
     }
 
-    final (refLat, refLng) = _referenceLatLng();
+    final (refLat, refLng) = _gpsFixLatLng();
     final localSw = Stopwatch()..start();
     final localHits = LocalPlaceIndex.instance.searchWithDetails(
       trimmed,
       maxResults: 24,
+      refLat: refLat,
+      refLng: refLng,
     );
     final collapsedLocal = LocalPlaceIndex.mergeAndRankHits(
       localHits,
@@ -186,13 +186,19 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     if (!LocalPlaceIndex.instance.isLoaded) {
       LocalPlaceIndex.instance.ensureLoaded().then((_) {
         if (!mounted || _searchCtrl.text.trim() != trimmed) return;
+        final (lat, lng) = _gpsFixLatLng();
         final refreshedHits = LocalPlaceIndex.instance.searchWithDetails(
           trimmed,
           maxResults: 24,
+          refLat: lat,
+          refLng: lng,
         );
         final collapsedRefreshed = LocalPlaceIndex.mergeAndRankHits(
           refreshedHits,
           const [],
+          query: trimmed,
+          refLat: lat,
+          refLng: lng,
           maxResults: 10,
         );
         ErrorDiagnosticsService.instance.recordLastSearchResults(
@@ -231,10 +237,13 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
           localMs: localMs,
           onlineMs: onlineSw.elapsedMilliseconds,
         );
+        final (lat, lng) = _gpsFixLatLng();
         final mergedHits = LocalPlaceIndex.mergeAndRankHits(
           localHits,
           res,
           query: trimmed,
+          refLat: lat,
+          refLng: lng,
           maxResults: 10,
         );
         ErrorDiagnosticsService.instance.recordLastSearchResults(
@@ -255,14 +264,19 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     final trimmed = q.trim();
     if (trimmed.length < 2) return;
     _geoSession.cancel();
+    final (refLat, refLng) = _gpsFixLatLng();
     final localHits = LocalPlaceIndex.instance.searchWithDetails(
       trimmed,
       maxResults: 24,
+      refLat: refLat,
+      refLng: refLng,
     );
     final collapsedLocal = LocalPlaceIndex.mergeAndRankHits(
       localHits,
       const [],
       query: trimmed,
+      refLat: refLat,
+      refLng: refLng,
       maxResults: 10,
     );
     final local = collapsedLocal.map((h) => h.place).toList(growable: false);
@@ -278,10 +292,13 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       landsDepartmentOnly: false,
     );
     if (!mounted) return;
+    final (lat, lng) = _gpsFixLatLng();
     final mergedHits = LocalPlaceIndex.mergeAndRankHits(
       localHits,
       res,
       query: trimmed,
+      refLat: lat,
+      refLng: lng,
       maxResults: 10,
     );
     ErrorDiagnosticsService.instance.recordLastSearchResults(
@@ -1118,58 +1135,86 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
             else
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 240),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  padding: EdgeInsets.zero,
-                  itemCount: suggestions.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, idx) {
-                    final p = suggestions[idx];
-                    final color = _colorForPlace(p);
-                    return ListTile(
-                      dense: true,
-                      visualDensity: VisualDensity.compact,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 2),
-                      leading: CircleAvatar(
-                        radius: 15,
-                        backgroundColor: color.withValues(alpha: 0.14),
-                        child: Icon(_iconForPlace(p), color: color, size: 16),
-                      ),
-                      title: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              p.nameZh,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                child: Builder(
+                  builder: (context) {
+                    final (gpsLat, gpsLng) = _gpsFixLatLng();
+                    final tokens = AppTokens.of(context);
+                    return ListView.separated(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      itemCount: suggestions.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, idx) {
+                        final p = suggestions[idx];
+                        final color = _colorForPlace(p);
+                        final String? distText = (gpsLat != null && gpsLng != null)
+                            ? LocalPlaceIndex.formatResultDistance(
+                                LocalPlaceIndex.distanceMeters(
+                                  gpsLat,
+                                  gpsLng,
+                                  p.lat,
+                                  p.lng,
+                                ),
+                              )
+                            : null;
+                        return ListTile(
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 2),
+                          leading: CircleAvatar(
+                            radius: 15,
+                            backgroundColor: color.withValues(alpha: 0.14),
+                            child: Icon(_iconForPlace(p), color: color, size: 16),
                           ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: color.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              _badgeForPlace(p),
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w600,
-                                color: color,
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  p.nameZh,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (distText != null) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  distText,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: tokens.muted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: color.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  _badgeForPlace(p),
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: color,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
                       subtitle: Text(
                         p.nameEn.isNotEmpty &&
                                 !p.subtitle
@@ -1182,6 +1227,8 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                         style: const TextStyle(fontSize: 11),
                       ),
                       onTap: () => _selectInlinePlace(p),
+                    );
+                      },
                     );
                   },
                 ),

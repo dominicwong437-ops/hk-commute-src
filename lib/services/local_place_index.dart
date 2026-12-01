@@ -597,9 +597,39 @@ class LocalPlaceIndex {
     return bytes;
   }
 
+  /// Coarse match-tier bucket for distance tie-breaking: exact > prefix > other.
+  static int matchTierRank(String tier) {
+    switch (tier) {
+      case 'exact':
+      case 'alias-exact':
+      case 'online-exact':
+        return 3;
+      case 'prefix':
+      case 'alias-prefix':
+      case 'online-prefix':
+        return 2;
+      default:
+        return 1;
+    }
+  }
+
+  /// Formats distance in meters as 「N 米」 (<1000 m) or 「N.N 公里」 (>=1000 m).
+  static String formatResultDistance(double meters) {
+    final m = meters.round();
+    if (m >= 1000) {
+      return '${(m / 1000.0).toStringAsFixed(1)} 公里';
+    }
+    return '$m 米';
+  }
+
   /// Searches the in-memory index synchronously and returns detailed hits
   /// including type, source, match tier, and final score.
-  List<PlaceSearchHit> searchWithDetails(String query, {int maxResults = 12}) {
+  List<PlaceSearchHit> searchWithDetails(
+    String query, {
+    int maxResults = 12,
+    double? refLat,
+    double? refLng,
+  }) {
     final q = normalize(query);
     if (q.isEmpty || _entries.isEmpty) {
       _lastScannedCount = 0;
@@ -624,7 +654,19 @@ class LocalPlaceIndex {
     }
     _lastScannedCount = scanned;
 
-    scored.sort((a, b) => b.score.compareTo(a.score));
+    if (refLat != null && refLng != null) {
+      scored.sort((a, b) {
+        final tierCmp = matchTierRank(b.tier).compareTo(matchTierRank(a.tier));
+        if (tierCmp != 0) return tierCmp;
+        final da = _haversineMeters(refLat, refLng, a.place.lat, a.place.lng);
+        final db = _haversineMeters(refLat, refLng, b.place.lat, b.place.lng);
+        final distCmp = da.compareTo(db);
+        if (distCmp != 0) return distCmp;
+        return b.score.compareTo(a.score);
+      });
+    } else {
+      scored.sort((a, b) => b.score.compareTo(a.score));
+    }
     if (scored.length > maxResults) {
       return scored.take(maxResults).toList(growable: false);
     }
@@ -1021,6 +1063,14 @@ class LocalPlaceIndex {
 
     final all = <PlaceSearchHit>[...local, ...scoredOnline];
     all.sort((a, b) {
+      if (refLat != null && refLng != null) {
+        final tierCmp = matchTierRank(b.tier).compareTo(matchTierRank(a.tier));
+        if (tierCmp != 0) return tierCmp;
+        final da = _haversineMeters(refLat, refLng, a.place.lat, a.place.lng);
+        final db = _haversineMeters(refLat, refLng, b.place.lat, b.place.lng);
+        final distCmp = da.compareTo(db);
+        if (distCmp != 0) return distCmp;
+      }
       final cmp = b.score.compareTo(a.score);
       if (cmp != 0) return cmp;
       if (a.source == 'local' && b.source != 'local') return -1;
@@ -1174,6 +1224,22 @@ class LocalPlaceIndex {
       result.add(h);
     }
 
+    if (refLat != null && refLng != null) {
+      result.sort((a, b) {
+        final tierCmp = matchTierRank(b.tier).compareTo(matchTierRank(a.tier));
+        if (tierCmp != 0) return tierCmp;
+        final da = _haversineMeters(refLat, refLng, a.place.lat, a.place.lng);
+        final db = _haversineMeters(refLat, refLng, b.place.lat, b.place.lng);
+        final distCmp = da.compareTo(db);
+        if (distCmp != 0) return distCmp;
+        final cmp = b.score.compareTo(a.score);
+        if (cmp != 0) return cmp;
+        if (a.source == 'local' && b.source != 'local') return -1;
+        if (b.source == 'local' && a.source != 'local') return 1;
+        return 0;
+      });
+    }
+
     return result;
   }
 
@@ -1201,6 +1267,14 @@ class LocalPlaceIndex {
     }
     return merged;
   }
+
+  static double distanceMeters(
+    double lat1,
+    double lng1,
+    double lat2,
+    double lng2,
+  ) =>
+      _haversineMeters(lat1, lng1, lat2, lng2);
 
   static double _haversineMeters(
     double lat1,
