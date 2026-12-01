@@ -215,7 +215,25 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   final ScrollController _scrollCtrl = ScrollController();
   final ScrollController _resultsScrollCtrl = ScrollController();
   DbRoute? _selectedRoute;
-  late RouteOperatorFilter _operatorFilter;
+  static const List<RouteOperatorFilter> _modeFilters = [
+    RouteOperatorFilter.kmb,
+    RouteOperatorFilter.ctb,
+    RouteOperatorFilter.nlb,
+    RouteOperatorFilter.gmb,
+    RouteOperatorFilter.mtr,
+    RouteOperatorFilter.tram,
+    RouteOperatorFilter.ferry,
+  ];
+  late Set<RouteOperatorFilter> _selectedOperators;
+
+  bool get _allOperatorsSelected =>
+      _selectedOperators.length == _modeFilters.length;
+
+  bool _matchesSelectedOperators(TransportMode mode) {
+    if (_selectedOperators.isEmpty) return false;
+    if (_allOperatorsSelected) return RouteOperatorFilter.all.matches(mode);
+    return _selectedOperators.any((op) => op.matches(mode));
+  }
   List<_RouteSearchEntry> _resultEntries = [];
   final Map<String, String> _preferredBoundByKey = {};
 
@@ -229,7 +247,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   @override
   void initState() {
     super.initState();
-    _operatorFilter = widget.initialOperatorFilter;
+    _selectedOperators = widget.initialOperatorFilter == RouteOperatorFilter.all
+        ? Set<RouteOperatorFilter>.from(_modeFilters)
+        : {widget.initialOperatorFilter};
     if (widget.initialQuery != null) {
       _ctrl.text = widget.initialQuery!;
     }
@@ -390,7 +410,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final q = query.trim().toLowerCase();
     final scored = <(DbRoute, int)>[];
     for (final r in source) {
-      if (!_operatorFilter.matches(r.mode)) continue;
+      if (!_matchesSelectedOperators(r.mode)) continue;
       final rNo = r.routeNo.toLowerCase();
       final orig = r.origZh.toLowerCase();
       final dest = r.destZh.toLowerCase();
@@ -571,10 +591,12 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     if (overrideRoutes == null && !db.isLoaded) return;
 
     final Iterable<DbRoute> raw;
-    if (overrideRoutes != null) {
+    if (_selectedOperators.isEmpty) {
+      raw = const [];
+    } else if (overrideRoutes != null) {
       raw = _filterOverrideRoutes(overrideRoutes, _ctrl.text);
     } else {
-      final searchLimit = _operatorFilter == RouteOperatorFilter.all
+      final searchLimit = _allOperatorsSelected
           ? 240
           : (db.routes.isEmpty ? 240 : db.routes.length);
       raw = db
@@ -583,7 +605,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             modeFilter: null,
             limit: searchLimit,
           )
-          .where((r) => _operatorFilter.matches(r.mode));
+          .where((r) => _matchesSelectedOperators(r.mode));
     }
 
     final nextEntries = _mergeDirectionEntries(raw, db);
@@ -747,15 +769,33 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final op in RouteOperatorFilter.values)
+                    _OperatorFilterChip(
+                      label: RouteOperatorFilter.all.label,
+                      swatchColor: RouteOperatorFilter.all.swatchColor,
+                      selected: _allOperatorsSelected,
+                      tokens: t,
+                      onTap: () {
+                        if (_allOperatorsSelected) {
+                          _selectedOperators.clear();
+                        } else {
+                          _selectedOperators =
+                              Set<RouteOperatorFilter>.from(_modeFilters);
+                        }
+                        _search();
+                      },
+                    ),
+                    for (final op in _modeFilters)
                       _OperatorFilterChip(
                         label: op.label,
                         swatchColor: op.swatchColor,
-                        selected: _operatorFilter == op,
+                        selected: _selectedOperators.contains(op),
                         tokens: t,
                         onTap: () {
-                          if (_operatorFilter == op) return;
-                          _operatorFilter = op;
+                          if (_selectedOperators.contains(op)) {
+                            _selectedOperators.remove(op);
+                          } else {
+                            _selectedOperators.add(op);
+                          }
                           _search();
                         },
                       ),

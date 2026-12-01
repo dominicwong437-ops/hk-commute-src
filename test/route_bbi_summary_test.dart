@@ -883,6 +883,113 @@ void main() {
       closeTo(offsetBefore, 1.0),
     );
   });
+
+  testWidgets('RouteSearchTab 全部 chip toggles all <-> none and lights up only when all modes selected', (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+
+    const stops = [
+      DbStop(idx: 0, stopId: 'S0', nameZh: '總站A', nameEn: 'A', lat: 22.30, lng: 114.17, mask: 1),
+      DbStop(idx: 1, stopId: 'S1', nameZh: '總站B', nameEn: 'B', lat: 22.31, lng: 114.18, mask: 2),
+    ];
+    const routes = [
+      DbRoute(
+        idx: 0,
+        opCode: 0,
+        mode: TransportMode.kmb,
+        routeNo: '1',
+        bound: 'O',
+        serviceType: '1',
+        origZh: '九巴起點',
+        destZh: '九巴終點',
+        jtMin: 20,
+        stopIndices: [0, 1],
+        fares: [5.0],
+        gtfsId: 'KMB_1',
+      ),
+      DbRoute(
+        idx: 1,
+        opCode: 1,
+        mode: TransportMode.ctb,
+        routeNo: '2',
+        bound: 'O',
+        serviceType: '1',
+        origZh: '城巴起點',
+        destZh: '城巴終點',
+        jtMin: 20,
+        stopIndices: [1, 0],
+        fares: [6.0],
+        gtfsId: 'CTB_2',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: _noopPick,
+            overrideRoutes: routes,
+            overrideStops: stops,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    Color chipBg(String label) {
+      final container = tester.widget<Container>(
+        find.ancestor(
+          of: find.text(label),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).borderRadius ==
+                    BorderRadius.circular(17),
+          ),
+        ),
+      );
+      return (container.decoration! as BoxDecoration).color!;
+    }
+
+    // Initially all modes selected -> 全部 is ON and both routes show.
+    expect(chipBg('全部'), AppTokens.light.ink);
+    expect(chipBg('九巴'), AppTokens.light.ink);
+    expect(find.text('2 條結果'), findsOneWidget);
+
+    // Tap 全部 when all selected -> deselects all, shows empty-state text.
+    await tester.tap(find.text('全部'));
+    await tester.pump();
+    expect(chipBg('全部'), AppTokens.light.surface);
+    expect(chipBg('九巴'), AppTokens.light.surface);
+    expect(chipBg('城巴'), AppTokens.light.surface);
+    expect(find.text('0 條結果'), findsOneWidget);
+    expect(find.text('找不到符合的路線，請嘗試其他路線號或總站名'), findsOneWidget);
+
+    // Tap 全部 when none selected -> selects all again.
+    await tester.tap(find.text('全部'));
+    await tester.pump();
+    expect(chipBg('全部'), AppTokens.light.ink);
+    expect(chipBg('九巴'), AppTokens.light.ink);
+    expect(find.text('2 條結果'), findsOneWidget);
+
+    // Deselect 九巴 -> 全部 turns OFF (only ON when all modes selected); tapping 全部 re-selects all.
+    await tester.tap(find.text('九巴').first);
+    await tester.pump();
+    expect(chipBg('全部'), AppTokens.light.surface);
+    expect(chipBg('九巴'), AppTokens.light.surface);
+    expect(chipBg('城巴'), AppTokens.light.ink);
+    expect(find.text('1 條結果'), findsOneWidget);
+
+    await tester.tap(find.text('全部'));
+    await tester.pump();
+    expect(chipBg('全部'), AppTokens.light.ink);
+    expect(chipBg('九巴'), AppTokens.light.ink);
+    expect(find.text('2 條結果'), findsOneWidget);
+  });
 }
 
 void _noopPick(TransitPlace _, bool _) {}
