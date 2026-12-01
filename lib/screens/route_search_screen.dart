@@ -5,17 +5,182 @@ import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
 import '../services/transit_database.dart';
+import '../theme/app_tokens.dart';
 import '../widgets/transport_mode_pattern.dart';
 import 'route_detail_screen.dart';
+
+/// Single-select operator filter for [RouteSearchTab].
+/// 龍運 (`TransportMode.lwb`) is included only under [all].
+enum RouteOperatorFilter {
+  all,
+  kmb,
+  ctb,
+  nlb,
+  gmb,
+  mtr,
+  tram,
+  ferry,
+}
+
+extension RouteOperatorFilterX on RouteOperatorFilter {
+  String get label {
+    switch (this) {
+      case RouteOperatorFilter.all:
+        return '全部';
+      case RouteOperatorFilter.kmb:
+        return '九巴';
+      case RouteOperatorFilter.ctb:
+        return '城巴';
+      case RouteOperatorFilter.nlb:
+        return '嶼巴';
+      case RouteOperatorFilter.gmb:
+        return '專線小巴';
+      case RouteOperatorFilter.mtr:
+        return '港鐵';
+      case RouteOperatorFilter.tram:
+        return '電車';
+      case RouteOperatorFilter.ferry:
+        return '渡輪';
+    }
+  }
+
+  Color? get swatchColor {
+    switch (this) {
+      case RouteOperatorFilter.all:
+        return null;
+      case RouteOperatorFilter.kmb:
+        return OperatorColors.kmb;
+      case RouteOperatorFilter.ctb:
+        return OperatorColors.ctb;
+      case RouteOperatorFilter.nlb:
+        return OperatorColors.nlb;
+      case RouteOperatorFilter.gmb:
+        return OperatorColors.gmb;
+      case RouteOperatorFilter.mtr:
+        return OperatorColors.mtrBrand;
+      case RouteOperatorFilter.tram:
+        return OperatorColors.tram;
+      case RouteOperatorFilter.ferry:
+        return OperatorColors.ferry;
+    }
+  }
+
+  bool matches(TransportMode mode) {
+    switch (this) {
+      case RouteOperatorFilter.all:
+        return mode != TransportMode.walk;
+      case RouteOperatorFilter.kmb:
+        return mode == TransportMode.kmb || mode == TransportMode.kmbCtb;
+      case RouteOperatorFilter.ctb:
+        return mode == TransportMode.ctb || mode == TransportMode.kmbCtb;
+      case RouteOperatorFilter.nlb:
+        return mode == TransportMode.nlb;
+      case RouteOperatorFilter.gmb:
+        return mode == TransportMode.gmb;
+      case RouteOperatorFilter.mtr:
+        return mode == TransportMode.mtr ||
+            mode == TransportMode.lrt ||
+            mode == TransportMode.mtrBus;
+      case RouteOperatorFilter.tram:
+        return mode == TransportMode.tram;
+      case RouteOperatorFilter.ferry:
+        return mode == TransportMode.ferry || mode == TransportMode.starFerry;
+    }
+  }
+}
+
+Color _routeOperatorBg(DbRoute r) {
+  switch (r.mode) {
+    case TransportMode.kmb:
+    case TransportMode.kmbCtb:
+      return OperatorColors.kmb;
+    case TransportMode.ctb:
+      return OperatorColors.ctb;
+    case TransportMode.lwb:
+      return OperatorColors.lwb;
+    case TransportMode.nlb:
+      return OperatorColors.nlb;
+    case TransportMode.gmb:
+      return OperatorColors.gmb;
+    case TransportMode.mtr:
+      return AppTokens.mtrLineColor(r.routeNo);
+    case TransportMode.lrt:
+      return AppTokens.mtrLineColor('LRT');
+    case TransportMode.mtrBus:
+      return OperatorColors.mtrBrand;
+    case TransportMode.tram:
+      return OperatorColors.tram;
+    case TransportMode.ferry:
+    case TransportMode.starFerry:
+      return OperatorColors.ferry;
+    case TransportMode.walk:
+      return OperatorColors.walkDash;
+  }
+}
+
+Color _routeOperatorFg(DbRoute r) {
+  switch (r.mode) {
+    case TransportMode.kmb:
+    case TransportMode.kmbCtb:
+      return OperatorColors.onKmb;
+    case TransportMode.ctb:
+      return OperatorColors.onCtb;
+    case TransportMode.lwb:
+      return OperatorColors.onLwb;
+    case TransportMode.nlb:
+      return OperatorColors.onNlb;
+    case TransportMode.gmb:
+      return OperatorColors.onGmb;
+    case TransportMode.mtr:
+      return AppTokens.mtrLineOnColor(r.routeNo);
+    case TransportMode.lrt:
+      return AppTokens.mtrLineOnColor('LRT');
+    case TransportMode.mtrBus:
+      return OperatorColors.onMtrBrand;
+    case TransportMode.tram:
+      return OperatorColors.onTram;
+    case TransportMode.ferry:
+    case TransportMode.starFerry:
+      return OperatorColors.onFerry;
+    case TransportMode.walk:
+      return const Color(0xFFFFFFFF);
+  }
+}
+
+String _shortRouteTerminus(String raw) {
+  var s = PlaceNames.instance.display(raw).trim();
+  for (final suffix in const ['公共運輸交匯處', '巴士總站', '總站', '碼頭']) {
+    if (s.endsWith(suffix) && s.length > suffix.length + 1) {
+      s = s.substring(0, s.length - suffix.length);
+    }
+  }
+  return s;
+}
 
 class RouteSearchTab extends StatefulWidget {
   final LatLng? userGpsLocation;
   final void Function(TransitPlace place, bool isOrigin) onPickPlaceForPlanner;
+  final String? initialQuery;
+  final RouteOperatorFilter initialOperatorFilter;
+  final List<DbRoute>? overrideRoutes;
+  final List<DbStop>? overrideStops;
+  final Map<int, Map<int, String>>? overrideKmbBbi;
+  final Map<int, List<EtaEntry>>? overrideStopEtas;
+  final int? overrideNearestStopPos;
+  final int? overrideNearestWalkMin;
 
   const RouteSearchTab({
     super.key,
     required this.userGpsLocation,
     required this.onPickPlaceForPlanner,
+    this.initialQuery,
+    this.initialOperatorFilter = RouteOperatorFilter.all,
+    this.overrideRoutes,
+    this.overrideStops,
+    this.overrideKmbBbi,
+    this.overrideStopEtas,
+    this.overrideNearestStopPos,
+    this.overrideNearestWalkMin,
   });
 
   @override
@@ -27,13 +192,17 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   final ScrollController _scrollCtrl = ScrollController();
   final GlobalKey _lastTappedKey = GlobalKey();
   DbRoute? _lastTappedRoute;
-  TransportMode? _modeFilter;
-  bool _favoritesOnly = false;
+  DbRoute? _selectedRoute;
+  late RouteOperatorFilter _operatorFilter;
   List<DbRoute> _results = [];
 
   @override
   void initState() {
     super.initState();
+    _operatorFilter = widget.initialOperatorFilter;
+    if (widget.initialQuery != null) {
+      _ctrl.text = widget.initialQuery!;
+    }
     AppPrefs.instance.addListener(_onPrefsChanged);
     _search();
   }
@@ -52,38 +221,71 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     }
   }
 
+  List<DbRoute> _filterOverrideRoutes(List<DbRoute> source, String query) {
+    final q = query.trim().toLowerCase();
+    final scored = <(DbRoute, int)>[];
+    for (final r in source) {
+      if (!_operatorFilter.matches(r.mode)) continue;
+      final rNo = r.routeNo.toLowerCase();
+      final orig = r.origZh.toLowerCase();
+      final dest = r.destZh.toLowerCase();
+      if (q.isEmpty) {
+        scored.add((r, r.serviceType == '1' ? 100 : 10));
+        continue;
+      }
+      int score = 0;
+      if (rNo == q) {
+        score = 1000;
+      } else if (rNo.startsWith(q)) {
+        score = 600;
+      } else if (rNo.contains(q)) {
+        score = 350;
+      } else if (orig.contains(q) || dest.contains(q)) {
+        score = 200;
+      }
+      if (score > 0) {
+        if (r.serviceType == '1') score += 40;
+        scored.add((r, score));
+      }
+    }
+    scored.sort((a, b) {
+      if (b.$2 != a.$2) return b.$2.compareTo(a.$2);
+      return a.$1.routeNo.compareTo(b.$1.routeNo);
+    });
+    return scored.map((e) => e.$1).toList();
+  }
+
   void _search() {
+    final overrideRoutes = widget.overrideRoutes;
     final db = TransitDatabase.instance;
-    if (!db.isLoaded) return;
+    if (overrideRoutes == null && !db.isLoaded) return;
+
+    final Iterable<DbRoute> raw;
+    if (overrideRoutes != null) {
+      raw = _filterOverrideRoutes(overrideRoutes, _ctrl.text);
+    } else {
+      final searchLimit = _operatorFilter == RouteOperatorFilter.all
+          ? 240
+          : (db.routes.isEmpty ? 240 : db.routes.length);
+      raw = db
+          .searchRoutes(
+            _ctrl.text,
+            modeFilter: null,
+            limit: searchLimit,
+          )
+          .where((r) => _operatorFilter.matches(r.mode));
+    }
+
+    final nextResults = TransitDatabase.dedupeRoutes(raw)
+        .map((e) => e.primary)
+        .take(120)
+        .toList();
+
     setState(() {
-      if (_favoritesOnly) {
-        final favKeys =
-            AppPrefs.instance.favoriteRoutes.map((e) => e.key).toSet();
-        final q = _ctrl.text.trim().toLowerCase();
-        // Legacy favorited MTR routes (opCode == 2) remain visible in Favorites without error.
-        final matched = db.routes.where((r) {
-          final k = '${r.opCode}|${r.routeNo}|${r.bound}|${r.serviceType}';
-          if (!favKeys.contains(k)) return false;
-          if (q.isEmpty) return true;
-          return r.routeNo.toLowerCase().contains(q) ||
-              r.origZh.toLowerCase().contains(q) ||
-              r.destZh.toLowerCase().contains(q);
-        });
-        _results = TransitDatabase.dedupeRoutes(matched)
-            .map((e) => e.primary)
-            .toList();
-      } else {
-        final raw = db
-            .searchRoutes(
-              _ctrl.text,
-              modeFilter: _modeFilter,
-              limit: 240,
-            )
-            .where((r) => r.mode != TransportMode.mtr);
-        _results = TransitDatabase.dedupeRoutes(raw)
-            .map((e) => e.primary)
-            .take(120)
-            .toList();
+      _results = nextResults;
+      if (_selectedRoute == null ||
+          !nextResults.any((r) => r.idx == _selectedRoute!.idx)) {
+        _selectedRoute = nextResults.isNotEmpty ? nextResults.first : null;
       }
     });
   }
@@ -92,141 +294,180 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   Widget build(BuildContext context) {
     final db = TransitDatabase.instance;
     final nowHk = TransitDatabase.nowHongKong();
+    final t = AppTokens.of(context);
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-          child: TextField(
-            controller: _ctrl,
-            onChanged: (_) => _search(),
-            decoration: InputDecoration(
-              hintText: AppStrings.routeSearchHint,
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _ctrl.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        _ctrl.clear();
-                        _search();
-                      },
-                    )
-                  : null,
-              isDense: true,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+    return Material(
+      color: t.canvas,
+      child: Column(
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: t.surface,
+              border: Border(
+                bottom: BorderSide(color: t.border, width: 1),
               ),
             ),
-          ),
-        ),
-        ShaderMask(
-          shaderCallback: (Rect bounds) {
-            return const LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [Colors.white, Colors.white, Colors.transparent],
-              stops: [0.0, 0.90, 1.0],
-            ).createShader(bounds);
-          },
-          blendMode: BlendMode.dstIn,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(14, 4, 28, 4),
-            child: Row(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                FilterChip(
-                  avatar: Icon(
-                    Icons.star,
-                    size: 15,
-                    color: _favoritesOnly ? null : Colors.amber.shade700,
+                Container(
+                  height: 48,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: t.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: t.ink, width: 1.5),
                   ),
-                  label: Text(
-                    AppStrings.favoritesChip(AppPrefs.instance.favoriteRoutes.length),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  selected: _favoritesOnly,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) {
-                    _favoritesOnly = !_favoritesOnly;
-                    if (_favoritesOnly) _modeFilter = null;
-                    _search();
-                  },
-                ),
-                const SizedBox(width: 6),
-                FilterChip(
-                  label: Text(
-                    AppStrings.allRoutesChip(
-                      TransitDatabase.dedupeRoutes(
-                        db.routes.where(
-                            (r) => r.mode != TransportMode.mtr),
-                      ).length,
-                    ),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  selected: !_favoritesOnly && _modeFilter == null,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) {
-                    _favoritesOnly = false;
-                    _modeFilter = null;
-                    _search();
-                  },
-                ),
-                const SizedBox(width: 6),
-                for (final m in [
-                  TransportMode.kmb,
-                  TransportMode.ctb,
-                  TransportMode.lwb,
-                  TransportMode.gmb,
-                  TransportMode.lrt,
-                  TransportMode.mtrBus,
-                  TransportMode.nlb,
-                  TransportMode.starFerry,
-                  TransportMode.ferry,
-                  TransportMode.tram,
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: FilterChip(
-                      label: Text(
-                        m.label,
-                        style: const TextStyle(fontSize: 12),
+                  child: Row(
+                    children: [
+                      Icon(Icons.search, size: 20, color: t.ink),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _ctrl,
+                          onChanged: (_) => _search(),
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            color: t.ink,
+                          ),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            border: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                            hintText: AppStrings.routeSearchHint,
+                            hintStyle: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w400,
+                              color: t.muted,
+                            ),
+                          ),
+                        ),
                       ),
-                      selected: !_favoritesOnly && _modeFilter == m,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) {
-                        _favoritesOnly = false;
-                        _modeFilter = m;
-                        _search();
+                      const SizedBox(width: 8),
+                      Text(
+                        '${_results.length} 條結果',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: t.muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final op in RouteOperatorFilter.values)
+                      _OperatorFilterChip(
+                        label: op.label,
+                        swatchColor: op.swatchColor,
+                        selected: _operatorFilter == op,
+                        tokens: t,
+                        onTap: () {
+                          if (_operatorFilter == op) return;
+                          _operatorFilter = op;
+                          _search();
+                        },
+                      ),
+                  ],
+                ),
+                if (_results.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 44,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _results.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (context, i) {
+                        final r = _results[i];
+                        final selected = _selectedRoute?.idx == r.idx;
+                        final sep = r.isCircular ? '⟳' : '→';
+                        final shortLabel =
+                            '${_shortRouteTerminus(r.origZh)} $sep ${_shortRouteTerminus(r.destZh)}';
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => setState(() => _selectedRoute = r),
+                          child: Container(
+                            height: 44,
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: t.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: selected ? t.ink : t.border,
+                                width: selected ? 2 : 1,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _routeOperatorBg(r),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    r.mode == TransportMode.mtr
+                                        ? db.routeDisplayName(r)
+                                        : r.routeNo,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w900,
+                                      color: _routeOperatorFg(r),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  shortLabel,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: selected ? t.ink : t.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
                       },
                     ),
                   ),
+                ],
               ],
             ),
           ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: _results.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          _favoritesOnly
-                              ? AppStrings.emptyFavoriteRoutes
-                              : AppStrings.emptySearchRoutes,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.grey),
+          Expanded(
+            child: _results.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            AppStrings.emptySearchRoutes,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: t.muted),
+                          ),
                         ),
-                      ),
-                    )
-                  : ListView.separated(
-                      controller: _scrollCtrl,
-                      padding: EdgeInsets.only(
-                        bottom: MediaQuery.paddingOf(context).bottom + 12,
-                      ),
-                      itemCount: _results.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (context, idx) {
+                      )
+                    : ListView.separated(
+                        controller: _scrollCtrl,
+                        padding: EdgeInsets.only(
+                          bottom: MediaQuery.paddingOf(context).bottom + 12,
+                        ),
+                        itemCount: _results.length,
+                        separatorBuilder: (_, _) =>
+                            Divider(height: 1, color: t.divider),
+                        itemBuilder: (context, idx) {
                         final r = _results[idx];
                         final fullFare = r.fares.isNotEmpty ? r.fares.first : 0.0;
                         final running = db.isRouteOperating(r, nowHk);
@@ -399,8 +640,69 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                         );
                       },
                     ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OperatorFilterChip extends StatelessWidget {
+  const _OperatorFilterChip({
+    required this.label,
+    required this.swatchColor,
+    required this.selected,
+    required this.tokens,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color? swatchColor;
+  final bool selected;
+  final AppPaletteTokens tokens;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(17),
+      onTap: onTap,
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? tokens.ink : tokens.surface,
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(
+            color: selected ? tokens.ink : tokens.borderStrong,
+            width: selected ? 1.5 : 1,
+          ),
         ),
-      ],
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (swatchColor != null) ...[
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: swatchColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                color: selected ? tokens.surface : tokens.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
