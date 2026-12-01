@@ -279,6 +279,54 @@ class RouteOptionCard extends StatelessWidget {
     return disp.isNotEmpty ? disp : leg.routeNo;
   }
 
+  static String shortFerryLineName(RouteLeg leg) {
+    final rawNo = leg.routeNo.trim();
+    if (rawNo.endsWith('線') && rawNo.length <= 6) return rawNo;
+
+    const knownLines = [
+      ('長洲', '長洲線'),
+      ('新興海傍街長', '長洲線'),
+      ('榕樹灣', '榕樹灣線'),
+      ('索罟灣', '索罟灣線'),
+      ('坪洲', '坪洲線'),
+      ('露坪街坪洲', '坪洲線'),
+      ('梅窩', '梅窩線'),
+      ('愉景灣', '愉景灣線'),
+      ('珀麗灣', '珀麗灣線'),
+      ('遊艇徑', '芝麻灣線'),
+      ('芝麻灣', '芝麻灣線'),
+      ('大澳', '大澳線'),
+      ('沙螺灣', '沙螺灣線'),
+      ('東涌', '東涌線'),
+      ('香港仔', '香港仔線'),
+      ('三家村', '三家村線'),
+      ('西灣河', '西灣河線'),
+      ('觀塘', '觀塘線'),
+      ('紅磡', '紅磡線'),
+      ('北角', '北角線'),
+      ('九龍城', '九龍城線'),
+      ('尖沙咀', '尖沙咀線'),
+      ('灣仔', '灣仔線'),
+      ('中環', '中環線'),
+      ('荃灣', '荃灣線'),
+      ('屯門', '屯門線'),
+    ];
+    final candidates = [
+      leg.toName.trim(),
+      leg.routeDisplay.split('-').last.trim(),
+      rawNo.split('-').last.trim(),
+    ];
+    for (final text in candidates) {
+      if (text.isEmpty) continue;
+      for (final (key, label) in knownLines) {
+        if (text.contains(key)) return label;
+      }
+    }
+    final disp = leg.routeDisplay.trim();
+    if (disp.endsWith('線') && disp.length <= 6) return disp;
+    return leg.mode.label;
+  }
+
   int _legMinutesForStrip(RouteLeg leg, DateTime depTime) {
     if (leg.mode == TransportMode.walk) {
       return leg.walkMin ?? leg.durationMin;
@@ -799,8 +847,7 @@ class RouteOptionCard extends StatelessWidget {
         summaryParts.add('${leg.routeDisplay}$mins分');
       } else if (leg.mode == TransportMode.ferry ||
           leg.mode == TransportMode.starFerry) {
-        final cls = ferryClassLabel(controller.ferryClassForLeg(route.id, leg));
-        summaryParts.add('$cls$mins分');
+        summaryParts.add('${shortFerryLineName(leg)}$mins分');
       } else {
         summaryParts.add('${leg.mode.label}${leg.routeNo}共$mins分');
       }
@@ -968,10 +1015,9 @@ class RouteOptionCard extends StatelessWidget {
       belowLabel = leg.routeDisplay.isNotEmpty ? leg.routeDisplay : shortFallback;
     } else if (leg.mode == TransportMode.ferry ||
         leg.mode == TransportMode.starFerry) {
-      final clsLabel =
-          ferryClassLabel(controller.ferryClassForLeg(route.id, leg));
-      primaryText = '$clsLabel $minutes 分';
-      shortFallback = clsLabel;
+      final lineName = shortFerryLineName(leg);
+      primaryText = '$lineName $minutes 分';
+      shortFallback = lineName;
       belowLabel = primaryText;
     } else {
       primaryText = leg.routeNo;
