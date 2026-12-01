@@ -158,6 +158,7 @@ void main() {
           durationMin: 40,
           rideMin: 40,
           adultFare: 12.2,
+          fullAdultFare: 17.7,
           note: '',
         ),
       ],

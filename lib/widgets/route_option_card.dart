@@ -565,15 +565,44 @@ class RouteOptionCard extends StatelessWidget {
                               textAlign: TextAlign.end,
                             )
                           else
-                            Text(
-                              fareText,
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: tokens.muted,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures()
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (route.hasSectionFare) ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      border: Border.all(
+                                        color: tokens.border,
+                                        width: 1,
+                                      ),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      '分段',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: tokens.muted,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
                                 ],
-                              ),
+                                Text(
+                                  fareText,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: tokens.muted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                         ],
                       ),
@@ -984,7 +1013,7 @@ class RouteOptionCard extends StatelessWidget {
               width: 8,
               height: 8,
               decoration: BoxDecoration(
-                color: firstEta != null ? tokens.positive : tokens.muted,
+                color: firstEta != null ? tokens.positive : tokens.borderStrong,
                 shape: BoxShape.circle,
               ),
             ),
