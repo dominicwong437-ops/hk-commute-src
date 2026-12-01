@@ -69,6 +69,8 @@ class NearbyMapTab extends StatefulWidget {
   State<NearbyMapTab> createState() => _NearbyMapTabState();
 }
 
+enum _MapPanelSnap { collapsed, half, full }
+
 class _NearbyMapTabState extends State<NearbyMapTab>
     with WidgetsBindingObserver {
   static const MapMarkerConfig _markerConfig = MapMarkerConfig();
@@ -84,6 +86,9 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   bool _isAppResumed = true;
   bool _locating = false;
   late int _bottomTab; // 0 = stops, 1 = MTR fare savers
+  _MapPanelSnap _panelSnap = _MapPanelSnap.half;
+  double? _panelDragHeight;
+  bool _isDraggingPanel = false;
   bool _majorHubsOnly = true;
   bool _showMapLegend = false;
   StopCluster? _selectedCluster;
@@ -105,6 +110,47 @@ class _NearbyMapTabState extends State<NearbyMapTab>
 
   final Set<TransportMode> _enabledModes =
       Set<TransportMode>.from(kDefaultEnabledTransitModes);
+
+  void _togglePanelCollapsedHalf() {
+    setState(() {
+      _isDraggingPanel = false;
+      _panelDragHeight = null;
+      _panelSnap = _panelSnap == _MapPanelSnap.collapsed
+          ? _MapPanelSnap.half
+          : _MapPanelSnap.collapsed;
+    });
+  }
+
+  void _snapPanelFromDrag(
+    double height,
+    double collapsedH,
+    double halfH,
+    double fullH,
+    double velocity,
+  ) {
+    final snaps = [
+      (_MapPanelSnap.collapsed, collapsedH),
+      (_MapPanelSnap.half, halfH),
+      (_MapPanelSnap.full, fullH),
+    ];
+    final _MapPanelSnap target;
+    if (velocity < -350) {
+      target = height < halfH ? _MapPanelSnap.half : _MapPanelSnap.full;
+    } else if (velocity > 350) {
+      target = height > halfH ? _MapPanelSnap.half : _MapPanelSnap.collapsed;
+    } else {
+      target = snaps
+          .reduce(
+            (a, b) => (a.$2 - height).abs() <= (b.$2 - height).abs() ? a : b,
+          )
+          .$1;
+    }
+    setState(() {
+      _isDraggingPanel = false;
+      _panelDragHeight = null;
+      _panelSnap = target;
+    });
+  }
 
   void _startEtaPolling() {
     _etaPollTimer?.cancel();
@@ -1064,14 +1110,50 @@ class _NearbyMapTabState extends State<NearbyMapTab>
         ? _filteredFareSavers()
         : const <MtrFareSaver>[];
 
-    return Column(
-      children: [
-        // Shared Minimalist Dark Map Area (Nearby Stops / Routes + MTR Fare Savers)
-        Expanded(
-          flex: isFareSaverMode ? 4 : 5,
-          child: Stack(
-            children: [
-              FlutterMap(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availHeight = constraints.maxHeight;
+        final bottomNavInset = MediaQuery.paddingOf(context).bottom;
+        final double collapsedH =
+            (bottomNavInset + 96.0).clamp(80.0, availHeight * 0.45).toDouble();
+        final double halfH = (availHeight * 0.45)
+            .clamp(
+              math.min(availHeight, collapsedH + 40.0),
+              availHeight * 0.78,
+            )
+            .toDouble();
+        final double fullH = (availHeight * 0.90)
+            .clamp(
+              math.min(availHeight, halfH + 40.0),
+              availHeight,
+            )
+            .toDouble();
+        final targetPanelH = switch (_panelSnap) {
+          _MapPanelSnap.collapsed => collapsedH,
+          _MapPanelSnap.half => halfH,
+          _MapPanelSnap.full => fullH,
+        };
+        final currentPanelH = (_isDraggingPanel && _panelDragHeight != null)
+            ? _panelDragHeight!.clamp(collapsedH, fullH)
+            : targetPanelH;
+        final animDuration = _isDraggingPanel
+            ? Duration.zero
+            : const Duration(milliseconds: 220);
+        final showBottomControls = currentPanelH < availHeight - 150;
+        final hasPopup = !isFareSaverMode && _selectedCluster != null;
+        final actionButtonsBottom =
+            currentPanelH + (hasPopup ? 156.0 : 26.0);
+        final attributionBottom =
+            currentPanelH + (hasPopup ? 132.0 : 4.0);
+        final popupBottom = currentPanelH + 8.0;
+
+        return Stack(
+          children: [
+            // Shared Minimalist Map Area (stays interactive above the collapsible panel)
+            Positioned.fill(
+              child: Stack(
+                children: [
+                  FlutterMap(
                 mapController: _mapController,
                 options: MapOptions(
                   initialCenter: isFareSaverMode
@@ -1452,10 +1534,12 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                 ),
               ),
 
-              // "Search this area" button after user pans or zooms away
-              if (!isFareSaverMode && _showSearchThisArea)
-                Positioned(
-                  bottom: _selectedCluster != null ? 156 : 32,
+              // "Search this area" button after user pans or zooms away (moves with panel top)
+              if (!isFareSaverMode && _showSearchThisArea && showBottomControls)
+                AnimatedPositioned(
+                  duration: animDuration,
+                  curve: Curves.easeOutCubic,
+                  bottom: actionButtonsBottom,
                   left: 0,
                   right: 0,
                   child: Center(
@@ -1483,44 +1567,47 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   ),
                 ),
 
-              // Repositioned 44px GPS/locate button above bottom edge / popup card
-              Positioned(
-                bottom: (!isFareSaverMode && _selectedCluster != null) ? 156 : 32,
-                right: 16,
-                child: Tooltip(
-                  message: 'GPS 定位目前位置',
-                  child: Material(
-                    color: t.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    elevation: 2,
-                    shadowColor: Colors.black.withValues(alpha: 0.16),
-                    child: InkWell(
+              // Repositioned 44px GPS/locate button (moves with panel top)
+              if (showBottomControls)
+                AnimatedPositioned(
+                  duration: animDuration,
+                  curve: Curves.easeOutCubic,
+                  bottom: actionButtonsBottom,
+                  right: 16,
+                  child: Tooltip(
+                    message: 'GPS 定位目前位置',
+                    child: Material(
+                      color: t.surface,
                       borderRadius: BorderRadius.circular(12),
-                      onTap: _locating ? null : _locateMe,
-                      child: SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: Center(
-                          child: _locating
-                              ? SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+                      elevation: 2,
+                      shadowColor: Colors.black.withValues(alpha: 0.16),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: _locating ? null : _locateMe,
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Center(
+                            child: _locating
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: t.brand,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.my_location,
+                                    size: 20,
                                     color: t.brand,
                                   ),
-                                )
-                              : Icon(
-                                  Icons.my_location,
-                                  size: 20,
-                                  color: t.brand,
-                                ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
 
               // Right-side Map Controls: Compass (North), Zoom +/-
               Positioned(
@@ -1571,14 +1658,17 @@ class _NearbyMapTabState extends State<NearbyMapTab>
               ),
 
               // Attribution bottom-right (© Map from Lands Department)
-              Positioned(
-                right: 10,
-                bottom: (!isFareSaverMode && _selectedCluster != null) ? 132 : 8,
-                child: HkMapTiles.attributionBadge(),
-              ),
+              if (showBottomControls)
+                AnimatedPositioned(
+                  duration: animDuration,
+                  curve: Curves.easeOutCubic,
+                  right: 10,
+                  bottom: attributionBottom,
+                  child: HkMapTiles.attributionBadge(),
+                ),
 
               // Selected Stop / Cluster Card
-              if (!isFareSaverMode && _selectedCluster != null)
+              if (!isFareSaverMode && _selectedCluster != null && showBottomControls)
                 Builder(builder: (context) {
                   final t = AppTokens.of(context);
                   final cluster = _selectedCluster!;
@@ -1593,10 +1683,12 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   );
                   final isFav = prefs.isPlaceFavorite(place.id);
 
-                  return Positioned(
+                  return AnimatedPositioned(
+                    duration: animDuration,
+                    curve: Curves.easeOutCubic,
                     left: 10,
                     right: 10,
-                    bottom: 8,
+                    bottom: popupBottom,
                     child: Card(
                       elevation: 4,
                       child: Padding(
@@ -1697,6 +1789,9 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                                     setState(() {
                                       _selectedClusterExpanded = false;
                                       _bottomTab = 0;
+                                      if (_panelSnap == _MapPanelSnap.collapsed) {
+                                        _panelSnap = _MapPanelSnap.half;
+                                      }
                                       _expandedStopClusterKeys
                                         ..clear()
                                         ..add(cKey);
@@ -1742,75 +1837,161 @@ class _NearbyMapTabState extends State<NearbyMapTab>
           ),
         ),
 
-        // Controls
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-          decoration: BoxDecoration(
-            color: t.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-            border: Border(top: BorderSide(color: t.border, width: 1)),
-          ),
-          child: Column(
-            children: [
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: t.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: t.segmentBg,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
+        // Collapsible Bottom Panel (3 snap points: collapsed, half ~45%, full ~90%)
+        AnimatedPositioned(
+          key: const Key('nearby_map_bottom_panel'),
+          duration: animDuration,
+          curve: Curves.easeOutCubic,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: currentPanelH,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(16)),
+              border: Border(top: BorderSide(color: t.border, width: 1)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.14),
+                  blurRadius: 12,
+                  offset: const Offset(0, -2),
+                ),
+              ],
+            ),
+            child: Material(
+              color: t.surface,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(16)),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onVerticalDragStart: (_) {
+                    setState(() {
+                      _isDraggingPanel = true;
+                      _panelDragHeight = currentPanelH;
+                    });
+                  },
+                  onVerticalDragUpdate: (details) {
+                    setState(() {
+                      final nextH =
+                          (_panelDragHeight ?? currentPanelH) - details.delta.dy;
+                      _panelDragHeight =
+                          nextH.clamp(collapsedH, fullH).toDouble();
+                    });
+                  },
+                  onVerticalDragEnd: (details) {
+                    _snapPanelFromDrag(
+                      _panelDragHeight ?? currentPanelH,
+                      collapsedH,
+                      halfH,
+                      fullH,
+                      details.primaryVelocity ?? 0.0,
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        for (final entry in [
-                          (0, '附近車站 (${mergedStopClusters.length})'),
-                          (1, '特惠站 (${kMtrFareSavers.length})'),
-                        ]) ...[
-                          if (entry.$1 > 0) const SizedBox(width: 3),
-                          Expanded(
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(8),
-                              onTap: () => _switchBottomTab(entry.$1),
-                              child: Container(
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: _bottomTab == entry.$1
-                                      ? t.surface
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: _bottomTab == entry.$1
-                                      ? Border.all(color: t.border, width: 1)
-                                      : null,
-                                ),
-                                alignment: Alignment.center,
-                                padding: const EdgeInsets.symmetric(horizontal: 6),
-                                child: Text(
-                                  entry.$2,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: _bottomTab == entry.$1
-                                        ? FontWeight.w700
-                                        : FontWeight.w400,
-                                    color: _bottomTab == entry.$1 ? t.ink : t.muted,
-                                  ),
-                                ),
+                        GestureDetector(
+                          key: const Key('map_panel_handle'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _togglePanelCollapsedHalf,
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.only(top: 10, bottom: 8),
+                            alignment: Alignment.center,
+                            child: Container(
+                              width: 40,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: t.border,
+                                borderRadius: BorderRadius.circular(2),
                               ),
                             ),
                           ),
-                        ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: t.segmentBg,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              for (final entry in [
+                                (0, '附近車站 (${mergedStopClusters.length})'),
+                                (1, '特惠站 (${kMtrFareSavers.length})'),
+                              ]) ...[
+                                if (entry.$1 > 0) const SizedBox(width: 3),
+                                Expanded(
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () => _switchBottomTab(entry.$1),
+                                    child: Container(
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: _bottomTab == entry.$1
+                                            ? t.surface
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: _bottomTab == entry.$1
+                                            ? Border.all(
+                                                color: t.border,
+                                                width: 1,
+                                              )
+                                            : null,
+                                      ),
+                                      alignment: Alignment.center,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                      ),
+                                      child: Text(
+                                        entry.$2,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: _bottomTab == entry.$1
+                                              ? FontWeight.w700
+                                              : FontWeight.w400,
+                                          color: _bottomTab == entry.$1
+                                              ? t.ink
+                                              : t.muted,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 6),
+                ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, bodyBox) {
+                      if (bodyBox.maxHeight < 1.0) {
+                        return const SizedBox.shrink();
+                      }
+                      final isCollapsed =
+                          _panelSnap == _MapPanelSnap.collapsed &&
+                              !_isDraggingPanel;
+                      final minBodyHeight = isFareSaverMode
+                          ? (_fsShowRules ? 300.0 : 220.0)
+                          : 170.0;
+                      final panelBody = Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                            child: Column(
+                              children: [
               if (!isFareSaverMode) ...[
                 Row(
                   children: [
@@ -2072,14 +2253,12 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   ),
                 ),
               ],
-            ],
-          ),
-        ),
-
-        // Bottom List
-        Expanded(
-          flex: isFareSaverMode ? 5 : 4,
-          child: _bottomTab == 0
+                              ],
+                            ),
+                          ),
+                          // Bottom List
+                          Expanded(
+                            child: _bottomTab == 0
               ? (mergedStopClusters.isEmpty
                   ? Center(
                       child: Text(
@@ -2269,8 +2448,38 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                       ),
                     ))
               : _buildFareSaverList(colorScheme, fareSavers),
+                          ),
+                        ],
+                      );
+                      final content = IgnorePointer(
+                        ignoring: isCollapsed,
+                        child: AnimatedOpacity(
+                          opacity: isCollapsed ? 0.0 : 1.0,
+                          duration: const Duration(milliseconds: 140),
+                          child: bodyBox.maxHeight < minBodyHeight
+                              ? ClipRect(
+                                  child: OverflowBox(
+                                    alignment: Alignment.topCenter,
+                                    minHeight: minBodyHeight,
+                                    maxHeight: minBodyHeight,
+                                    child: panelBody,
+                                  ),
+                                )
+                              : panelBody,
+                        ),
+                      );
+                      return content;
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ),
         ),
-      ],
+          ],
+        );
+      },
     );
   }
 

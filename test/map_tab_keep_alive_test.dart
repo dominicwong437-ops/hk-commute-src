@@ -487,4 +487,62 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+      'Collapsible stop panel snaps between collapsed, half, and full, toggles on handle tap, and moves GPS button',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(800, 600),
+            padding: EdgeInsets.only(bottom: 80),
+          ),
+          child: Scaffold(
+            body: NearbyMapTab(
+              initialCenter: const LatLng(22.2819, 114.1583),
+              userGpsLocation: null,
+              searchRadiusMeters: 400,
+              isVisible: true,
+              onRadiusChanged: (_) {},
+              onUserGpsUpdated: (_) {},
+              onPickPlaceForPlanner: (_, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Map search bar removed; GPS button present.
+    expect(find.byIcon(Icons.my_location), findsOneWidget);
+    expect(find.textContaining('搜尋商場'), findsNothing);
+
+    final panelFinder = find.byKey(const Key('nearby_map_bottom_panel'));
+    final handleFinder = find.byKey(const Key('map_panel_handle'));
+    final gpsFinder = find.byIcon(Icons.my_location);
+
+    // Initial state: half (~45% of 600 = 270).
+    expect(tester.getSize(panelFinder).height, closeTo(270.0, 2.0));
+    final gpsYHalf = tester.getCenter(gpsFinder).dy;
+    final panelTopHalf = tester.getTopLeft(panelFinder).dy;
+    expect(gpsYHalf, lessThan(panelTopHalf));
+
+    // Tap handle: toggles half -> collapsed (~96px above 80px floating nav = 176px).
+    await tester.tap(handleFinder);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(panelFinder).height, closeTo(176.0, 2.0));
+    final gpsYCollapsed = tester.getCenter(gpsFinder).dy;
+    expect(gpsYCollapsed, greaterThan(gpsYHalf));
+
+    // Tap handle again: toggles collapsed -> half.
+    await tester.tap(handleFinder);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(panelFinder).height, closeTo(270.0, 2.0));
+
+    // Drag handle up strongly -> snaps to full (~90% of 600 = 540).
+    await tester.fling(handleFinder, const Offset(0, -300), 1200);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(panelFinder).height, closeTo(540.0, 2.0));
+  });
 }
