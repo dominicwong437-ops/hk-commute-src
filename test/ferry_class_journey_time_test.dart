@@ -4,6 +4,8 @@ import 'package:hk_transit_app/controllers/planner_controller.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/ferry_fare_service.dart';
 import 'package:hk_transit_app/services/planner_input_persistence.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:hk_transit_app/widgets/route_leg_timeline.dart';
 import 'package:hk_transit_app/widgets/route_option_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -479,5 +481,103 @@ void main() {
     expect(controller.cheapestAndFastest(controller.routes).cheapest?.id, 'cc_ferry');
 
     controller.dispose();
+  });
+
+  testWidgets(
+      'IFC -> Cheung Chau ferry leg header two-line layout at 360px width textScaler 1.3',
+      (tester) async {
+    await tester.runAsync(() => TransitDatabase.instance.ensureLoaded());
+    final db = TransitDatabase.instance;
+    final ferryRoute = db.routes.firstWhere(
+      (r) =>
+          r.mode == TransportMode.ferry &&
+          r.origZh.contains('中環') &&
+          r.destZh.contains('長洲'),
+    );
+
+    final opt = RouteOption(
+      id: 'ifc_cc',
+      title: 'IFC → 長洲',
+      totalTimeMin: 68,
+      originalAdultFare: 16.7,
+      discountedAdultFare: 16.7,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.walk,
+          routeNo: '步行',
+          routeDisplay: '步行',
+          fromName: '國際金融中心 (IFC)',
+          toName: '中環五號碼頭',
+          stopsCount: 0,
+          durationMin: 8,
+          walkMin: 8,
+          adultFare: 0,
+          note: '',
+        ),
+        RouteLeg(
+          mode: TransportMode.ferry,
+          routeIdx: ferryRoute.idx,
+          routeNo: ferryRoute.routeNo,
+          routeDisplay: '中環 - 長洲',
+          bound: ferryRoute.bound,
+          fromName: '民光街中環五號碼頭',
+          toName: '新興海傍街長洲渡輪碼頭',
+          stopsCount: 2,
+          durationMin: 60,
+          rideMin: 60,
+          estimatedWaitMin: 0,
+          adultFare: 16.7,
+          note: '',
+        ),
+      ],
+    );
+
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(1.3),
+          ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: RouteLegTimeline(
+              route: opt,
+              passengerType: PassengerType.adult,
+              paymentMethod: PaymentMethod.octopus,
+              depTime: mondayMorning,
+              isCustomDeparture: false,
+              etaChecked: false,
+              totalDiscount: 0,
+              walkBeforeFirstTransit: 8,
+              firstLegMatch: null,
+              userGpsLocation: null,
+              onPickPlaceForPlanner: (_, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    // Line 1: non-shrinking mode badge + line name
+    expect(find.text('渡輪'), findsOneWidget);
+    expect(find.text('長洲線'), findsOneWidget);
+    // Line 2: direction + minutes (never dropped)
+    expect(find.textContaining('往'), findsWidgets);
+    expect(find.textContaining('約 60 分鐘'), findsOneWidget);
+    expect(find.text('2 站 ›'), findsOneWidget);
+    // Walk icon used consistently (no dashed custom paint)
+    expect(find.byIcon(Icons.directions_walk), findsOneWidget);
   });
 }

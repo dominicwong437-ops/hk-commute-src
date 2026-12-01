@@ -39,6 +39,54 @@ class RouteLegTimeline extends StatelessWidget {
     this.ferryClassForLeg,
   });
 
+  static String shortFerryLineName(RouteLeg leg) {
+    final rawNo = leg.routeNo.trim();
+    if (rawNo.endsWith('線') && rawNo.length <= 6) return rawNo;
+
+    const knownLines = [
+      ('長洲', '長洲線'),
+      ('新興海傍街長', '長洲線'),
+      ('榕樹灣', '榕樹灣線'),
+      ('索罟灣', '索罟灣線'),
+      ('坪洲', '坪洲線'),
+      ('露坪街坪洲', '坪洲線'),
+      ('梅窩', '梅窩線'),
+      ('愉景灣', '愉景灣線'),
+      ('珀麗灣', '珀麗灣線'),
+      ('遊艇徑', '芝麻灣線'),
+      ('芝麻灣', '芝麻灣線'),
+      ('大澳', '大澳線'),
+      ('沙螺灣', '沙螺灣線'),
+      ('東涌', '東涌線'),
+      ('香港仔', '香港仔線'),
+      ('三家村', '三家村線'),
+      ('西灣河', '西灣河線'),
+      ('觀塘', '觀塘線'),
+      ('紅磡', '紅磡線'),
+      ('北角', '北角線'),
+      ('九龍城', '九龍城線'),
+      ('尖沙咀', '尖沙咀線'),
+      ('灣仔', '灣仔線'),
+      ('中環', '中環線'),
+      ('荃灣', '荃灣線'),
+      ('屯門', '屯門線'),
+    ];
+    final candidates = [
+      leg.toName.trim(),
+      leg.routeDisplay.split('-').last.trim(),
+      rawNo.split('-').last.trim(),
+    ];
+    for (final text in candidates) {
+      if (text.isEmpty) continue;
+      for (final (key, label) in knownLines) {
+        if (text.contains(key)) return label;
+      }
+    }
+    final disp = leg.routeDisplay.trim();
+    if (disp.endsWith('線') && disp.length <= 6) return disp;
+    return leg.mode.label;
+  }
+
   static Color _legFillColor(RouteLeg leg) {
     switch (leg.mode) {
       case TransportMode.mtr:
@@ -583,9 +631,15 @@ class RouteLegTimeline extends StatelessWidget {
       }
     }
 
+    final isFerry = l.mode == TransportMode.ferry ||
+        l.mode == TransportMode.starFerry;
     final plateText = l.mode == TransportMode.mtr
         ? l.routeDisplay
-        : '${l.mode.label} ${l.routeNo}';
+        : (isFerry ? l.mode.label : '${l.mode.label} ${l.routeNo}');
+    final String? headerLineName = isFerry ? shortFerryLineName(l) : null;
+    final String dirAndDurationText = dirLabel != null && dirLabel.isNotEmpty
+        ? '往$dirLabel · $legDurationLabel'
+        : legDurationLabel;
 
     final Widget fareWidget;
     if (isDiscountedSecondLeg) {
@@ -615,7 +669,8 @@ class RouteLegTimeline extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Row 1: plate + direction + right fare (+ tappable N 站 ›)
+        // Fixed 2-line header: Line 1 = badge + route/line name (+ fare/stops),
+        // Line 2 = 「往xxx · 約 N 分鐘」 (+ tight connection badge)
         InkWell(
           onTap: dbRoute != null
               ? () => _openRouteDetail(context, dbRoute, l)
@@ -623,78 +678,106 @@ class RouteLegTimeline extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: legColor,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    plateText,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: legOnColor,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: legColor,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              plateText,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: legOnColor,
+                              ),
+                            ),
+                          ),
+                          if (headerLineName != null) ...[
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                headerLineName,
+                                softWrap: true,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.ink,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    fareWidget,
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      dirLabel != null && dirLabel.isNotEmpty
-                          ? '往$dirLabel · $legDurationLabel'
-                          : legDurationLabel,
-                      maxLines: 2,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: tokens.muted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                const SizedBox(height: 4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      fit: FlexFit.tight,
+                      child: Text(
+                        dirAndDurationText,
+                        maxLines: 2,
+                        softWrap: true,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: tokens.muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
-                  ),
+                    if (isLegTight) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.warnBg,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '時間緊迫',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.warnInk,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (dbRoute != null) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        l.stopsCount > 0 ? '${l.stopsCount} 站 ›' : '站點 ›',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.brand,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                const SizedBox(width: 8),
-                if (isLegTight) ...[
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: tokens.warnBg,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      '時間緊迫',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.warnInk,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                fareWidget,
-                if (dbRoute != null) ...[
-                  const SizedBox(width: 6),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      l.stopsCount > 0 ? '${l.stopsCount} 站 ›' : '站點 ›',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.brand,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
