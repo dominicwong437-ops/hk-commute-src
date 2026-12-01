@@ -125,21 +125,21 @@ void main() {
 
     controller.setSortBy('fastest');
     await tester.pumpWidget(wrapCard(controller, opt));
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(FerryClassButton), findsNothing);
     expect(find.text('快船・平日'), findsOneWidget);
     expect(find.text('約 53 分鐘'), findsOneWidget);
     expect(controller.effectiveTimeMin(opt), 53);
 
     controller.setSortBy('cheapest');
     await tester.pump();
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(FerryClassButton), findsNothing);
     expect(find.text('普通位・平日'), findsOneWidget);
     expect(find.text('約 87 分鐘'), findsOneWidget);
     expect(controller.effectiveTimeMin(opt), 87);
 
     controller.setSortBy('transfers');
     await tester.pump();
-    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(find.byType(FerryClassButton), findsNWidgets(2));
     expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Ordinary');
 
     await tester.pump(const Duration(milliseconds: 350));
@@ -155,26 +155,26 @@ void main() {
 
     controller.setSortBy('fastest');
     await tester.pumpWidget(wrapCard(controller, opt));
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(FerryClassButton), findsNothing);
     expect(find.text('快船・平日'), findsOneWidget);
     expect(find.text('約 40 分鐘'), findsOneWidget);
     expect(controller.effectiveTimeMin(opt), 40);
 
     controller.setSortBy('cheapest');
     await tester.pump();
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(FerryClassButton), findsNothing);
     expect(find.text('普通位・平日'), findsOneWidget);
     expect(controller.fareFor(opt), closeTo(16.7, 0.01));
 
     controller.setCustomDeparture(sunday);
     await tester.pump();
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(FerryClassButton), findsNothing);
     expect(controller.fareFor(opt), closeTo(24.8, 0.01));
 
     controller.setCustomDeparture(monday);
     controller.setSortBy('less_walk');
     await tester.pump();
-    expect(find.byType(ChoiceChip), findsNWidgets(3));
+    expect(find.byType(FerryClassButton), findsNWidgets(3));
     expect(find.text('普通位'), findsOneWidget);
     expect(find.text('豪華位'), findsOneWidget);
     expect(find.text('快船'), findsOneWidget);
@@ -195,7 +195,7 @@ void main() {
     // Under fastest: Upper & Lower have equal journeyMin -> both chips shown, default Lower Deck ($4.0)
     controller.setSortBy('fastest');
     await tester.pumpWidget(wrapCard(controller, opt));
-    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(find.byType(FerryClassButton), findsNWidgets(2));
     expect(find.text('上層'), findsOneWidget);
     expect(find.text('下層'), findsOneWidget);
     expect(find.text('下層・平日'), findsOneWidget);
@@ -205,14 +205,14 @@ void main() {
     // Under cheapest: Lower ($4.0) < Upper ($5.0) -> only Lower Deck, no chips
     controller.setSortBy('cheapest');
     await tester.pump();
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(FerryClassButton), findsNothing);
     expect(find.text('下層・平日'), findsOneWidget);
     expect(controller.fareFor(opt), closeTo(4.0, 0.01));
 
     // Under transfers: both chips shown, default Lower Deck
     controller.setSortBy('transfers');
     await tester.pump();
-    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(find.byType(FerryClassButton), findsNWidgets(2));
     expect(find.text('上層'), findsOneWidget);
     expect(find.text('下層'), findsOneWidget);
 
@@ -257,7 +257,7 @@ void main() {
     controller.setSortBy('fastest');
 
     await tester.pumpWidget(wrapCard(controller, opt));
-    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(find.byType(FerryClassButton), findsNWidgets(2));
     expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Ordinary');
 
     await tester.pump(const Duration(milliseconds: 350));
@@ -272,19 +272,19 @@ void main() {
 
     controller.setSortBy('less_walk');
     await tester.pumpWidget(wrapCard(controller, opt));
-    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(find.byType(FerryClassButton), findsNWidgets(2));
     expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Ordinary');
 
     // Switch to fastest without re-search -> immediately Fast, no chips
     controller.setSortBy('fastest');
     await tester.pump();
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(FerryClassButton), findsNothing);
     expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Fast');
 
     // Switch back to less_walk without re-search -> immediately 2 chips, default Ordinary
     controller.setSortBy('less_walk');
     await tester.pump();
-    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(find.byType(FerryClassButton), findsNWidgets(2));
     expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Ordinary');
 
     await tester.pump(const Duration(milliseconds: 350));
@@ -328,7 +328,7 @@ void main() {
     controller.setSortBy('cheapest');
 
     await tester.pumpWidget(wrapCard(controller, opt));
-    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(find.byType(FerryClassButton), findsNWidgets(2));
     expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Fast');
     expect(controller.effectiveTimeMin(opt), 35);
 

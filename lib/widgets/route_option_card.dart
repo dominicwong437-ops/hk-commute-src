@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../controllers/planner_controller.dart';
 import '../l10n/app_strings.dart';
@@ -5,13 +6,185 @@ import '../models/transit_models.dart';
 import '../services/fare_calculator.dart';
 import '../services/ferry_fare_service.dart';
 import '../services/transit_database.dart';
+import '../theme/app_tokens.dart';
 import 'route_leg_timeline.dart';
+
+/// 4-segment sort control matching Main.dc.html (最快 / 最平 / 少步行 / 少轉車).
+class RouteSortBar extends StatelessWidget {
+  final String selectedSort;
+  final ValueChanged<String> onSelected;
+
+  const RouteSortBar({
+    super.key,
+    required this.selectedSort,
+    required this.onSelected,
+  });
+
+  static const _items = [
+    (value: 'fastest', label: '最快'),
+    (value: 'cheapest', label: '最平'),
+    (value: 'less_walk', label: '少步行'),
+    (value: 'transfers', label: '少轉車'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return Semantics(
+      label: '排序',
+      container: true,
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: tokens.segmentBg,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            for (var i = 0; i < _items.length; i++) ...[
+              if (i > 0) const SizedBox(width: 3),
+              Expanded(
+                child: _buildSegment(
+                  tokens: tokens,
+                  value: _items[i].value,
+                  label: _items[i].label,
+                  selected: selectedSort == _items[i].value,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSegment({
+    required AppPaletteTokens tokens,
+    required String value,
+    required String label,
+    required bool selected,
+  }) {
+    return Semantics(
+      label: label,
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? tokens.surface : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: selected
+              ? BorderSide(color: tokens.border, width: 1)
+              : BorderSide.none,
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => onSelected(value),
+          child: Container(
+            height: 38,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? tokens.ink : tokens.muted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Equal-width ferry vessel class selector button (min height 52, radius 10).
+class FerryClassButton extends StatelessWidget {
+  final String label;
+  final String meta;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const FerryClassButton({
+    super.key,
+    required this.label,
+    required this.meta,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final fg = selected ? OperatorColors.onFerry : tokens.ink;
+    final metaFg = selected ? OperatorColors.onFerry : tokens.muted;
+
+    return Semantics(
+      label: '$label $meta',
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? OperatorColors.ferry : tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(
+            color: selected ? OperatorColors.ferry : tokens.border,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                    ),
+                  ),
+                  if (meta.isNotEmpty)
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: metaFg,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class RouteOptionCard extends StatelessWidget {
   final RouteOption route;
   final PlannerController controller;
   final bool isCheapest;
   final bool isFastest;
+  final bool isPrimary;
   final VoidCallback onRefreshLiveEta;
   final void Function(TransitPlace place, bool isOrigin) onPickPlaceForPlanner;
 
@@ -21,13 +194,132 @@ class RouteOptionCard extends StatelessWidget {
     required this.controller,
     required this.isCheapest,
     required this.isFastest,
+    this.isPrimary = false,
     required this.onRefreshLiveEta,
     required this.onPickPlaceForPlanner,
   });
 
+  static String ferryClassLabel(String c) => c == 'Upper Deck'
+      ? '上層'
+      : c == 'Lower Deck'
+          ? '下層'
+          : c == 'Deluxe'
+              ? '豪華位'
+              : c == 'Fast'
+                  ? '快船'
+                  : '普通位';
+
+  static Color _legFillColor(RouteLeg leg) {
+    switch (leg.mode) {
+      case TransportMode.mtr:
+        return AppTokens.mtrLineColor(leg.mtrLine ?? leg.routeNo);
+      case TransportMode.lrt:
+        return AppTokens.mtrLineColor('LRT');
+      case TransportMode.kmb:
+      case TransportMode.kmbCtb:
+        return OperatorColors.kmb;
+      case TransportMode.ctb:
+        return OperatorColors.ctb;
+      case TransportMode.nlb:
+        return OperatorColors.nlb;
+      case TransportMode.lwb:
+        return OperatorColors.lwb;
+      case TransportMode.mtrBus:
+        return OperatorColors.mtrBrand;
+      case TransportMode.gmb:
+        return OperatorColors.gmb;
+      case TransportMode.tram:
+        return OperatorColors.tram;
+      case TransportMode.ferry:
+      case TransportMode.starFerry:
+        return OperatorColors.ferry;
+      case TransportMode.walk:
+        return Colors.transparent;
+    }
+  }
+
+  static Color _legOnColor(RouteLeg leg) {
+    switch (leg.mode) {
+      case TransportMode.mtr:
+        return AppTokens.mtrLineOnColor(leg.mtrLine ?? leg.routeNo);
+      case TransportMode.lrt:
+        return AppTokens.mtrLineOnColor('LRT');
+      case TransportMode.kmb:
+      case TransportMode.kmbCtb:
+        return OperatorColors.onKmb;
+      case TransportMode.ctb:
+        return OperatorColors.onCtb;
+      case TransportMode.nlb:
+        return OperatorColors.onNlb;
+      case TransportMode.lwb:
+        return OperatorColors.onLwb;
+      case TransportMode.mtrBus:
+        return OperatorColors.onMtrBrand;
+      case TransportMode.gmb:
+        return OperatorColors.onGmb;
+      case TransportMode.tram:
+        return OperatorColors.onTram;
+      case TransportMode.ferry:
+      case TransportMode.starFerry:
+        return OperatorColors.onFerry;
+      case TransportMode.walk:
+        return AppTokens.light.muted;
+    }
+  }
+
+  static String _shortMtrName(RouteLeg leg) {
+    final disp = leg.routeDisplay.trim();
+    if (disp.endsWith('線') && disp.length > 2) {
+      return disp.substring(0, disp.length - 1);
+    }
+    return disp.isNotEmpty ? disp : leg.routeNo;
+  }
+
+  int _legMinutesForStrip(RouteLeg leg, DateTime depTime) {
+    if (leg.mode == TransportMode.walk) {
+      return leg.walkMin ?? leg.durationMin;
+    }
+    if (leg.mode == TransportMode.ferry ||
+        leg.mode == TransportMode.starFerry) {
+      final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+      final selectedClass = controller.ferryClassForLeg(route.id, leg);
+      final jm = FerryFareService.instance.resolveJourneyMin(
+        opCode: opCode,
+        routeNo: leg.routeNo,
+        bound: leg.bound ?? 'O',
+        hkTime: depTime,
+        holidays: TransitDatabase.instance.holidays,
+        className: selectedClass,
+      );
+      if (jm != null) return jm;
+    }
+    return leg.rideMin ?? leg.durationMin;
+  }
+
+  int? _tightTransferMinutes(FirstLegEtaMatch? firstLegMatch) {
+    for (var i = 0; i < route.legs.length; i++) {
+      final l = route.legs[i];
+      if (l.isTightConnection) {
+        if (l.liveWaitMin != null && l.liveWaitMin! > 0) {
+          return l.liveWaitMin;
+        }
+        if (i > 0 && route.legs[i - 1].isTransferLeg) {
+          final d = route.legs[i - 1].durationMin;
+          if (d > 0) return d;
+        }
+        return l.liveWaitMin ?? l.estimatedWaitMin ?? 2;
+      }
+    }
+    if (firstLegMatch != null && firstLegMatch.isTight) {
+      return firstLegMatch.waitMin;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final expanded = controller.expandedIds.contains(route.id);
     final fare = controller.fareFor(route);
     final origFare = controller.origFareFor(route);
@@ -40,7 +332,7 @@ class RouteOptionCard extends StatelessWidget {
     int walkBeforeFirstTransit = 0;
     for (final l in route.legs) {
       if (l.mode == TransportMode.walk) {
-        walkBeforeFirstTransit += l.durationMin;
+        walkBeforeFirstTransit += l.walkMin ?? l.durationMin;
       } else {
         break;
       }
@@ -61,364 +353,248 @@ class RouteOptionCard extends StatelessWidget {
       controller.passengerType,
       paymentMethod: controller.paymentMethod,
     );
+    final tightMin = _tightTransferMinutes(firstLegMatch);
+    final ferryLegs = route.legs
+        .where((l) =>
+            l.mode == TransportMode.ferry || l.mode == TransportMode.starFerry)
+        .toList();
+    final hasFerry = ferryLegs.isNotEmpty;
+    final fareText = FareCalculator.formatOptionFareLabel(
+      route,
+      controller.passengerType,
+      paymentMethod: controller.paymentMethod,
+      departureTimeHk: depTime,
+      ferryClassForLeg: (leg) => controller.ferryClassForLeg(route.id, leg),
+    );
+    final hasDiscount = !farePending && origFare > fare + 0.05;
+
+    final borderColor = expanded
+        ? tokens.brand
+        : (isPrimary ? tokens.ink : tokens.border);
+    final borderWidth = (expanded || isPrimary) ? 2.0 : 1.0;
 
     return Container(
       key: ValueKey(route.id),
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(
-          color: expanded
-              ? colorScheme.primary.withValues(alpha: 0.45)
-              : colorScheme.outlineVariant,
-          width: expanded ? 1.2 : 0.8,
-        ),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor, width: borderWidth),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (tightMin != null)
+            Container(
+              width: double.infinity,
+              color: tokens.warnBg,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: tokens.warnInk,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      tightMin > 0
+                          ? '轉車時間緊迫 · 只有 $tightMin 分鐘'
+                          : '轉車時間緊迫',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.warnInk,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           InkWell(
-            borderRadius: expanded
-                ? const BorderRadius.vertical(top: Radius.circular(11))
-                : BorderRadius.circular(11),
             onTap: () => controller.toggleExpanded(route.id),
             child: Padding(
-              padding: EdgeInsets.fromLTRB(13, 12, 13, expanded ? 8 : 11),
+              padding: EdgeInsets.fromLTRB(
+                14,
+                tightMin != null ? 12 : 14,
+                14,
+                expanded ? 8 : 12,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Top row: duration + tag (left) | arrival + fare (right)
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.end,
+                          spacing: 6,
+                          runSpacing: 4,
                           children: [
-                            Wrap(
-                              spacing: 4,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                if (transitLegs.isEmpty)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: TransportMode.walk.color,
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: const Text(
-                                      '步行直達',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  for (int i = 0;
-                                      i < transitLegs.length;
-                                      i++) ...[
-                                    if (i > 0)
-                                      Icon(
-                                        Icons.chevron_right,
-                                        size: 14,
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 2.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: transitLegs[i].badgeColor,
-                                        borderRadius: BorderRadius.circular(5),
-                                      ),
-                                      child: Text(
-                                        transitLegs[i].mode ==
-                                                TransportMode.mtr
-                                            ? transitLegs[i].routeDisplay
-                                            : '${transitLegs[i].mode.label} ${transitLegs[i].routeNo}',
-                                        style: TextStyle(
-                                          color: transitLegs[i].badgeTextColor,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                if (isCheapest)
-                                  _pill('最平', const Color(0xFF059669)),
-                                if (isFastest)
-                                  _pill('最快', const Color(0xFF2563EB)),
-                                if (route.hasSectionFare)
-                                  _pill('分段', const Color(0xFF0284C7)),
-                                if (route.isHigherFareFallback)
-                                  _pill(
-                                    AppStrings.higherFareLabel(),
-                                    const Color(0xFFD97706),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              route.title.replaceAll(RegExp(r'\s*[（(][^）)]*站[）)]\s*$'), ''),
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            if (transitLegs.isEmpty)
-                              Text(
-                                '經街道／行人天橋步行直達',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              )
-                            else if (firstEta != null)
-                              Row(
+                            Text.rich(
+                              TextSpan(
                                 children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xFF059669),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Expanded(
-                                    child: Text(
-                                      '${catchableFirstEtas.take(2).map((e) => e.formatShort()).join(" / ")} · 轉乘 ${route.transfers} 次',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Color(0xFF059669),
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            else
-                              Text(
-                                '轉乘 ${route.transfers} 次${isCustomDep ? " · 預約時段" : ""}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              if (!farePending && origFare > fare + 0.05)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 4),
-                                  child: Text(
-                                    '\$${origFare.toStringAsFixed(1)}',
+                                  TextSpan(
+                                    text: '$effectiveMin',
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      color: colorScheme.onSurfaceVariant,
-                                      decoration: TextDecoration.lineThrough,
+                                      fontSize: isPrimary ? 40 : 32,
+                                      fontWeight: FontWeight.w900,
+                                      height: 0.9,
+                                      letterSpacing: -1.0,
+                                      color: tokens.ink,
                                       fontFeatures: const [
                                         FontFeature.tabularFigures()
                                       ],
                                     ),
                                   ),
-                                ),
-                              Text(
-                                FareCalculator.formatOptionFareLabel(
-                                  route,
-                                  controller.passengerType,
-                                  paymentMethod: controller.paymentMethod,
-                                  departureTimeHk: depTime,
-                                  ferryClassForLeg: (leg) =>
-                                      controller.ferryClassForLeg(route.id, leg),
-                                ),
-                                style: TextStyle(
-                                  fontSize: farePending ? 13.5 : 19,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures()
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (route.legs.any((l) =>
-                              l.mode == TransportMode.ferry ||
-                              l.mode == TransportMode.starFerry)) ...[
-                            Builder(builder: (context) {
-                              final fLeg = route.legs.firstWhere((l) =>
-                                  l.mode == TransportMode.ferry ||
-                                  l.mode == TransportMode.starFerry);
-                              final opCode =
-                                  fLeg.mode == TransportMode.starFerry ? 9 : 10;
-                              final hkTime = controller.effectiveDepartureHk();
-                              final classes =
-                                  controller.availableFerryClassesForLeg(fLeg);
-                              final selectedClass =
-                                  controller.ferryClassForLeg(route.id, fLeg);
-                              final dayType =
-                                  FerryFareService.instance.resolvedDayType(
-                                opCode: opCode,
-                                routeNo: fLeg.routeNo,
-                                bound: fLeg.bound ?? 'O',
-                                hkTime: hkTime,
-                                holidays: TransitDatabase.instance.holidays,
-                                className: selectedClass,
-                              );
-                              final dayLabel =
-                                  FerryFareService.dayTypeLabel(dayType);
-                              String labelFor(String c) => c == 'Upper Deck'
-                                  ? '上層'
-                                  : c == 'Lower Deck'
-                                      ? '下層'
-                                      : c == 'Deluxe'
-                                          ? '豪華位'
-                                          : c == 'Fast'
-                                              ? '快船'
-                                              : '普通位';
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      '${labelFor(selectedClass)}・$dayLabel',
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
+                                  TextSpan(
+                                    text: ' 分鐘',
+                                    style: TextStyle(
+                                      fontSize: isPrimary ? 15 : 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.ink,
                                     ),
                                   ),
-                                  if (classes.length > 1)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 4),
-                                      child: Wrap(
-                                        spacing: 4,
-                                        children: classes.map((c) {
-                                          final isSel = c == selectedClass;
-                                          return ChoiceChip(
-                                            label: Text(
-                                              labelFor(c),
-                                              style:
-                                                  const TextStyle(fontSize: 10),
-                                            ),
-                                            selected: isSel,
-                                            visualDensity: VisualDensity.compact,
-                                            materialTapTargetSize:
-                                                MaterialTapTargetSize
-                                                    .shrinkWrap,
-                                            onSelected: (_) {
-                                              controller.setFerryClass(
-                                                  route.id, fLeg, c);
-                                            },
-                                          );
-                                        }).toList(),
-                                      ),
-                                    ),
                                 ],
-                              );
-                            }),
+                              ),
+                            ),
+                            if (isFastest)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: tokens.ink,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    '最快',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? tokens.canvas
+                                          : tokens.surface,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (isCheapest && !isFastest)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.transparent,
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(
+                                      color: tokens.ink,
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '最平',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.ink,
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
-                          const SizedBox(height: 1),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Text(
-                            '$effectiveMin 分鐘',
+                            '$arrivalStr 到',
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: isPrimary ? 20 : 18,
                               fontWeight: FontWeight.w700,
-                              color: colorScheme.primary,
+                              height: 1.1,
+                              color: tokens.ink,
                               fontFeatures: const [
                                 FontFeature.tabularFigures()
                               ],
                             ),
                           ),
                           const SizedBox(height: 2),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '預計 $arrivalStr 到達',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: colorScheme.onSurface,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures()
-                                  ],
-                                ),
+                          if (hasDiscount)
+                            Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: '\$${origFare.toStringAsFixed(1)} ',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: tokens.muted,
+                                      decoration: TextDecoration.lineThrough,
+                                      decorationColor: tokens.muted,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: '$fareText 轉乘優惠',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: tokens.muted,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
-
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Icon(
-                            expanded
-                                ? Icons.keyboard_arrow_up
-                                : Icons.keyboard_arrow_down,
-                            size: 16,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
+                              textAlign: TextAlign.end,
+                            )
+                          else
+                            Text(
+                              fareText,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: tokens.muted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
                         ],
                       ),
                     ],
                   ),
-                  if (route.discountDescription != null) ...[
-                    const SizedBox(height: 6),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFD97706).withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(6),
-                        border: const Border(
-                          left:
-                              BorderSide(color: Color(0xFFD97706), width: 2.5),
-                        ),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Padding(
-                            padding: EdgeInsets.only(top: 1),
-                            child: Icon(
-                              Icons.local_offer_outlined,
-                              size: 13,
-                              color: Color(0xFFB45309),
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              route.discountDescription!,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                  const SizedBox(height: 12),
+
+                  // Proportional leg strip
+                  _buildProportionalLegStrip(context, tokens, depTime),
+
+                  // Ferry multi-class selector + info footer
+                  if (hasFerry) ...[
+                    const SizedBox(height: 12),
+                    _buildFerrySection(context, tokens, ferryLegs.first, depTime),
+                  ] else ...[
+                    const SizedBox(height: 12),
+                    _buildBottomStatusRow(
+                      tokens: tokens,
+                      transitLegs: transitLegs,
+                      firstEta: firstEta,
+                      walkBeforeFirstTransit: walkBeforeFirstTransit,
                     ),
                   ],
                 ],
@@ -427,11 +603,11 @@ class RouteOptionCard extends StatelessWidget {
           ),
           if (expanded)
             Padding(
-              padding: const EdgeInsets.fromLTRB(13, 0, 13, 11),
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Divider(height: 10),
+                  Divider(height: 10, color: tokens.divider),
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(bottom: 10),
@@ -440,8 +616,7 @@ class RouteOptionCard extends StatelessWidget {
                       vertical: 7,
                     ),
                     decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.45),
+                      color: tokens.segmentBg,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Row(
@@ -449,7 +624,7 @@ class RouteOptionCard extends StatelessWidget {
                         Icon(
                           Icons.schedule,
                           size: 14,
-                          color: colorScheme.primary,
+                          color: tokens.brand,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -458,7 +633,7 @@ class RouteOptionCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: colorScheme.onSurface,
+                              color: tokens.ink,
                               fontFeatures: const [
                                 FontFeature.tabularFigures()
                               ],
@@ -487,7 +662,8 @@ class RouteOptionCard extends StatelessWidget {
                           label: Text(
                             isLoadingEta
                                 ? '查詢到站時間中...'
-                                : (controller.etaErrorRouteIds.contains(route.id)
+                                : (controller.etaErrorRouteIds
+                                        .contains(route.id)
                                     ? AppStrings.etaUnavailable
                                     : '更新即時班次'),
                             style: const TextStyle(fontSize: 12),
@@ -522,21 +698,427 @@ class RouteOptionCard extends StatelessWidget {
     );
   }
 
-  Widget _pill(String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          color: color,
+  Widget _buildProportionalLegStrip(
+    BuildContext context,
+    AppPaletteTokens tokens,
+    DateTime depTime,
+  ) {
+    final legs = route.legs;
+    final summaryParts = <String>[];
+    final segData = <({RouteLeg leg, int minutes, int flex})>[];
+    for (final leg in legs) {
+      final mins = math.max(1, _legMinutesForStrip(leg, depTime));
+      final flex = math.max(2, mins);
+      segData.add((leg: leg, minutes: mins, flex: flex));
+      if (leg.mode == TransportMode.walk) {
+        final kind = leg.isTransferLeg ? '轉線' : '步行';
+        summaryParts.add('$kind$mins分');
+      } else if (leg.mode == TransportMode.mtr) {
+        summaryParts.add('${leg.routeDisplay}$mins分');
+      } else if (leg.mode == TransportMode.ferry ||
+          leg.mode == TransportMode.starFerry) {
+        final cls = ferryClassLabel(controller.ferryClassForLeg(route.id, leg));
+        summaryParts.add('$cls$mins分');
+      } else {
+        summaryParts.add('${leg.mode.label}${leg.routeNo}共$mins分');
+      }
+    }
+
+    final isSingleDirectTransit =
+        legs.where((l) => l.mode != TransportMode.walk).length == 1;
+
+    return Semantics(
+      label: '行程比例：${summaryParts.join('、')}',
+      image: true,
+      excludeSemantics: true,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          height: 26,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < segData.length; i++) ...[
+                if (i > 0) const SizedBox(width: 2),
+                Expanded(
+                  flex: segData[i].flex,
+                  child: _buildLegSegment(
+                    context: context,
+                    leg: segData[i].leg,
+                    minutes: segData[i].minutes,
+                    isDirectSingle: isSingleDirectTransit,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
   }
+
+  Widget _buildLegSegment({
+    required BuildContext context,
+    required RouteLeg leg,
+    required int minutes,
+    required bool isDirectSingle,
+  }) {
+    if (leg.mode == TransportMode.walk) {
+      return const CustomPaint(
+        painter: _DashedWalkLinePainter(),
+      );
+    }
+
+    final bg = _legFillColor(leg);
+    final fg = _legOnColor(leg);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final defaultStyle = DefaultTextStyle.of(context).style;
+
+    final bool isMtrOrFerry = leg.mode == TransportMode.mtr ||
+        leg.mode == TransportMode.ferry ||
+        leg.mode == TransportMode.starFerry;
+    final primaryStyle = defaultStyle.copyWith(
+      fontSize: isMtrOrFerry ? 12 : 13,
+      fontWeight: isMtrOrFerry ? FontWeight.w700 : FontWeight.w900,
+      color: fg,
+      height: 1.0,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final subStyle = defaultStyle.copyWith(
+      fontSize: 12,
+      fontWeight: FontWeight.w500,
+      color: fg,
+      height: 1.0,
+    );
+
+    String primaryText;
+    String? richSuffix;
+    String? shortFallback;
+
+    if (leg.mode == TransportMode.mtr) {
+      primaryText = leg.stopsCount > 0
+          ? '${leg.routeDisplay} · ${leg.stopsCount} 站'
+          : leg.routeDisplay;
+      shortFallback = _shortMtrName(leg);
+    } else if (leg.mode == TransportMode.ferry ||
+        leg.mode == TransportMode.starFerry) {
+      final clsLabel =
+          ferryClassLabel(controller.ferryClassForLeg(route.id, leg));
+      primaryText = '$clsLabel $minutes 分';
+      shortFallback = clsLabel;
+    } else {
+      primaryText = leg.routeNo;
+      if (isDirectSingle) {
+        richSuffix = ' ${leg.mode.label} · 直達';
+      }
+    }
+
+    double measure(TextSpan span) {
+      final tp = TextPainter(
+        text: span,
+        maxLines: 1,
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      )..layout();
+      return tp.width;
+    }
+
+    return Container(
+      color: bg,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final avail = constraints.maxWidth - 10;
+          if (avail <= 4) return const SizedBox.shrink();
+
+          if (richSuffix != null) {
+            final fullSpan = TextSpan(
+              children: [
+                TextSpan(text: primaryText, style: primaryStyle),
+                TextSpan(text: richSuffix, style: subStyle),
+              ],
+            );
+            if (measure(fullSpan) <= avail) {
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 8, right: 2),
+                  child: Text.rich(fullSpan, maxLines: 1, softWrap: false),
+                ),
+              );
+            }
+          }
+
+          final primarySpan = TextSpan(text: primaryText, style: primaryStyle);
+          if (measure(primarySpan) <= avail) {
+            return Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8, right: 2),
+                child: Text(
+                  primaryText,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: primaryStyle,
+                ),
+              ),
+            );
+          }
+
+          if (shortFallback != null) {
+            final shortSpan =
+                TextSpan(text: shortFallback, style: primaryStyle);
+            if (measure(shortSpan) <= constraints.maxWidth - 4) {
+              return Center(
+                child: Text(
+                  shortFallback,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: primaryStyle,
+                ),
+              );
+            }
+          }
+
+          return const SizedBox.shrink();
+        },
+      ),
+    );
+  }
+
+  Widget _buildBottomStatusRow({
+    required AppPaletteTokens tokens,
+    required List<RouteLeg> transitLegs,
+    required EtaEntry? firstEta,
+    required int walkBeforeFirstTransit,
+  }) {
+    final transferText =
+        route.transfers == 0 ? '直達' : '轉 ${route.transfers} 次';
+
+    Widget leftContent;
+    if (transitLegs.isEmpty) {
+      leftContent = Text(
+        '經街道／行人天橋步行直達',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 14, color: tokens.muted),
+      );
+    } else {
+      final first = transitLegs.first;
+      final lineLabel = first.mode == TransportMode.mtr
+          ? first.routeDisplay
+          : first.routeNo;
+      final cleanStop = first.fromName
+          .replaceAll(RegExp(r'\s*[（(][東西南北]行方向[）)]'), '')
+          .trim();
+
+      if (firstEta != null) {
+        final etaLabel = firstEta.minutes <= 0
+            ? '即將到站'
+            : '${firstEta.minutes} 分鐘後';
+        final contextSuffix = walkBeforeFirstTransit > 0 &&
+                first.mode == TransportMode.mtr
+            ? '開出 · 步行 $walkBeforeFirstTransit 分到 $cleanStop'
+            : ' · ${cleanStop}上車';
+        leftContent = Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '$lineLabel $etaLabel',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.ink,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              TextSpan(
+                text: contextSuffix,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: tokens.muted,
+                ),
+              ),
+            ],
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+      } else {
+        leftContent = Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: cleanStop.isNotEmpty ? cleanStop : lineLabel,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.ink,
+                ),
+              ),
+              TextSpan(
+                text: walkBeforeFirstTransit > 0
+                    ? '上車 · 步行 $walkBeforeFirstTransit 分'
+                    : '上車',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: tokens.muted,
+                ),
+              ),
+            ],
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+      }
+    }
+
+    return Container(
+      padding: const EdgeInsets.only(top: 10),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: tokens.divider, width: 1)),
+      ),
+      child: Row(
+        children: [
+          if (transitLegs.isNotEmpty) ...[
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: firstEta != null ? tokens.positive : tokens.muted,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Expanded(child: leftContent),
+          const SizedBox(width: 8),
+          Text(
+            transferText,
+            style: TextStyle(
+              fontSize: 13,
+              color: tokens.muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFerrySection(
+    BuildContext context,
+    AppPaletteTokens tokens,
+    RouteLeg fLeg,
+    DateTime depTime,
+  ) {
+    final opCode = fLeg.mode == TransportMode.starFerry ? 9 : 10;
+    final classes = controller.availableFerryClassesForLeg(fLeg);
+    final selectedClass = controller.ferryClassForLeg(route.id, fLeg);
+    final holidays = TransitDatabase.instance.holidays;
+    final dayType = FerryFareService.instance.resolvedDayType(
+      opCode: opCode,
+      routeNo: fLeg.routeNo,
+      bound: fLeg.bound ?? 'O',
+      hkTime: depTime,
+      holidays: holidays,
+      className: selectedClass,
+    );
+    final dayLabel = FerryFareService.dayTypeLabel(dayType);
+
+    String metaForClass(String c) {
+      final jm = FerryFareService.instance.resolveJourneyMin(
+        opCode: opCode,
+        routeNo: fLeg.routeNo,
+        bound: fLeg.bound ?? 'O',
+        hkTime: depTime,
+        holidays: holidays,
+        className: c,
+      );
+      final cf = FerryFareService.instance.resolveFare(
+        opCode: opCode,
+        routeNo: fLeg.routeNo,
+        bound: fLeg.bound ?? 'O',
+        hkTime: depTime,
+        holidays: holidays,
+        passengerType: controller.passengerType,
+        className: c,
+      );
+      final parts = <String>[];
+      if (jm != null) parts.add('$jm 分');
+      if (cf != null) parts.add('\$${cf.toStringAsFixed(1)}');
+      return parts.join(' · ');
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (classes.length > 1) ...[
+          Semantics(
+            label: '船級',
+            container: true,
+            child: Row(
+              children: [
+                for (var i = 0; i < classes.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: FerryClassButton(
+                      label: ferryClassLabel(classes[i]),
+                      meta: metaForClass(classes[i]),
+                      selected: classes[i] == selectedClass,
+                      onTap: () =>
+                          controller.setFerryClass(route.id, fLeg, classes[i]),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          runSpacing: 2,
+          children: [
+            Text(
+              fLeg.fromName,
+              style: TextStyle(fontSize: 13, color: tokens.muted),
+            ),
+            Text(
+              '·',
+              style: TextStyle(fontSize: 13, color: tokens.muted),
+            ),
+            Text(
+              '${ferryClassLabel(selectedClass)}・$dayLabel',
+              style: TextStyle(fontSize: 13, color: tokens.muted),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _DashedWalkLinePainter extends CustomPainter {
+  const _DashedWalkLinePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = OperatorColors.walkDash
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.butt;
+    final y = size.height / 2;
+    const dashWidth = 4.0;
+    const gapWidth = 3.0;
+    var x = 0.0;
+    while (x < size.width) {
+      final endX = math.min(x + dashWidth, size.width);
+      canvas.drawLine(Offset(x, y), Offset(endX, y), paint);
+      x += dashWidth + gapWidth;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedWalkLinePainter oldDelegate) => false;
 }

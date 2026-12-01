@@ -827,21 +827,23 @@ void main() {
       );
 
       // Initial Monday fares & labels (default = lowest adult fare: Lower Deck 4.0)
-      expect(find.textContaining('4.0'), findsOneWidget);
+      expect(find.text('\$4.0'), findsWidgets);
+      expect(ctrl.fareFor(sfOpt), closeTo(4.0, 0.01));
       expect(find.text('下層・平日'), findsOneWidget);
-      expect(find.textContaining('16.7'), findsOneWidget);
+      expect(find.text('\$16.7'), findsOneWidget);
       expect(find.text('普通位・平日'), findsWidgets);
 
       // Tap 上層 on Star Ferry card -> $5.0
       await tester.tap(find.text('上層'));
       await tester.pump();
-      expect(find.textContaining('5.0'), findsOneWidget);
+      expect(find.text('\$5.0'), findsWidgets);
+      expect(ctrl.fareFor(sfOpt), closeTo(5.0, 0.01));
       expect(find.text('上層・平日'), findsOneWidget);
 
       // Tap 快船 on Cheung Chau card -> $32.9
       await tester.tap(find.text('快船'));
       await tester.pump();
-      expect(find.textContaining('32.9'), findsOneWidget);
+      expect(find.text('\$32.9'), findsOneWidget);
       expect(find.text('快船・平日'), findsOneWidget);
     });
 
@@ -881,10 +883,10 @@ void main() {
         ),
       );
 
-      expect(find.textContaining('3.3'), findsOneWidget);
+      expect(find.text('\$3.3'), findsOneWidget);
       await tester.tap(find.text('快船'));
       await tester.pump();
-      expect(find.textContaining('6.6'), findsOneWidget);
+      expect(find.text('\$6.6'), findsOneWidget);
     });
 
 

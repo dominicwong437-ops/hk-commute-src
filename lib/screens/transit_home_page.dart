@@ -731,27 +731,9 @@ class _TransitHomePageState extends State<TransitHomePage>
             ],
             Container(
               key: _routeListKey,
-              child: SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                    value: 'less_walk',
-                    label: Text('少步行', style: TextStyle(fontSize: 12)),
-                  ),
-                  ButtonSegment(
-                    value: 'cheapest',
-                    label: Text('最平', style: TextStyle(fontSize: 12)),
-                  ),
-                  ButtonSegment(
-                    value: 'fastest',
-                    label: Text('最快', style: TextStyle(fontSize: 12)),
-                  ),
-                  ButtonSegment(
-                    value: 'transfers',
-                    label: Text('少轉車', style: TextStyle(fontSize: 12)),
-                  ),
-                ],
-                selected: {_ctrl.sortBy},
-                onSelectionChanged: (s) => _ctrl.setSortBy(s.first),
+              child: RouteSortBar(
+                selectedSort: _ctrl.sortBy,
+                onSelected: _ctrl.setSortBy,
               ),
             ),
             if (_ctrl.lastUpdated != null && !_ctrl.isPlanning)
@@ -761,7 +743,7 @@ class _TransitHomePageState extends State<TransitHomePage>
                   '${_ctrl.formatDepartureLabel()} · ${_ctrl.paymentMethod.shortLabel} · 共 ${visibleRoutes.length} 個方案',
                   style: TextStyle(
                     fontSize: 12,
-                    color: colorScheme.onSurfaceVariant,
+                    color: tokens.muted,
                   ),
                   textAlign: TextAlign.right,
                 ),
@@ -784,20 +766,23 @@ class _TransitHomePageState extends State<TransitHomePage>
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13,
-                      color: colorScheme.onSurfaceVariant,
+                      color: tokens.muted,
                     ),
                   ),
                 ),
               )
             else
-              ...visibleRoutes.map((r) => RouteOptionCard(
-                    route: r,
-                    controller: _ctrl,
-                    isCheapest: r.id == cheapest?.id,
-                    isFastest: r.id == fastest?.id,
-                    onRefreshLiveEta: () => _fetchLiveEtaForSingleRoute(r),
-                    onPickPlaceForPlanner: _setPlaceFromSubTab,
-                  )),
+              for (var i = 0; i < visibleRoutes.length; i++)
+                RouteOptionCard(
+                  route: visibleRoutes[i],
+                  controller: _ctrl,
+                  isPrimary: i == 0,
+                  isCheapest: visibleRoutes[i].id == cheapest?.id,
+                  isFastest: visibleRoutes[i].id == fastest?.id,
+                  onRefreshLiveEta: () =>
+                      _fetchLiveEtaForSingleRoute(visibleRoutes[i]),
+                  onPickPlaceForPlanner: _setPlaceFromSubTab,
+                ),
           ],
               ],
             ),
