@@ -78,12 +78,12 @@ void showAppSettingsSheet(
   String? diagnosticsStatus;
   final diag = ErrorDiagnosticsService.instance;
   final Future<String?> lastErrorFuture = diag.readLastError();
-  final outerTokens = AppTokens.of(context);
 
   showModalBottomSheet(
     context: context,
     useSafeArea: true,
-    backgroundColor: outerTokens.canvas,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
     showDragHandle: false,
     isScrollControlled: true,
     clipBehavior: Clip.antiAlias,
@@ -100,9 +100,15 @@ void showAppSettingsSheet(
               final t = AppTokens.of(context);
               final rSvc = remoteDataService ?? RemoteDataService.instance;
 
-              return SafeArea(
-                top: true,
-                child: Column(
+              return Material(
+                color: t.canvas,
+                clipBehavior: Clip.antiAlias,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                ),
+                child: SafeArea(
+                  top: true,
+                  child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
@@ -842,6 +848,7 @@ void showAppSettingsSheet(
                       ),
                     ),
                   ],
+                ),
                 ),
               );
             },

@@ -304,6 +304,7 @@ class _TransitHomePageState extends State<TransitHomePage>
   Widget build(BuildContext context) {
     if (_ctrl.dbError != null) {
       return Scaffold(
+        backgroundColor: AppTokens.of(context).canvas,
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -326,8 +327,9 @@ class _TransitHomePageState extends State<TransitHomePage>
     }
 
     if (!_ctrl.dbReady) {
-      return const Scaffold(
-        body: Center(
+      return Scaffold(
+        backgroundColor: AppTokens.of(context).canvas,
+        body: const Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -350,6 +352,7 @@ class _TransitHomePageState extends State<TransitHomePage>
     final tokens = AppTokens.of(context);
 
     return Scaffold(
+      backgroundColor: tokens.canvas,
       extendBody: true,
       appBar: AppBar(
         toolbarHeight: 56,

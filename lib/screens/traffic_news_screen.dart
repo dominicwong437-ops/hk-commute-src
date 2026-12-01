@@ -139,7 +139,7 @@ class _TrafficNewsTabState extends State<TrafficNewsTab>
         ? '更新於 ${_result!.fetchedAtHk.hour.toString().padLeft(2, "0")}:${_result!.fetchedAtHk.minute.toString().padLeft(2, "0")}'
         : null;
 
-    return ColoredBox(
+    return Material(
       color: t.canvas,
       child: Column(
         children: [

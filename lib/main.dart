@@ -125,6 +125,7 @@ class _HkTransitAppState extends State<HkTransitApp> {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: AppPrefs.instance.themeMode,
+      themeAnimationDuration: Duration.zero,
       home: const TransitHomePage(),
     );
   }

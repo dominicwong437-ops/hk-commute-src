@@ -4,15 +4,19 @@ import 'app_tokens.dart';
 class AppTheme {
   AppTheme._();
 
-  static ThemeData light() => _buildTheme(
-        tokens: AppTokens.light,
-        brightness: Brightness.light,
-      );
+  static final ThemeData _lightTheme = _buildTheme(
+    tokens: AppTokens.light,
+    brightness: Brightness.light,
+  );
 
-  static ThemeData dark() => _buildTheme(
-        tokens: AppTokens.dark,
-        brightness: Brightness.dark,
-      );
+  static final ThemeData _darkTheme = _buildTheme(
+    tokens: AppTokens.dark,
+    brightness: Brightness.dark,
+  );
+
+  static ThemeData light() => _lightTheme;
+
+  static ThemeData dark() => _darkTheme;
 
   static TextTheme _buildTextTheme(AppPaletteTokens tokens, Brightness brightness) {
     final base = brightness == Brightness.dark

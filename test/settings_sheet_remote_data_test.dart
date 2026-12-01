@@ -4,9 +4,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/l10n/app_strings.dart';
+import 'package:hk_transit_app/services/app_prefs.dart';
 import 'package:hk_transit_app/services/cache_manager.dart';
 import 'package:hk_transit_app/services/error_diagnostics_service.dart';
 import 'package:hk_transit_app/services/remote_data_service.dart';
+import 'package:hk_transit_app/theme/app_theme.dart';
+import 'package:hk_transit_app/theme/app_tokens.dart';
 import 'package:hk_transit_app/widgets/settings_sheet.dart';
 import 'package:hk_transit_app/widgets/top_toast.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -471,6 +474,68 @@ void main() {
       await tester.tap(find.text('完成'));
       await tester.pumpAndSettle();
       expect(find.text(AppStrings.settingsSheetTitle), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'switching light/dark in settings updates both outer Scaffold and open sheet background in one frame',
+    (tester) async {
+      await AppPrefs.instance.setThemeMode(ThemeMode.light);
+
+      await tester.pumpWidget(
+        AnimatedBuilder(
+          animation: AppPrefs.instance,
+          builder: (context, _) => MaterialApp(
+            theme: AppTheme.light(),
+            darkTheme: AppTheme.dark(),
+            themeMode: AppPrefs.instance.themeMode,
+            themeAnimationDuration: Duration.zero,
+            home: Builder(
+              builder: (ctx) => Scaffold(
+                backgroundColor: AppTokens.of(ctx).canvas,
+                body: ElevatedButton(
+                  onPressed: () => showAppSettingsSheet(
+                    ctx,
+                    onResetPlannerInputs: () async {},
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      Material findSheetMaterial() {
+        return tester.widget<Material>(
+          find
+              .ancestor(
+                of: find.text(AppStrings.settingsSheetTitle),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+      }
+
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+        AppTokens.light.canvas,
+      );
+      expect(findSheetMaterial().color, AppTokens.light.canvas);
+
+      await tester.tap(find.text(AppStrings.themeModeDark));
+      await tester.pump();
+
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+        AppTokens.dark.canvas,
+      );
+      expect(findSheetMaterial().color, AppTokens.dark.canvas);
+
+      await AppPrefs.instance.setThemeMode(ThemeMode.light);
     },
   );
 }
