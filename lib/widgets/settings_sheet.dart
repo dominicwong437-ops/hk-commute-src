@@ -82,6 +82,7 @@ void showAppSettingsSheet(
 
   showModalBottomSheet(
     context: context,
+    useSafeArea: true,
     backgroundColor: outerTokens.canvas,
     showDragHandle: false,
     isScrollControlled: true,
@@ -100,7 +101,7 @@ void showAppSettingsSheet(
               final rSvc = remoteDataService ?? RemoteDataService.instance;
 
               return SafeArea(
-                top: false,
+                top: true,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [

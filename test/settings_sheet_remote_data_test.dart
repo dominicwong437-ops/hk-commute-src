@@ -431,4 +431,46 @@ void main() {
       diag.lastFilteredOnlineResults.clear();
     },
   );
+
+  testWidgets(
+    'settings sheet header respects top safe area padding of 48 and 完成 is tappable',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.padding = const FakeViewPadding(top: 48);
+      addTearDown(() {
+        tester.view.resetPadding();
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => showAppSettingsSheet(
+                  context,
+                  onResetPlannerInputs: () async {},
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final titleTop = tester.getTopLeft(find.text(AppStrings.settingsSheetTitle)).dy;
+      final doneTop = tester.getTopLeft(find.text('完成')).dy;
+      expect(titleTop, greaterThanOrEqualTo(48));
+      expect(doneTop, greaterThanOrEqualTo(48));
+
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.settingsSheetTitle), findsNothing);
+    },
+  );
 }
