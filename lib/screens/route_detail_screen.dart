@@ -36,6 +36,21 @@ class RouteDetailScreen extends StatefulWidget {
     this.alightingStopName,
   });
 
+  static ({LatLng center, double zoom}) resolveInitialMapView(
+    List<LatLng> points,
+    int? boardingDisplayIdx,
+  ) {
+    if (points.isEmpty) {
+      return (center: const LatLng(22.3193, 114.1694), zoom: 12.8);
+    }
+    if (boardingDisplayIdx != null &&
+        boardingDisplayIdx >= 0 &&
+        boardingDisplayIdx < points.length) {
+      return (center: points[boardingDisplayIdx], zoom: 15.8);
+    }
+    return (center: points.first, zoom: 15.0);
+  }
+
   /// Collapses consecutive duplicate stops in a route's stop sequence for cleaner
   /// display (e.g. KMB interchange alighting+boarding bays like 屯門公路轉車站 /
   /// 大欖隧道轉車站 / 城門隧道轉車站 / 青沙公路轉車站, and twin terminus bays like
@@ -192,6 +207,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     } catch (_) {}
   }
 
+  void _fitWholeRoute(List<LatLng> points) {
+    if (points.length < 2) return;
+    try {
+      final bounds = LatLngBounds.fromPoints(points);
+      _mapController.fitCamera(
+        CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(24)),
+      );
+    } catch (_) {}
+  }
+
   Future<void> _locateMe() async {
     if (_locating) return;
     setState(() => _locating = true);
@@ -308,9 +333,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     });
     _startForegroundPolling();
     if (_showMap && opposite.stopIndices.isNotEmpty) {
-      final midStop = db.stops[opposite.stopIndices[opposite.stopIndices.length ~/ 2]];
+      final firstStop = db.stops[opposite.stopIndices.first];
       try {
-        _mapController.move(LatLng(midStop.lat, midStop.lng), 12.8);
+        _mapController.move(LatLng(firstStop.lat, firstStop.lng), 15.0);
       } catch (_) {}
     }
   }
@@ -468,9 +493,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final isNowRunning = db.isRouteOperating(r, nowHk);
     final statusBanner = r.statusAndScheduleBanner(nowHk, db.holidays);
 
-    final center = points.isNotEmpty
-        ? points[points.length ~/ 2]
-        : const LatLng(22.3193, 114.1694);
+    final initialView = RouteDetailScreen.resolveInitialMapView(
+      points,
+      boardingDisplayIdx,
+    );
 
     return Listener(
       behavior: HitTestBehavior.translucent,
@@ -572,8 +598,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   FlutterMap(
                     mapController: _mapController,
                     options: MapOptions(
-                      initialCenter: center,
-                      initialZoom: 12.8,
+                      initialCenter: initialView.center,
+                      initialZoom: initialView.zoom,
                       minZoom: 10.5,
                       maxZoom: 20.0,
                       backgroundColor: HkMapTiles.lightMapBg,
@@ -888,6 +914,32 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                             ],
                           ),
                         ),
+                        if (points.length >= 2) ...[
+                          const SizedBox(height: 8),
+                          Material(
+                            color: const Color(0xFF181C24).withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(9),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(9),
+                              onTap: () => _fitWholeRoute(points),
+                              child: Tooltip(
+                                message: '顯示全線',
+                                child: Container(
+                                  padding: const EdgeInsets.all(7),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(color: Colors.white24),
+                                  ),
+                                  child: const Icon(
+                                    Icons.fit_screen_outlined,
+                                    size: 16,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1388,9 +1440,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ? boardColor.withValues(alpha: 0.12)
             : (isAlighting ? alightColor.withValues(alpha: 0.12) : null));
 
-    return Container(
+    return Material(
       key: isBoarding ? _boardingStopKey : null,
-      color: rowBg,
+      color: rowBg ?? Colors.transparent,
       child: Column(
         children: [
           ListTile(
