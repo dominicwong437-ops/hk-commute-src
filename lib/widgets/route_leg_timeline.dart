@@ -623,6 +623,7 @@ class RouteLegTimeline extends StatelessWidget {
       children: [
         // Row 1: plate + direction + right fare
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -641,16 +642,18 @@ class RouteLegTimeline extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(
-                dirLabel != null && dirLabel.isNotEmpty
-                    ? '往${dirLabel}方向 · $legDurationLabel'
-                    : legDurationLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: tokens.muted,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  dirLabel != null && dirLabel.isNotEmpty
+                      ? '往$dirLabel · $legDurationLabel'
+                      : legDurationLabel,
+                  maxLines: 2,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: tokens.muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ),

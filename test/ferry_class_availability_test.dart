@@ -4,6 +4,7 @@ import 'package:hk_transit_app/controllers/planner_controller.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/ferry_fare_service.dart';
 import 'package:hk_transit_app/services/planner_input_persistence.dart';
+import 'package:hk_transit_app/widgets/route_leg_timeline.dart';
 import 'package:hk_transit_app/widgets/route_option_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -334,5 +335,108 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 350));
     controller.dispose();
+  });
+
+  testWidgets('7) Ferry meta line stays below FerryClassButton at textScaler 1.0 and 1.3', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final controller = PlannerController();
+    controller.setCustomDeparture(monday);
+    final opt = buildCentralCheungChau();
+    controller.routes = [opt];
+    controller.setSortBy('less_walk');
+
+    for (final scale in [1.0, 1.3]) {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: wrapCard(controller, opt),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final chipButtons = find.byType(FerryClassButton);
+      expect(chipButtons, findsNWidgets(3));
+      final chipBottom = tester.getRect(chipButtons.first).bottom;
+      final metaTop = tester.getRect(find.text('普通位・平日')).top;
+      expect(
+        metaTop,
+        greaterThanOrEqualTo(chipBottom + 10),
+        reason: 'Ferry meta line overlapped class buttons at textScaler $scale',
+      );
+    }
+
+    await tester.pump(const Duration(milliseconds: 350));
+    controller.dispose();
+  });
+
+  testWidgets('8) Timeline transit leg header drops 方向 and allows 2-line wrap without ellipsis', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final opt = RouteOption(
+      id: 'long_dir_mtr',
+      title: '東鐵線',
+      totalTimeMin: 23,
+      originalAdultFare: 9.4,
+      discountedAdultFare: 9.4,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.mtr,
+          routeNo: 'EAL',
+          mtrLine: 'EAL',
+          routeDisplay: '東鐵線',
+          fromName: '金鐘',
+          toName: '沙田',
+          bound: 'UT',
+          stopsCount: 6,
+          durationMin: 23,
+          rideMin: 23,
+          adultFare: 9.4,
+          note: '',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: RouteLegTimeline(
+              route: opt,
+              passengerType: PassengerType.adult,
+              paymentMethod: PaymentMethod.octopus,
+              depTime: monday,
+              isCustomDeparture: false,
+              etaChecked: false,
+              totalDiscount: 0,
+              walkBeforeFirstTransit: 0,
+              firstLegMatch: null,
+              userGpsLocation: null,
+              onPickPlaceForPlanner: (_, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    final headerFinder = find.text('往羅湖／落馬洲 · 約 23 分鐘');
+    expect(headerFinder, findsOneWidget);
+    final headerText = tester.widget<Text>(headerFinder);
+    expect(headerText.maxLines, 2);
+    expect(headerText.overflow, isNull);
+    expect(find.textContaining('方向'), findsNothing);
   });
 }

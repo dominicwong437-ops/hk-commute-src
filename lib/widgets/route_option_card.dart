@@ -142,7 +142,7 @@ class FerryClassButton extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 52),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -153,22 +153,26 @@ class FerryClassButton extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 15,
+                      height: 1.25,
                       fontWeight: FontWeight.w700,
                       color: fg,
                     ),
                   ),
-                  if (meta.isNotEmpty)
+                  if (meta.isNotEmpty) ...[
+                    const SizedBox(height: 2),
                     Text(
                       meta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13,
+                        height: 1.25,
                         fontWeight: FontWeight.w500,
                         color: metaFg,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -1085,29 +1089,32 @@ class RouteOptionCard extends StatelessWidget {
           Semantics(
             label: '船級',
             container: true,
-            child: Row(
-              children: [
-                for (var i = 0; i < classes.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: FerryClassButton(
-                      label: ferryClassLabel(classes[i]),
-                      meta: metaForClass(classes[i]),
-                      selected: classes[i] == selectedClass,
-                      onTap: () =>
-                          controller.setFerryClass(route.id, fLeg, classes[i]),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < classes.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: FerryClassButton(
+                        label: ferryClassLabel(classes[i]),
+                        meta: metaForClass(classes[i]),
+                        selected: classes[i] == selectedClass,
+                        onTap: () =>
+                            controller.setFerryClass(route.id, fLeg, classes[i]),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
         ],
         Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 6,
-          runSpacing: 2,
+          runSpacing: 4,
           children: [
             Text(
               fLeg.fromName,
