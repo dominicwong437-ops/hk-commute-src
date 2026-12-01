@@ -125,11 +125,47 @@ class BuildTransitDbTest(unittest.TestCase):
             },
         }
         self.assertEqual(
-            _schedules_from_freq(freq, sdm),
+            _schedules_from_freq(freq, sdm, include_headway=False),
             [
                 [62, 420, 570],
                 [62, 1020, 1040],
                 [62, 1260, 1460],
+            ],
+        )
+
+    def test_headway_present_absent_and_merged_min(self):
+        from build_transit_db import _schedules_from_freq
+
+        sdm = {
+            '287': ['0', '1', '1', '1', '1', '1', '0'],
+            '288': ['0', '0', '0', '0', '0', '0', '1'],
+        }
+        freq = {
+            '287': {
+                '0700': ['0800', '720'],  # 12 min
+                '0800': ['0900', '360'],  # merged with 0700..0800 -> min(12, 6) = 6 min
+                '1800': ['1900', None],   # null headway -> length 3
+            },
+            '288': {
+                '0900': ['1000', '30'],   # 30s -> rounds to 0, clamped to min 1
+            },
+        }
+        with_hw = _schedules_from_freq(freq, sdm)
+        self.assertEqual(
+            with_hw,
+            [
+                [62, 420, 540, 6],
+                [62, 1080, 1140],
+                [64, 540, 600, 1],
+            ],
+        )
+        no_hw = _schedules_from_freq(freq, sdm, include_headway=False)
+        self.assertEqual(
+            no_hw,
+            [
+                [62, 420, 540],
+                [62, 1080, 1140],
+                [64, 540, 600],
             ],
         )
 

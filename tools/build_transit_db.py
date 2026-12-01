@@ -100,16 +100,28 @@ def _day_mask_from_service(days: list[Any]) -> int:
     return mask
 
 
+def _parse_headway_min(raw: Any) -> int | None:
+    if raw is None or raw == '':
+        return None
+    try:
+        secs = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if secs <= 0:
+        return None
+    return max(1, round(secs / 60))
+
+
 def _schedules_from_freq(
     freq: Any,
     service_day_map: dict[str, list[Any]],
     *,
     merge_gap_min: int = 45,
+    include_headway: bool = True,
 ) -> list[list[int]]:
     if not isinstance(freq, dict):
         return []
-    out: list[list[int]] = []
-    seen: set[tuple[int, int, int]] = set()
+    by_interval: dict[tuple[int, int, int], int | None] = {}
     for svc_id in sorted(freq.keys(), key=str):
         windows = freq[svc_id]
         if not isinstance(windows, dict) or not windows:
@@ -120,36 +132,47 @@ def _schedules_from_freq(
         day_mask = _day_mask_from_service(days)
         if day_mask == 0:
             continue
-        segs: list[tuple[int, int]] = []
+        segs: list[tuple[int, int, int | None]] = []
         for start_str, val in windows.items():
             st = _parse_hhmm(start_str)
             if st is None:
                 continue
+            hw_min: int | None = None
             if isinstance(val, list) and val:
                 en = _parse_hhmm(val[0])
                 if en is None:
                     en = st + 20
                 elif en < st:
                     en += 1440
+                if include_headway and len(val) >= 2:
+                    hw_min = _parse_headway_min(val[1])
             else:
                 en = st + 20
-            segs.append((st, en))
+            segs.append((st, en, hw_min))
         if not segs:
             continue
-        segs.sort()
-        merged: list[list[int]] = []
-        for st, en in segs:
+        segs.sort(key=lambda s: (s[0], s[1]))
+        merged: list[list[Any]] = []
+        for st, en, hw_min in segs:
             if merged and st <= merged[-1][1] + merge_gap_min:
                 if en > merged[-1][1]:
                     merged[-1][1] = en
+                if hw_min is not None:
+                    prev_hw = merged[-1][2]
+                    merged[-1][2] = hw_min if prev_hw is None else min(prev_hw, hw_min)
             else:
-                merged.append([st, en])
-        for st, en in merged:
+                merged.append([st, en, hw_min])
+        for st, en, hw_min in merged:
             tup = (day_mask, st, en)
-            if tup not in seen:
-                seen.add(tup)
-                out.append([day_mask, st, en])
-    out.sort()
+            prev = by_interval.get(tup)
+            if tup not in by_interval:
+                by_interval[tup] = hw_min
+            elif hw_min is not None:
+                by_interval[tup] = hw_min if prev is None else min(prev, hw_min)
+    out = [
+        [dm, st, en, hw] if (include_headway and hw is not None) else [dm, st, en]
+        for (dm, st, en), hw in sorted(by_interval.items())
+    ]
     return out
 
 
@@ -231,7 +254,12 @@ def remap_kmb_bbi(
     return remapped, unmapped
 
 
-def build_db(hb: dict[str, Any], base: dict[str, Any]) -> tuple[dict[str, Any], dict[str, int]]:
+def build_db(
+    hb: dict[str, Any],
+    base: dict[str, Any],
+    *,
+    include_headway: bool = True,
+) -> tuple[dict[str, Any], dict[str, int]]:
     """Builds the deterministic hk_transit_db dict from hkbus JSON + base .bin."""
     base_stops = base['stops']
     base_routes = base['routes']
@@ -294,7 +322,11 @@ def build_db(hb: dict[str, Any], base: dict[str, Any]) -> tuple[dict[str, Any], 
             gtfs_id=gtfs_id,
             bound=bound,
         )
-        schedules = _schedules_from_freq(v.get('freq'), hb_sdm)
+        schedules = _schedules_from_freq(
+            v.get('freq'),
+            hb_sdm,
+            include_headway=include_headway,
+        )
         if not schedules and base_match is not None and len(base_match) > 10:
             schedules = [list(iv[:3]) for iv in base_match[10]]
 
@@ -438,6 +470,7 @@ def main() -> int:
     parser.add_argument('--hb', default='/tmp/routeFareList.min.json', help='Path to routeFareList.min.json')
     parser.add_argument('--base', default='assets/hk_transit_db.bin', help='Path to current hk_transit_db.bin')
     parser.add_argument('--out', default='/tmp/hk_transit_db.new.bin', help='Output .bin path')
+    parser.add_argument('--no-headway', action='store_true', help='Omit iv[3] headwayMin (emit length-3 intervals only)')
     args = parser.parse_args()
 
     out_path = Path(args.out).resolve()
@@ -452,7 +485,7 @@ def main() -> int:
 
     hb = json.loads(hb_path.read_text(encoding='utf-8'))
     base = json.loads(gzip.decompress(Path(args.base).read_bytes()))
-    out_data, stats = build_db(hb, base)
+    out_data, stats = build_db(hb, base, include_headway=not args.no_headway)
     write_deterministic_bin(out_data, out_path)
     print(f'Wrote {out_path}: {stats}')
     return 0

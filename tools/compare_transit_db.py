@@ -56,11 +56,11 @@ def compare_bins(old_path: Path, new_path: Path, *, normalize: bool = False) -> 
             mismatches['stopIds'] += 1
         if [round(float(x), fare_digits) for x in ro[8]] != [round(float(x), fare_digits) for x in rn[8]]:
             mismatches['fares'] += 1
-        old_sched = ro[10] if len(ro) > 10 else []
-        new_sched = rn[10] if len(rn) > 10 else []
+        old_sched = [list(iv[:3]) for iv in (ro[10] if len(ro) > 10 else [])]
+        new_sched = [list(iv[:3]) for iv in (rn[10] if len(rn) > 10 else [])]
         if normalize:
-            old_sched = sorted(old_sched)
-            new_sched = sorted(new_sched)
+            old_sched.sort()
+            new_sched.sort()
         if old_sched != new_sched:
             mismatches['schedules'] += 1
 
