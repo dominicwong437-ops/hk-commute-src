@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 class AppPaletteTokens {
   final Color canvas;
   final Color surface;
+  final Color surfaceHigh;
   final Color ink;
   final Color muted;
   final Color subtle;
@@ -25,6 +26,7 @@ class AppPaletteTokens {
   const AppPaletteTokens({
     required this.canvas,
     required this.surface,
+    required this.surfaceHigh,
     required this.ink,
     required this.muted,
     required this.subtle,
@@ -49,6 +51,7 @@ class AppTokens {
   static const light = AppPaletteTokens(
     canvas: Color(0xFFF2F1EC),
     surface: Color(0xFFFFFFFF),
+    surfaceHigh: Color(0xFFECEAE3),
     ink: Color(0xFF16181B),
     muted: Color(0xFF5C5A55),
     subtle: Color(0xFF8A8780),
@@ -69,6 +72,7 @@ class AppTokens {
   static const dark = AppPaletteTokens(
     canvas: Color(0xFF0F1113),
     surface: Color(0xFF181B1F),
+    surfaceHigh: Color(0xFF252A31),
     ink: Color(0xFFF0EEE8),
     muted: Color(0xFFA9A79F),
     subtle: Color(0xFF8C8A82),

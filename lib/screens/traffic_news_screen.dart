@@ -131,7 +131,12 @@ class _TrafficNewsTabState extends State<TrafficNewsTab>
     return RefreshIndicator(
       onRefresh: () => _fetchNews(forceRefresh: true),
       child: ListView(
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          14,
+          14,
+          14 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           MtrStatusPanel(
             newsItems: baseList,

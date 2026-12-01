@@ -7,6 +7,7 @@ import '../services/app_prefs.dart';
 import '../services/error_diagnostics_service.dart';
 import '../services/local_place_index.dart';
 import '../services/transit_database.dart';
+import '../theme/app_tokens.dart';
 import '../widgets/planner_search_card.dart';
 import '../widgets/route_option_card.dart';
 import '../widgets/settings_sheet.dart';
@@ -349,6 +350,7 @@ class _TransitHomePageState extends State<TransitHomePage>
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
+      extendBody: true,
       appBar: AppBar(
         toolbarHeight: 52,
         title: Row(
@@ -439,43 +441,14 @@ class _TransitHomePageState extends State<TransitHomePage>
               child: const Icon(Icons.arrow_upward),
             )
           : null,
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: colorScheme.outlineVariant, width: 0.8),
-          ),
-        ),
-        child: NavigationBar(
-          selectedIndex: _currentTab,
-          onDestinationSelected: (idx) => setState(() {
-            if (idx == 2 && _currentTab != 2) {
-              _mapInitialSubTab = 0;
-            }
-            _currentTab = idx;
-          }),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.alt_route_outlined),
-              selectedIcon: Icon(Icons.alt_route),
-              label: '規劃',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.directions_bus_outlined),
-              selectedIcon: Icon(Icons.directions_bus),
-              label: '路線',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.map_outlined),
-              selectedIcon: Icon(Icons.map),
-              label: '地圖',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.notifications_none),
-              selectedIcon: Icon(Icons.notifications),
-              label: '消息',
-            ),
-          ],
-        ),
+      bottomNavigationBar: _FloatingCapsuleNav(
+        selectedIndex: _currentTab,
+        onDestinationSelected: (idx) => setState(() {
+          if (idx == 2 && _currentTab != 2) {
+            _mapInitialSubTab = 0;
+          }
+          _currentTab = idx;
+        }),
       ),
     );
   }
@@ -520,12 +493,13 @@ class _TransitHomePageState extends State<TransitHomePage>
     final highlights = _ctrl.cheapestAndFastest(visibleRoutes);
     final cheapest = highlights.cheapest;
     final fastest = highlights.fastest;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return RefreshIndicator(
       onRefresh: () => _planRoutes(explicitRefresh: true),
       child: ListView(
         controller: _plannerScrollCtrl,
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 20),
+        padding: EdgeInsets.fromLTRB(12, 10, 12, 20 + bottomInset),
         children: [
           PlannerSearchCard(
             controller: _ctrl,
@@ -751,6 +725,152 @@ class _TransitHomePageState extends State<TransitHomePage>
                   )),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _FloatingCapsuleNav extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onDestinationSelected;
+
+  const _FloatingCapsuleNav({
+    required this.selectedIndex,
+    required this.onDestinationSelected,
+  });
+
+  static const _tabs = [
+    (
+      label: '規劃',
+      icon: Icons.alt_route_outlined,
+      selectedIcon: Icons.alt_route,
+    ),
+    (
+      label: '路線',
+      icon: Icons.directions_bus_outlined,
+      selectedIcon: Icons.directions_bus,
+    ),
+    (
+      label: '地圖',
+      icon: Icons.map_outlined,
+      selectedIcon: Icons.map,
+    ),
+    (
+      label: '消息',
+      icon: Icons.notifications_none,
+      selectedIcon: Icons.notifications,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = AppTokens.of(context);
+    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final capsuleBg = isDark ? tokens.surfaceHigh : tokens.navBg;
+    final unselectedColor =
+        isDark ? tokens.muted : AppTokens.light.borderStrong;
+    final pillBg = AppTokens.light.surface;
+    final pillInk = AppTokens.light.ink;
+    final hideLabelAtVeryLargeScale =
+        MediaQuery.textScalerOf(context).scale(14) >= 27.0;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 20 + safeBottom),
+      child: Container(
+        height: 60,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: capsuleBg,
+          borderRadius: BorderRadius.circular(30),
+          boxShadow: [
+            BoxShadow(
+              color: AppTokens.light.navBg.withValues(alpha: isDark ? 0.40 : 0.18),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            for (var i = 0; i < _tabs.length; i++)
+              Expanded(
+                flex: i == selectedIndex && !hideLabelAtVeryLargeScale ? 2 : 1,
+                child: _buildTabItem(
+                  context: context,
+                  index: i,
+                  selected: i == selectedIndex,
+                  pillBg: pillBg,
+                  pillInk: pillInk,
+                  unselectedColor: unselectedColor,
+                  hideLabel: hideLabelAtVeryLargeScale,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabItem({
+    required BuildContext context,
+    required int index,
+    required bool selected,
+    required Color pillBg,
+    required Color pillInk,
+    required Color unselectedColor,
+    required bool hideLabel,
+  }) {
+    final tab = _tabs[index];
+    return Semantics(
+      label: tab.label,
+      selected: selected,
+      button: true,
+      child: Tooltip(
+        message: tab.label,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: () => onDestinationSelected(index),
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+            padding: EdgeInsets.symmetric(
+              horizontal: selected && !hideLabel ? 12 : 4,
+            ),
+            decoration: selected
+                ? BoxDecoration(
+                    color: pillBg,
+                    borderRadius: BorderRadius.circular(24),
+                  )
+                : null,
+            child: Center(
+              child: selected && !hideLabel
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(tab.selectedIcon, size: 20, color: pillInk),
+                          const SizedBox(width: 6),
+                          Text(
+                            tab.label,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: pillInk,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : Icon(
+                      selected ? tab.selectedIcon : tab.icon,
+                      size: 22,
+                      color: selected ? pillInk : unselectedColor,
+                    ),
+            ),
+          ),
+        ),
       ),
     );
   }

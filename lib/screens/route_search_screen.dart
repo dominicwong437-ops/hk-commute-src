@@ -221,6 +221,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                     )
                   : ListView.separated(
                       controller: _scrollCtrl,
+                      padding: EdgeInsets.only(
+                        bottom: MediaQuery.paddingOf(context).bottom + 12,
+                      ),
                       itemCount: _results.length,
                       separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (context, idx) {

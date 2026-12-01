@@ -64,7 +64,9 @@ void main() {
     expect(tester.takeException(), isNull);
 
     for (final label in const ['地圖', '路線', '消息', '規劃']) {
-      final navItem = find.text(label);
+      final textMatch = find.text(label);
+      final navItem =
+          textMatch.evaluate().isNotEmpty ? textMatch : find.byTooltip(label);
       if (navItem.evaluate().isNotEmpty) {
         await tester.tap(navItem.last);
         await tester.pump();

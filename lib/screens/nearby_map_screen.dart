@@ -1917,6 +1917,9 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   : SingleChildScrollView(
                       key: const PageStorageKey<String>('nearby_map_stop_list'),
                       controller: _stopListScrollCtrl,
+                      padding: EdgeInsets.only(
+                        bottom: MediaQuery.paddingOf(context).bottom + 12,
+                      ),
                       child: Column(
                         children: [
                           for (int idx = 0; idx < mergedStopClusters.length; idx++) ...[
@@ -2036,6 +2039,9 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                           key: const PageStorageKey<String>(
                               'nearby_map_route_list'),
                           controller: _routeListScrollCtrl,
+                          padding: EdgeInsets.only(
+                            bottom: MediaQuery.paddingOf(context).bottom + 12,
+                          ),
                           itemCount: nearbyRoutes.length,
                           separatorBuilder: (_, _) => const Divider(height: 1),
                           itemBuilder: (context, idx) {
@@ -2096,7 +2102,12 @@ class _NearbyMapTabState extends State<NearbyMapTab>
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
+      padding: EdgeInsets.fromLTRB(
+        12,
+        6,
+        12,
+        16 + MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: savers.length,
       separatorBuilder: (_, _) => const SizedBox(height: 6),
       itemBuilder: (context, index) {
