@@ -495,7 +495,10 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                           ),
                           decoration: InputDecoration(
                             isDense: true,
+                            filled: false,
                             border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
                             contentPadding: EdgeInsets.zero,
                             hintText: AppStrings.routeSearchHint,
                             hintStyle: TextStyle(
@@ -548,9 +551,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       itemBuilder: (context, i) {
                         final r = _results[i];
                         final isSelected = selected?.idx == r.idx;
-                        final sep = r.isCircular ? '⟳' : '→';
-                        final shortLabel =
-                            '${_shortRouteTerminus(r.origZh)} $sep ${_shortRouteTerminus(r.destZh)}';
+                        final origShort = _shortRouteTerminus(r.origZh);
+                        final destShort = _shortRouteTerminus(r.destZh);
+                        final textColor = isSelected ? t.ink : t.muted;
                         return InkWell(
                           borderRadius: BorderRadius.circular(10),
                           onTap: () => _selectRoute(r),
@@ -590,13 +593,39 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  shortLabel,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: isSelected ? t.ink : t.muted,
+                                if (r.isCircular) ...[
+                                  Text(
+                                    origShort,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: textColor,
+                                    ),
                                   ),
-                                ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    child: Icon(
+                                      Icons.loop,
+                                      size: 14,
+                                      color: textColor,
+                                    ),
+                                  ),
+                                  Text(
+                                    destShort,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: textColor,
+                                    ),
+                                  ),
+                                ] else
+                                  Text(
+                                    '$origShort → $destShort',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: textColor,
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -826,7 +855,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final opFg = _routeOperatorFg(r);
     final isFav = AppPrefs.instance.isRouteFavorite(r);
     final fullFare = r.fares.isNotEmpty ? r.fares.first : 0.0;
-    final sep = r.isCircular ? '⟳' : '→';
     final origDisp = PlaceNames.instance.display(r.origZh);
     final destDisp = PlaceNames.instance.display(r.destZh);
     final dirLabel = r.isCircular ? '循環線' : '往 $destDisp';
@@ -870,16 +898,45 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '$origDisp $sep $destDisp',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: opFg,
+                    if (r.isCircular)
+                      Text.rich(
+                        TextSpan(
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: opFg,
+                          ),
+                          children: [
+                            TextSpan(text: origDisp),
+                            WidgetSpan(
+                              alignment: PlaceholderAlignment.middle,
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 5),
+                                child: Icon(
+                                  Icons.loop,
+                                  size: 17,
+                                  color: opFg,
+                                ),
+                              ),
+                            ),
+                            TextSpan(text: destDisp),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      )
+                    else
+                      Text(
+                        '$origDisp → $destDisp',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: opFg,
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 2),
                     Text(
                       '${r.mode.label} · $dirLabel · ${displayStops.length} 站$farePart',
