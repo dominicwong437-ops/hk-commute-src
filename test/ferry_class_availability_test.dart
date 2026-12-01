@@ -525,4 +525,97 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     controller.dispose();
   });
+
+  testWidgets('10) Beyond-forecast ETA shows 「約 N 分鐘（估算）」 when headway available, else keeps 超出預報範圍', (tester) async {
+    Widget buildTimeline(RouteLeg leg, DateTime depTime) {
+      final opt = RouteOption(
+        id: 'headway_opt',
+        title: leg.routeDisplay,
+        totalTimeMin: 30,
+        originalAdultFare: 9.4,
+        discountedAdultFare: 9.4,
+        legs: [
+          RouteLeg(
+            mode: TransportMode.walk,
+            routeNo: '步行',
+            routeDisplay: '步行',
+            fromName: 'A',
+            toName: 'B',
+            stopsCount: 0,
+            durationMin: 20,
+            walkMin: 20,
+            adultFare: 0,
+            note: '',
+          ),
+          leg,
+        ],
+      );
+      return MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: RouteLegTimeline(
+              route: opt,
+              passengerType: PassengerType.adult,
+              paymentMethod: PaymentMethod.octopus,
+              depTime: depTime,
+              isCustomDeparture: false,
+              etaChecked: true,
+              totalDiscount: 0,
+              walkBeforeFirstTransit: 20,
+              firstLegMatch: null,
+              userGpsLocation: null,
+              onPickPlaceForPlanner: (_, _) {},
+            ),
+          ),
+        ),
+      );
+    }
+
+    // With headwayHint ('約 8–12 分鐘一班' -> (8+12)~/4 = 5 min), etas=[2,5] < 20 min walk -> estimated wait shown.
+    await tester.pumpWidget(
+      buildTimeline(
+        RouteLeg(
+          mode: TransportMode.kmb,
+          routeNo: '68X',
+          routeDisplay: '九巴 68X',
+          fromName: 'B',
+          toName: 'C',
+          stopsCount: 5,
+          durationMin: 10,
+          rideMin: 10,
+          adultFare: 9.4,
+          headwayHint: '約 8–12 分鐘一班',
+          etas: const [EtaEntry(minutes: 2), EtaEntry(minutes: 5)],
+          note: '',
+        ),
+        monday,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('約 5 分鐘（估算）'), findsOneWidget);
+    expect(find.textContaining('超出預報範圍'), findsNothing);
+
+    // Without headway data, keeps 超出預報範圍 fallback.
+    await tester.pumpWidget(
+      buildTimeline(
+        RouteLeg(
+          mode: TransportMode.kmb,
+          routeNo: '68X',
+          routeDisplay: '九巴 68X',
+          fromName: 'B',
+          toName: 'C',
+          stopsCount: 5,
+          durationMin: 10,
+          rideMin: 10,
+          adultFare: 9.4,
+          etas: const [EtaEntry(minutes: 2), EtaEntry(minutes: 5)],
+          note: '',
+        ),
+        monday,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('超出預報範圍（抵站時班次尚未公佈）'), findsOneWidget);
+  });
 }

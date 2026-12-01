@@ -196,6 +196,44 @@ class RoutePlanner {
     return 7;
   }
 
+  /// Display-only headway wait estimate (in minutes) when route frequency/headway
+  /// data is available at [hkTime], or `null` when unavailable. Never mixed into
+  /// real ETAs (`etas`, `liveWaitMin`, `matchedEtaMin`) or route sorting.
+  static int? headwayEstimateWaitMinutes(RouteLeg leg, DateTime hkTime) {
+    if (leg.mode == TransportMode.walk) return null;
+    final db = TransitDatabase.instance;
+    if (db.isLoaded &&
+        leg.routeIdx != null &&
+        leg.routeIdx! >= 0 &&
+        leg.routeIdx! < db.routes.length) {
+      final dbRoute = db.routes[leg.routeIdx!];
+      if (dbRoute.isOperatingAt(hkTime, db.holidays)) {
+        return _estimateTransferWaitMinutes(dbRoute, hkTime);
+      }
+    }
+    final hint = leg.headwayHint?.trim();
+    if (hint != null && hint.isNotEmpty) {
+      final nums = RegExp(r'\d+')
+          .allMatches(hint)
+          .map((m) => int.tryParse(m.group(0)!))
+          .whereType<int>()
+          .toList();
+      if (nums.isNotEmpty) {
+        final halfHeadway = nums.first >= 20
+            ? (nums.first ~/ 2)
+            : ((nums.first + nums.last) ~/ 4);
+        return halfHeadway.clamp(3, 12);
+      }
+      if (leg.mode == TransportMode.mtr || hint.contains('港鐵')) {
+        return _estimateMtrWaitMinutes(
+          hkTime,
+          line: leg.mtrLine ?? leg.routeNo,
+        );
+      }
+    }
+    return null;
+  }
+
   /// Retains concourse/platform escalator access time even when origin/dest is <= 45m from an exit
   /// of a deep underground station ([MtrGuideData.deepStationExtraMin]) or general underground station.
   static bool _needsMtrAccessWalk(double distM, String stationCode) {

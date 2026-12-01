@@ -850,7 +850,13 @@ class RouteLegTimeline extends StatelessWidget {
             legEstWait ?? RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
         fallback = '預約時段 · 預計候車約 $estWait 分鐘';
       } else if (leg.etas.isNotEmpty) {
-        fallback = '超出預報範圍（抵站時班次尚未公佈）';
+        final headwayEst = RoutePlanner.headwayEstimateWaitMinutes(
+          leg,
+          depTime.add(Duration(minutes: minEta)),
+        );
+        fallback = headwayEst != null
+            ? '約 $headwayEst 分鐘（估算）'
+            : '超出預報範圍（抵站時班次尚未公佈）';
       } else if (etaChecked) {
         final estWait =
             legEstWait ?? RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
