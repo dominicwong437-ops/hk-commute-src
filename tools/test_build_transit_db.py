@@ -180,13 +180,15 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(stats['new_routes'], 0)
         self.assertEqual(stats['fallback_a_count'], 2)
         self.assertEqual(stats['fallback_a_by_op'], {6: 1, 8: 1})
-        self.assertEqual(out['routes'][2][1], '506P*')
+        # Identity fields stay as in base; non-identity fields (fares/stops/jtMin) refresh
+        self.assertEqual(out['routes'][2][1], '506P')
         self.assertEqual(out['routes'][2][8], [5.0])  # base fare repaired into in-place slot
-        self.assertEqual(out['routes'][3][3], '2')
-        self.assertEqual(out['routes'][3][9], '1723')  # gtfsId refreshed in place
+        self.assertEqual(out['routes'][3][3], '1')
+        self.assertEqual(out['routes'][3][9], '1')
+        self.assertEqual(out['routes'][3][8], [11.8])  # refreshed fare from hb
 
     def test_fallback_b_stop_overlap_and_reorder_guard(self):
-        from build_transit_db import stable_route_key, verify_prefix_identity
+        from build_transit_db import verify_prefix_identity
 
         hb, base = self._sample_inputs()
         base['stops'].extend([
@@ -204,7 +206,7 @@ class BuildTransitDbTest(unittest.TestCase):
         hb['routeList']['NLB3M'] = {
             'co': ['nlb'], 'route': '3M', 'bound': {'nlb': 'I'}, 'serviceType': '2',
             'orig': {'zh': '新起點', 'en': 'NewOrig'}, 'dest': {'zh': '新終點', 'en': 'NewDest'},
-            'jt': 40, 'gtfsId': '1732', 'stops': {'nlb': ['10', '11', '12', '13', '14']},
+            'jt': 42, 'gtfsId': '1732', 'stops': {'nlb': ['10', '11', '12', '13', '14']},
             'fares': ['12.0'], 'freq': {},
         }
         out, stats = build_db(hb, base)
@@ -212,14 +214,19 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(stats['fallback_a_count'], 0)
         self.assertEqual(stats['fallback_b_count'], 1)
         self.assertEqual(stats['fallback_b_by_op'], {8: 1})
-        self.assertEqual(out['routes'][2][9], '1732')
+        # Identity fields preserved from base, non-identity fields refreshed
+        self.assertEqual(out['routes'][2][2], 'O')
+        self.assertEqual(out['routes'][2][3], '1')
+        self.assertEqual(out['routes'][2][9], '7')
+        self.assertEqual(out['routes'][2][6], 42)
+        self.assertEqual(out['routes'][2][8], [12.0])
+        self.assertEqual(len(out['routes'][2][7]), 5)
 
-        # Even with fallback_key_map allowing idx 2's refresh, swapping idx 0 and idx 2 must still fail
-        fb_map = {2: (stable_route_key(base['routes'][2]), stable_route_key(out['routes'][2]))}
-        verify_prefix_identity(base, out, fallback_key_map=fb_map)
+        # Strict prefix identity passes for out and rejects swapping idx 0 and idx 2
+        verify_prefix_identity(base, out)
         swapped = {**out, 'routes': [out['routes'][2], out['routes'][1], out['routes'][0]]}
         with self.assertRaises(ValueError):
-            verify_prefix_identity(base, swapped, fallback_key_map=fb_map)
+            verify_prefix_identity(base, swapped)
 
     def test_fare_compaction_and_fare_fixes(self):
         hb, base = self._sample_inputs()

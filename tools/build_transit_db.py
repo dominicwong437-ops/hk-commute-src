@@ -584,15 +584,24 @@ def build_db(
     def _build_route_rec(cand: dict[str, Any], chosen_slot: int | None) -> tuple[list[Any], list[str]]:
         nonlocal new_routes_no_base_no_data
         v = cand['raw']
-        op_code = cand['op_code']
-        route_no = cand['route_no']
-        bound = cand['bound']
-        service_type = cand['service_type']
-        gtfs_id = cand['gtfs_id']
-        stop_ids = cand['stop_ids']
-        skey = cand['skey']
-
         base_skey_match = base_routes[chosen_slot] if chosen_slot is not None else None
+        is_fallback = chosen_slot is not None and chosen_slot in fallback_key_map
+        if is_fallback and base_skey_match is not None:
+            op_code = int(base_skey_match[0])
+            route_no = str(base_skey_match[1])
+            bound = str(base_skey_match[2])
+            service_type = str(base_skey_match[3])
+            gtfs_id = str(base_skey_match[9] or '')
+            skey = stable_route_key(base_skey_match)
+        else:
+            op_code = cand['op_code']
+            route_no = cand['route_no']
+            bound = cand['bound']
+            service_type = cand['service_type']
+            gtfs_id = cand['gtfs_id']
+            skey = cand['skey']
+        stop_ids = cand['stop_ids']
+
         base_match = base_skey_match or base_by_4key.get((op_code, route_no, bound, service_type))
         jt_val = v.get('jt')
         if isinstance(jt_val, (int, float)) and jt_val > 0:
@@ -608,8 +617,8 @@ def build_db(
             v.get('fares'),
             len(stop_ids),
             op_code=op_code,
-            gtfs_id=gtfs_id,
-            bound=bound,
+            gtfs_id=cand['gtfs_id'],
+            bound=cand['bound'],
             base_route=base_skey_match,
         )
         if fare_warn is not None:
@@ -748,7 +757,7 @@ def build_db(
         'kmbBbi': remapped_bbi,
         'holidays': base.get('holidays', []),
     }
-    verify_prefix_identity(base, out, fallback_key_map=fallback_key_map)
+    verify_prefix_identity(base, out)
 
     disallowed_zero_fares = find_disallowed_zero_fare_routes(final_routes)
     stats = {
