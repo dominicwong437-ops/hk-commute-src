@@ -543,7 +543,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '往 ${PlaceNames.instance.display(r.destZh)}',
+                    '${PlaceNames.instance.display(r.origZh)} → ${PlaceNames.instance.display(r.destZh)}',
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -967,88 +967,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ),
             ),
 
-          if (sectionTiers.isNotEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              color: const Color(0xFF0284C7).withValues(alpha: 0.09),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 1),
-                    child: Icon(
-                      Icons.sell_outlined,
-                      size: 13,
-                      color: Color(0xFF0369A1),
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: Text(
-                      '分段收費：全程 \$${fullFare.toStringAsFixed(1)} → ${sectionTiers.map((t) => "${t.$2}起 \$${t.$3.toStringAsFixed(1)}").join(" → ")}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF0369A1),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          // Direction Info + Prominent ⇄ 往返切換 Capsule + Service Hours / Headway Bar
+          // Compact stop-count + ⇄ 往返切換 bar (header already shows operator, termini, fare, status/headway)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
             child: Row(
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '由 ${PlaceNames.instance.display(r.origZh)} 開出 · 共 ${stops.length} 站',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: isNowRunning
-                                  ? const Color(0xFF059669)
-                                  : Colors.grey,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              statusBanner,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isNowRunning
-                                    ? const Color(0xFF059669)
-                                    : colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                Text(
+                  '共 ${stops.length} 站',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
-                const SizedBox(width: 8),
+                const Spacer(),
                 if (opposite != null)
                   FilledButton.tonalIcon(
                     onPressed: () => _switchDirection(opposite),

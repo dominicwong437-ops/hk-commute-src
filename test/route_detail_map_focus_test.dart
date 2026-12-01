@@ -62,5 +62,9 @@ void main() {
     expect(map.options.initialCenter.longitude, closeTo(boardStop.lng, 1e-6));
     expect(map.options.initialZoom, 15.8);
     expect(find.byTooltip('顯示全線'), findsOneWidget);
+    expect(find.textContaining('開出'), findsNothing);
+    expect(find.textContaining('分段收費：全程'), findsNothing);
+    expect(find.text('共 ${displayStops.length} 站'), findsOneWidget);
+    expect(find.text(boardStop.nameZh), findsWidgets);
   });
 }
