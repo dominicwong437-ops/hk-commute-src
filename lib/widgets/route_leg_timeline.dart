@@ -621,63 +621,89 @@ class RouteLegTimeline extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Row 1: plate + direction + right fare
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: legColor,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                plateText,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: legOnColor,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  dirLabel != null && dirLabel.isNotEmpty
-                      ? '往$dirLabel · $legDurationLabel'
-                      : legDurationLabel,
-                  maxLines: 2,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: tokens.muted,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+        // Row 1: plate + direction + right fare (+ tappable N 站 ›)
+        InkWell(
+          onTap: dbRoute != null
+              ? () => _openRouteDetail(context, dbRoute, l)
+              : null,
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: legColor,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    plateText,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: legOnColor,
+                    ),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (isLegTight) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: tokens.warnBg,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  '時間緊迫',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.warnInk,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      dirLabel != null && dirLabel.isNotEmpty
+                          ? '往$dirLabel · $legDurationLabel'
+                          : legDurationLabel,
+                      maxLines: 2,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: tokens.muted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-            ],
-            fareWidget,
-          ],
+                const SizedBox(width: 8),
+                if (isLegTight) ...[
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: tokens.warnBg,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      '時間緊迫',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.warnInk,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                fareWidget,
+                if (dbRoute != null) ...[
+                  const SizedBox(width: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      l.stopsCount > 0 ? '${l.stopsCount} 站 ›' : '站點 ›',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.brand,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 8),
         // Stop line A -> B
@@ -713,33 +739,6 @@ class RouteLegTimeline extends StatelessWidget {
           legEstWait: legEstWait,
           isLegTight: isLegTight,
         ),
-        if (dbRoute != null) ...[
-          const SizedBox(height: 4),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => _openRouteDetail(context, dbRoute, l),
-              style: TextButton.styleFrom(
-                foregroundColor: tokens.brand,
-                minimumSize: const Size(0, 36),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: VisualDensity.compact,
-              ),
-              child: Text(
-                l.stopsCount > 0
-                    ? '${l.stopsCount} 個站 · 查看站點 ›'
-                    : '查看站點 ›',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.brand,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -812,15 +811,9 @@ class RouteLegTimeline extends StatelessWidget {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const SizedBox(width: 2),
-              Text(
-                '分',
-                style: TextStyle(fontSize: 13, color: tokens.muted),
-              ),
               for (final e in rest) ...[
-                const SizedBox(width: 10),
                 Text(
-                  '${e.minutes}',
+                  ' · ${e.minutes}',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -829,6 +822,11 @@ class RouteLegTimeline extends StatelessWidget {
                   ),
                 ),
               ],
+              const SizedBox(width: 4),
+              Text(
+                '分鐘',
+                style: TextStyle(fontSize: 13, color: tokens.muted),
+              ),
             ],
           ),
           if (waitLabel != null) ...[

@@ -343,7 +343,7 @@ class _TransitHomePageState extends State<TransitHomePage>
     }
 
     const tabTitles = [
-      'HK Commute',
+      '',
       '路線及車站',
       '附近地圖',
       '特別交通消息',

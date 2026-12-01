@@ -990,7 +990,7 @@ class RouteOptionCard extends StatelessWidget {
               ),
               TextSpan(
                 text: walkBeforeFirstTransit > 0
-                    ? '上車 · 步行 $walkBeforeFirstTransit 分'
+                    ? '上車 · 步行 $walkBeforeFirstTransit 分鐘'
                     : '上車',
                 style: TextStyle(
                   fontSize: 14,
