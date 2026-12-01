@@ -208,6 +208,7 @@ class RouteSearchTab extends StatefulWidget {
 
 class _RouteSearchTabState extends State<RouteSearchTab> {
   final TextEditingController _ctrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
   DbRoute? _selectedRoute;
   late RouteOperatorFilter _operatorFilter;
@@ -240,8 +241,25 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   void dispose() {
     AppPrefs.instance.removeListener(_onPrefsChanged);
     _ctrl.dispose();
+    _searchFocus.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _clearSearch() {
+    _ctrl.clear();
+    _searchFocus.requestFocus();
+    setState(() {
+      _resultEntries = [];
+      _selectedRoute = null;
+      _bbiExpanded = false;
+      _selectedStopPos = null;
+      _etaRefreshGen++;
+      _refreshingEtas = false;
+      _stopEtas.clear();
+      _loadingEtaPos.clear();
+      _etaErrorPos.clear();
+    });
   }
 
   void _onPrefsChanged() {
@@ -622,6 +640,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       Expanded(
                         child: TextField(
                           controller: _ctrl,
+                          focusNode: _searchFocus,
                           onChanged: (_) => _search(),
                           style: TextStyle(
                             fontSize: 20,
@@ -644,6 +663,19 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                           ),
                         ),
                       ),
+                      if (_ctrl.text.isNotEmpty) ...[
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: '清除搜尋',
+                          icon: Icon(Icons.close, size: 18, color: t.muted),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          onPressed: _clearSearch,
+                        ),
+                      ],
                       const SizedBox(width: 8),
                       Text(
                         '${_resultEntries.length} 條結果',

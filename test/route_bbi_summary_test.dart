@@ -459,4 +459,63 @@ void main() {
     await tester.pump();
     expect(find.text('往沙田市中心 / 往中環', findRichText: true), findsOneWidget);
   });
+
+  testWidgets('Clear (X) button shows when field has text, clears text and results, and keeps focus', (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+    const stops = [
+      DbStop(idx: 0, stopId: 'S0', nameZh: '安蔭', nameEn: 'On Yam', lat: 22.37, lng: 114.13, mask: 1),
+      DbStop(idx: 1, stopId: 'S1', nameZh: '荃灣', nameEn: 'Tsuen Wan', lat: 22.37, lng: 114.12, mask: 1),
+    ];
+    const routes = [
+      DbRoute(
+        idx: 0,
+        opCode: 0,
+        mode: TransportMode.kmb,
+        routeNo: '235',
+        bound: 'O',
+        serviceType: '1',
+        origZh: '安蔭',
+        destZh: '荃灣',
+        jtMin: 30,
+        stopIndices: [0, 1],
+        fares: [5.1],
+        gtfsId: 'KMB_235',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: (_, _) {},
+            overrideRoutes: routes,
+            overrideStops: stops,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Initially empty -> no clear button
+    expect(find.byTooltip('清除搜尋'), findsNothing);
+
+    // Enter query -> clear button appears and route opens
+    await tester.enterText(find.byType(TextField), '235');
+    await tester.pump();
+    expect(find.byTooltip('清除搜尋'), findsOneWidget);
+    expect(find.text('1 條結果'), findsOneWidget);
+
+    // Tap clear -> clears text & results, keeps focus
+    await tester.tap(find.byTooltip('清除搜尋'));
+    await tester.pump();
+    final tf = tester.widget<TextField>(find.byType(TextField));
+    expect(tf.controller?.text, isEmpty);
+    expect(tf.focusNode?.hasFocus, isTrue);
+    expect(find.text('0 條結果'), findsOneWidget);
+    expect(find.byTooltip('清除搜尋'), findsNothing);
+  });
 }
