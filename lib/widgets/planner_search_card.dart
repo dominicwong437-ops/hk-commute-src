@@ -735,13 +735,24 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                   minimumSize: const Size(44, 32),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: Text(
-                  '半徑 ${controller.searchRadiusMeters.round()}m ${_showRadiusSlider ? "▴" : "▾"}',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.brand,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '半徑 ${controller.searchRadiusMeters.round()}m',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.brand,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      _showRadiusSlider ? Icons.expand_less : Icons.expand_more,
+                      size: 16,
+                      color: tokens.brand,
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -901,29 +912,34 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? tokens.ink : tokens.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(
-            color: selected ? tokens.ink : tokens.borderStrong,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
+        color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: onTap,
           child: SizedBox(
-            height: 36,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Center(
-                widthFactor: 1,
-                child: Text(
-                  '全部',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected ? selectedTextColor : tokens.ink,
+            height: 44,
+            child: Center(
+              widthFactor: 1,
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: selected ? tokens.ink : tokens.surface,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: selected ? tokens.ink : tokens.borderStrong,
+                    width: selected ? 1.5 : 1,
+                  ),
+                ),
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(
+                    '全部',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? selectedTextColor : tokens.ink,
+                    ),
                   ),
                 ),
               ),
@@ -943,7 +959,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
   }) {
     final chipContent = Container(
       height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: selected
           ? BoxDecoration(
               color: tokens.surface,
@@ -965,11 +981,11 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
               borderRadius: BorderRadius.circular(2),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           Text(
             label,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: 13,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
               color: selected ? tokens.ink : tokens.muted,
               decoration:
@@ -990,15 +1006,21 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: onTap,
-          child: selected
-              ? chipContent
-              : CustomPaint(
-                  painter: _DashedRRectPainter(
-                    color: tokens.borderStrong,
-                    radius: 18,
-                  ),
-                  child: chipContent,
-                ),
+          child: SizedBox(
+            height: 44,
+            child: Center(
+              widthFactor: 1,
+              child: selected
+                  ? chipContent
+                  : CustomPaint(
+                      painter: _DashedRRectPainter(
+                        color: tokens.borderStrong,
+                        radius: 18,
+                      ),
+                      child: chipContent,
+                    ),
+            ),
+          ),
         ),
       ),
     );
@@ -1150,15 +1172,24 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
           height: 44,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           alignment: Alignment.center,
-          child: Text(
-            '$label ▾',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: tokens.ink,
-            ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: tokens.ink,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(Icons.expand_more, size: 16, color: tokens.ink),
+            ],
           ),
         ),
       ),

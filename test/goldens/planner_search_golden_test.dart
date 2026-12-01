@@ -129,10 +129,22 @@ void main() {
     await tester.runAsync(() => TransitDatabase.instance.ensureLoaded());
 
     final baseTheme = AppTheme.light();
+    final baseBtnStyle = baseTheme.filledButtonTheme.style;
     await tester.pumpWidget(
       MaterialApp(
         theme: baseTheme.copyWith(
           textTheme: baseTheme.textTheme.apply(fontFamily: goldenFontFamily),
+          filledButtonTheme: FilledButtonThemeData(
+            style: baseBtnStyle?.copyWith(
+              textStyle: WidgetStatePropertyAll(
+                TextStyle(
+                  fontFamily: goldenFontFamily,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
         ),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
