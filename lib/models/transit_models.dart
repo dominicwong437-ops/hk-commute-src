@@ -716,12 +716,49 @@ class DbRoute {
     return '約 12–18 分鐘一班';
   }
 
+  /// Real headway in minutes from [schedules] (`iv[3]`) matching [hkTime]
+  /// (holiday-aware, handling `end >= 1440` overnight wrap), or `null` if unavailable.
+  int? realHeadwayMin(DateTime hkTime, Set<String> holidays) {
+    if (schedules.isEmpty) return null;
+    final yyyymmdd =
+        '${hkTime.year}${hkTime.month.toString().padLeft(2, "0")}${hkTime.day.toString().padLeft(2, "0")}';
+    final isHoliday = holidays.contains(yyyymmdd);
+    final dayBit = isHoliday ? 0 : (hkTime.weekday == 7 ? 0 : hkTime.weekday);
+    final prevDate = hkTime.subtract(const Duration(days: 1));
+    final prevYyyymmdd =
+        '${prevDate.year}${prevDate.month.toString().padLeft(2, "0")}${prevDate.day.toString().padLeft(2, "0")}';
+    final isPrevHoliday = holidays.contains(prevYyyymmdd);
+    final prevDayBit =
+        (isPrevHoliday || prevDate.weekday == 7) ? 0 : prevDate.weekday;
+    final curMin = hkTime.hour * 60 + hkTime.minute;
+
+    for (final iv in schedules) {
+      if (iv.length < 4 || iv[3] <= 0) continue;
+      final mask = iv[0];
+      final startM = iv[1];
+      final endM = iv[2];
+      if ((mask & (1 << dayBit)) != 0 && curMin >= startM && curMin <= endM) {
+        return iv[3];
+      }
+      if (endM >= 1440 && (mask & (1 << prevDayBit)) != 0) {
+        if (curMin <= endM - 1440) {
+          return iv[3];
+        }
+      }
+    }
+    return null;
+  }
+
   /// Unified service status + official operating hours + headway string
   String statusAndScheduleBanner(DateTime hkTime, Set<String> holidays) {
     final running = isOperatingAt(hkTime, holidays);
     final range = serviceHoursRange;
     if (running) {
-      return '服務中 · $range · ${estimatedHeadway(hkTime)}（估算）';
+      final realHw = realHeadwayMin(hkTime, holidays);
+      final hwText = realHw != null
+          ? '約 $realHw 分鐘一班'
+          : '${estimatedHeadway(hkTime)}（估算）';
+      return '服務中 · $range · $hwText';
     }
     return '現已收車 · 頭班車 $firstDepartureStr（$range）';
   }
