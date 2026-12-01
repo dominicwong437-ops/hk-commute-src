@@ -12,6 +12,7 @@ import '../services/hk_gov_api.dart';
 import '../services/location_service.dart';
 import '../services/route_geometry_service.dart';
 import '../services/transit_database.dart';
+import '../theme/app_tokens.dart';
 import '../widgets/hk_map_tiles.dart';
 
 class RouteDetailScreen extends StatefulWidget {
@@ -1034,10 +1035,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (bbiItems.isNotEmpty) ...[
+                  if (bbiItems.isNotEmpty)
                     _buildBbiExpansionSection(context, db, bbiItems),
-                    const Divider(height: 1),
-                  ],
                   for (int i = 0; i < stops.length; i++) ...[
                     if (sectionStartPositions.containsKey(i))
                       Container(
@@ -1079,6 +1078,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     TransitDatabase db,
     List<RouteBbiDisplayItem> bbiItems,
   ) {
+    final t = AppTokens.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final query = _bbiSearchQuery.trim().toLowerCase();
     final filtered = query.isEmpty
@@ -1106,94 +1106,121 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         ? '轉車站：${topHubs.join("、")}${bbiItems.length > 2 ? " 等" : ""}'
         : '點擊展開查閱可轉乘路線、第二程車資及轉車站';
 
-    return ExpansionTile(
+    return Container(
       key: _bbiSectionKey,
-      initiallyExpanded: widget.initialExpandBbi,
-      dense: true,
-      leading: const Icon(
-        Icons.swap_horizontal_circle,
-        color: Color(0xFFF59E0B),
-        size: 22,
+      margin: const EdgeInsets.all(12),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: t.infoBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: t.infoBorder, width: 1),
       ),
-      title: Text(
-        '轉乘優惠（可轉乘路線 · 第二程車資 · 轉車站）：${bbiItems.length} 項',
-        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-      ),
-      subtitle: Text(
-        subtitleText,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12, color: Colors.grey),
-      ),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-          child: TextField(
-            controller: _bbiSearchController,
-            onChanged: (val) => setState(() {
-              _bbiSearchQuery = val;
-              _showAllBbi = false;
-            }),
-            style: const TextStyle(fontSize: 12.5),
-            decoration: InputDecoration(
-              isDense: true,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              hintText: '搜尋可轉乘路線或轉車站（如 296A、隧道、港鐵）',
-              hintStyle: const TextStyle(fontSize: 12),
-              prefixIcon: const Icon(Icons.search, size: 17),
-              suffixIcon: _bbiSearchQuery.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear, size: 16),
-                      onPressed: () {
-                        _bbiSearchController.clear();
-                        setState(() {
-                          _bbiSearchQuery = '';
-                          _showAllBbi = false;
-                        });
-                      },
-                    )
-                  : null,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(color: t.infoInk, width: 4),
           ),
         ),
-        if (shown.isEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(14, 4, 14, 14),
-            child: Text(
-              '找不到符合條件的轉乘優惠路線',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
+        child: ExpansionTile(
+          key: const Key('route_detail_bbi_tile'),
+          initiallyExpanded: widget.initialExpandBbi,
+          dense: true,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          iconColor: t.infoInk,
+          collapsedIconColor: t.infoInk,
+          leading: Icon(
+            Icons.swap_horizontal_circle,
+            color: t.infoInk,
+            size: 22,
+          ),
+          title: Text(
+            '轉乘優惠（可轉乘路線 · 第二程車資 · 轉車站）：${bbiItems.length} 項',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: t.infoInk,
             ),
-          )
-        else
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 240),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Column(
-              children: [
-                for (final item in shown)
-                  _buildBbiItemCard(context, db, colorScheme, item),
-                if (filtered.length > shown.length)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: TextButton.icon(
-                      onPressed: () => setState(() => _showAllBbi = true),
-                      icon: const Icon(Icons.expand_more, size: 16),
-                      label: Text(
-                        '顯示全部 ${filtered.length} 項轉乘優惠',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
+          ),
+          subtitle: Text(
+            subtitleText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: t.muted),
+          ),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: TextField(
+                controller: _bbiSearchController,
+                onChanged: (val) => setState(() {
+                  _bbiSearchQuery = val;
+                  _showAllBbi = false;
+                }),
+                style: const TextStyle(fontSize: 12.5),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  fillColor: t.surface,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  hintText: '搜尋可轉乘路線或轉車站（如 296A、隧道、港鐵）',
+                  hintStyle: const TextStyle(fontSize: 12),
+                  prefixIcon: const Icon(Icons.search, size: 17),
+                  suffixIcon: _bbiSearchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 16),
+                          onPressed: () {
+                            _bbiSearchController.clear();
+                            setState(() {
+                              _bbiSearchQuery = '';
+                              _showAllBbi = false;
+                            });
+                          },
+                        )
+                      : null,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
                   ),
-              ],
+                ),
+              ),
             ),
-          ),
-          ),
-      ],
+            if (shown.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                child: Text(
+                  '找不到符合條件的轉乘優惠路線',
+                  style: TextStyle(fontSize: 12, color: t.muted),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 240),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  child: Column(
+                    children: [
+                      for (final item in shown)
+                        _buildBbiItemCard(context, db, colorScheme, item),
+                      if (filtered.length > shown.length)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: TextButton.icon(
+                            onPressed: () => setState(() => _showAllBbi = true),
+                            icon: const Icon(Icons.expand_more, size: 16),
+                            label: Text(
+                              '顯示全部 ${filtered.length} 項轉乘優惠',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 

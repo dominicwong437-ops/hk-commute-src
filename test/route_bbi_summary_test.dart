@@ -12,6 +12,7 @@ import 'package:hk_transit_app/services/hk_gov_api.dart';
 import 'package:hk_transit_app/services/location_service.dart';
 import 'package:hk_transit_app/services/route_bbi_summary.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:hk_transit_app/theme/app_tokens.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -698,6 +699,76 @@ void main() {
       tester.getTopLeft(find.text('近總站 → 尖沙咀')).dy,
       lessThan(tester.getTopLeft(find.text('遠總站 → 市中心')).dy),
     );
+  });
+
+  testWidgets('RouteDetailScreen BBI section uses distinct AppTokens style in light and dark', (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+      await TransitDatabase.instance.ensureLoaded();
+    });
+    addTearDown(() async {
+      await tester.runAsync(() => AppPrefs.instance.setEcoDataSaver(false));
+    });
+
+    final db = TransitDatabase.instance;
+    final kmbBbiRoute = db.routes.firstWhere(
+      (r) =>
+          r.mode == TransportMode.kmb &&
+          r.stopIndices.length >= 2 &&
+          db.kmbBbi.containsKey(r.idx) &&
+          db.kmbBbi[r.idx]!.isNotEmpty,
+    );
+
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      final tokens = brightness == Brightness.dark ? AppTokens.dark : AppTokens.light;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(brightness: brightness),
+          home: RouteDetailScreen(
+            route: kmbBbiRoute,
+            onPickPlaceForPlanner: _noopPick,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final outerFinder = find.ancestor(
+        of: find.byKey(const Key('route_detail_bbi_tile')),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.margin == const EdgeInsets.all(12) &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).borderRadius ==
+                  BorderRadius.circular(12),
+        ),
+      );
+      expect(outerFinder, findsOneWidget);
+      final outer = tester.widget<Container>(outerFinder);
+      final outerDec = outer.decoration! as BoxDecoration;
+      expect(outerDec.color, tokens.infoBg);
+      expect(outerDec.border, Border.all(color: tokens.infoBorder, width: 1));
+
+      final accentFinder = find.ancestor(
+        of: find.byKey(const Key('route_detail_bbi_tile')),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).border ==
+                  Border(left: BorderSide(color: tokens.infoInk, width: 4)),
+        ),
+      );
+      expect(accentFinder, findsOneWidget);
+
+      final headerFinder = find.textContaining('轉乘優惠');
+      expect(headerFinder, findsWidgets);
+      final headerWidget = tester.widget<Text>(headerFinder.first);
+      expect(headerWidget.style?.fontWeight, FontWeight.w700);
+      expect(headerWidget.style?.color, tokens.infoInk);
+    }
   });
 }
 
