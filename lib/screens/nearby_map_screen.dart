@@ -1274,108 +1274,9 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                 ],
               ),
 
-              // Top floating search bar + 44px GPS button (Map.dc.html)
-              Positioned(
-                top: 14,
-                left: 16,
-                right: 16,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: t.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.12),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          children: [
-                            Icon(Icons.search, size: 18, color: t.muted),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: isFareSaverMode
-                                  ? TextField(
-                                      controller: _fsSearchCtrl,
-                                      onChanged: (v) =>
-                                          setState(() => _fsQuery = v),
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        color: t.ink,
-                                      ),
-                                      decoration: InputDecoration(
-                                        isDense: true,
-                                        border: InputBorder.none,
-                                        hintText: '搜尋商場、地區或適用港鐵站',
-                                        hintStyle: TextStyle(
-                                          fontSize: 15,
-                                          color: t.muted,
-                                        ),
-                                        contentPadding: EdgeInsets.zero,
-                                      ),
-                                    )
-                                  : Text(
-                                      '${mergedStopClusters.isNotEmpty ? mergedStopClusters.first.representativeStop.nameZh : '附近'} · 半徑 ${radius.round()}m',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        color: t.muted,
-                                      ),
-                                    ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Tooltip(
-                      message: 'GPS 定位目前位置',
-                      child: Material(
-                        color: t.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        elevation: 2,
-                        shadowColor: Colors.black.withValues(alpha: 0.16),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: _locating ? null : _locateMe,
-                          child: SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Center(
-                              child: _locating
-                                  ? SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: t.brand,
-                                      ),
-                                    )
-                                  : Icon(
-                                      Icons.my_location,
-                                      size: 20,
-                                      color: t.brand,
-                                    ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
               // Compact top-left status pill (minimal footprint; tap info icon to expand legend)
               Positioned(
-                top: 66,
+                top: 14,
                 left: 16,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1554,7 +1455,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
               // "Search this area" button after user pans or zooms away
               if (!isFareSaverMode && _showSearchThisArea)
                 Positioned(
-                  bottom: _selectedCluster != null ? 136 : 16,
+                  bottom: _selectedCluster != null ? 156 : 32,
                   left: 0,
                   right: 0,
                   child: Center(
@@ -1582,9 +1483,48 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   ),
                 ),
 
-              // Right-side Map Controls below top GPS button: Compass (North), Zoom +/-
+              // Repositioned 44px GPS/locate button above bottom edge / popup card
               Positioned(
-                top: 66,
+                bottom: (!isFareSaverMode && _selectedCluster != null) ? 156 : 32,
+                right: 16,
+                child: Tooltip(
+                  message: 'GPS 定位目前位置',
+                  child: Material(
+                    color: t.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    elevation: 2,
+                    shadowColor: Colors.black.withValues(alpha: 0.16),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: _locating ? null : _locateMe,
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Center(
+                          child: _locating
+                              ? SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: t.brand,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.my_location,
+                                  size: 20,
+                                  color: t.brand,
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              // Right-side Map Controls: Compass (North), Zoom +/-
+              Positioned(
+                top: 14,
                 right: 16,
                 child: Column(
                   children: [
@@ -1633,7 +1573,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
               // Attribution bottom-right (© Map from Lands Department)
               Positioned(
                 right: 10,
-                bottom: (!isFareSaverMode && _selectedCluster != null) ? 132 : 10,
+                bottom: (!isFareSaverMode && _selectedCluster != null) ? 132 : 8,
                 child: HkMapTiles.attributionBadge(),
               ),
 
