@@ -729,6 +729,7 @@ class HkGovApi {
     RouteLeg leg, {
     bool forceRefresh = false,
     Duration? timeout,
+    int? stopSeq,
   }) async {
     if (leg.mode == TransportMode.walk) {
       return [];
@@ -755,15 +756,16 @@ class HkGovApi {
       );
     }
 
-    int? stopSeq;
+    int? resolvedStopSeq = stopSeq;
     final dbForSeq = TransitDatabase.instance;
-    if (dbForSeq.isLoaded &&
+    if (resolvedStopSeq == null &&
+        dbForSeq.isLoaded &&
         leg.routeIdx != null &&
         leg.stopIdx != null &&
         leg.routeIdx! >= 0 &&
         leg.routeIdx! < dbForSeq.routes.length) {
       final pos = dbForSeq.routes[leg.routeIdx!].stopIndices.indexOf(leg.stopIdx!);
-      if (pos >= 0) stopSeq = pos + 1;
+      if (pos >= 0) resolvedStopSeq = pos + 1;
     }
 
     // Joint KMB + CTB cross-harbour route: fetch BOTH operators and merge chronologically!
@@ -785,7 +787,7 @@ class HkGovApi {
               route: leg.routeNo,
               serviceType: leg.serviceType ?? '1',
               bound: leg.bound,
-              stopSeq: stopSeq,
+              stopSeq: resolvedStopSeq,
               operatorTag: '九巴',
               forceRefresh: forceRefresh,
               timeout: timeout,
@@ -807,7 +809,7 @@ class HkGovApi {
               stopId: leg.stopId!,
               route: leg.routeNo,
               bound: leg.bound,
-              stopSeq: stopSeq,
+              stopSeq: resolvedStopSeq,
               operatorTag: '城巴',
               forceRefresh: forceRefresh,
               timeout: timeout,
@@ -835,7 +837,7 @@ class HkGovApi {
         route: leg.routeNo,
         serviceType: leg.serviceType ?? '1',
         bound: leg.bound,
-        stopSeq: stopSeq,
+        stopSeq: resolvedStopSeq,
         forceRefresh: forceRefresh,
         timeout: timeout,
       );
@@ -848,7 +850,7 @@ class HkGovApi {
         stopId: leg.stopId!,
         route: leg.routeNo,
         bound: leg.bound,
-        stopSeq: stopSeq,
+        stopSeq: resolvedStopSeq,
         forceRefresh: forceRefresh,
         timeout: timeout,
       );
@@ -906,6 +908,165 @@ class HkGovApi {
     }
 
     return [];
+  }
+
+  /// Fetches live ETAs for ALL [stops] along [route] in a single explicit
+  /// refresh operation.
+  ///
+  /// Uses KMB's route-level `/route-eta/{route}/{serviceType}` endpoint (1 HTTP
+  /// call for the whole route) for KMB/LWB routes when available, falling back
+  /// to batched concurrent per-stop `fetchEtaForLeg` calls across all stops for
+  /// other operators (CTB, GMB, MTR, LRT, NLB, joint KMB+CTB).
+  static Future<({Map<int, List<EtaEntry>> etas, Set<int> errorPositions})>
+      fetchRouteAllStopsEtas({
+    required DbRoute route,
+    required List<({int rawPos, DbStop stop})> stops,
+    String? routeDisplayName,
+    bool forceRefresh = true,
+    Duration? timeout,
+    DateTime? nowOverride,
+  }) async {
+    if (stops.isEmpty || route.mode == TransportMode.walk) {
+      return (etas: <int, List<EtaEntry>>{}, errorPositions: <int>{});
+    }
+
+    if (route.mode == TransportMode.kmb || route.mode == TransportMode.lwb) {
+      final routeEtaResult = await _fetchKmbRouteLevelEtas(
+        route: route,
+        stops: stops,
+        timeout: timeout,
+        nowOverride: nowOverride,
+      );
+      if (routeEtaResult != null) {
+        return (etas: routeEtaResult, errorPositions: <int>{});
+      }
+    }
+
+    final result = <int, List<EtaEntry>>{};
+    final errors = <int>{};
+    final display = routeDisplayName ?? route.routeNo;
+    const batchSize = 6;
+
+    for (var start = 0; start < stops.length; start += batchSize) {
+      final chunk = stops.sublist(
+        start,
+        (start + batchSize).clamp(0, stops.length),
+      );
+      await Future.wait(
+        chunk.map((entry) async {
+          final s = entry.stop;
+          final rawPos = entry.rawPos;
+          final leg = RouteLeg(
+            mode: route.mode,
+            routeIdx: route.idx,
+            stopIdx: s.idx,
+            routeNo: route.routeNo,
+            routeDisplay: display,
+            fromName: s.nameZh,
+            toName: route.destZh,
+            stopsCount: 1,
+            durationMin: 1,
+            adultFare: route.fareAtPosition(rawPos),
+            note: '',
+            stopId: s.stopId,
+            bound: route.bound,
+            serviceType: route.serviceType,
+            gtfsId: route.gtfsId,
+            mtrLine: route.mode == TransportMode.mtr ? route.routeNo : null,
+            mtrFromSta: route.mode == TransportMode.mtr ? s.stopId : null,
+          );
+          try {
+            final etas = await fetchEtaForLeg(
+              leg,
+              forceRefresh: forceRefresh,
+              timeout: timeout,
+              stopSeq: rawPos + 1,
+            );
+            result[rawPos] = etas;
+          } catch (_) {
+            errors.add(rawPos);
+          }
+        }),
+      );
+    }
+
+    return (etas: result, errorPositions: errors);
+  }
+
+  static Future<Map<int, List<EtaEntry>>?> _fetchKmbRouteLevelEtas({
+    required DbRoute route,
+    required List<({int rawPos, DbStop stop})> stops,
+    Duration? timeout,
+    DateTime? nowOverride,
+  }) async {
+    try {
+      final svcType = route.serviceType.isNotEmpty ? route.serviceType : '1';
+      final uri = Uri.parse(
+        'https://data.etabus.gov.hk/v1/transport/kmb/route-eta/${route.routeNo}/$svcType',
+      );
+      final resp = await _client.get(uri).timeout(timeout ?? _timeout);
+      if (resp.statusCode != 200) return null;
+      final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+      final data = decoded['data'];
+      if (data is! List) return null;
+
+      final now = nowOverride ?? DateTime.now();
+      final bySeq = <int, List<EtaEntry>>{};
+      final seenBySeq = <int, Set<String>>{};
+
+      for (final item in data) {
+        if (item is! Map<String, dynamic>) continue;
+        final stStr = (item['service_type'] ?? '').toString();
+        if (stStr.isNotEmpty && stStr != svcType) continue;
+        final dir = (item['dir'] ?? '').toString();
+        if (route.bound.isNotEmpty && dir.isNotEmpty && dir != route.bound) {
+          continue;
+        }
+        final seq = int.tryParse((item['seq'] ?? '').toString());
+        if (seq == null || seq < 1) continue;
+
+        final etaStr = item['eta']?.toString();
+        if (etaStr == null || etaStr.isEmpty) continue;
+        final dt = DateTime.tryParse(etaStr);
+        if (dt == null) continue;
+        final diffMin = dt.difference(now).inMinutes;
+        if (diffMin < 0 || diffMin > 90) continue;
+
+        final rmk = (item['rmk_tc'] ?? '').toString();
+        final seen = seenBySeq.putIfAbsent(seq, () => <String>{});
+        if (seen.add('$diffMin|$rmk')) {
+          bySeq.putIfAbsent(seq, () => <EtaEntry>[]).add(
+            EtaEntry(
+              minutes: diffMin,
+              remark: rmk,
+              isLive: true,
+            ),
+          );
+        }
+      }
+
+      final fetchedAt = DateTime.now();
+      final out = <int, List<EtaEntry>>{};
+      for (final entry in stops) {
+        final rawPos = entry.rawPos;
+        final seq = rawPos + 1;
+        final list = bySeq[seq];
+        if (list != null) {
+          list.sort((a, b) => a.minutes.compareTo(b.minutes));
+          final trimmed = list.take(6).toList();
+          out[rawPos] = trimmed;
+          final cacheKey =
+              'kmb|${entry.stop.stopId}|${route.routeNo}|$svcType|${route.bound}|$seq|';
+          _etaCache[cacheKey] = _CachedEta(trimmed, fetchedAt);
+        } else {
+          out[rawPos] = const [];
+        }
+      }
+      return out;
+    } catch (e) {
+      debugPrint('[HkGovApi] _fetchKmbRouteLevelEtas failed: $e');
+      return null;
+    }
   }
 
   /// Search any Hong Kong street/building/estate/landmark via Lands Department

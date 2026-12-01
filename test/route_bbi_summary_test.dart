@@ -1,7 +1,14 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/route_search_screen.dart';
+import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/hk_gov_api.dart';
 import 'package:hk_transit_app/services/route_bbi_summary.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 DbRoute _fakeRoute(int idx, TransportMode mode, String routeNo, {String bound = 'O'}) {
   return DbRoute(
@@ -114,5 +121,165 @@ void main() {
         reason: 'lwb should only match all, failed for $f',
       );
     }
+  });
+
+  testWidgets('更新到站時間 refreshes all 12 stops in route view even in eco mode, and tapping a stop only highlights it', (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+    });
+    HkGovApi.clearCache();
+
+    final requestedUrls = <String>[];
+    final now = DateTime.now();
+    final mockClient = MockClient((req) async {
+      requestedUrls.add(req.url.toString());
+      if (req.url.path.contains('/route-eta/')) {
+        final data = [
+          for (var seq = 1; seq <= 12; seq++)
+            {
+              'dir': 'O',
+              'service_type': '1',
+              'seq': seq,
+              'eta': now
+                  .add(Duration(minutes: seq + 1, seconds: 30))
+                  .toIso8601String(),
+              'rmk_tc': '',
+            },
+        ];
+        return http.Response(jsonEncode({'data': data}), 200);
+      }
+      return http.Response(jsonEncode({'data': const []}), 200);
+    });
+    HkGovApi.setHttpClientForTesting(mockClient);
+    addTearDown(() async {
+      HkGovApi.setHttpClientForTesting(null);
+      HkGovApi.clearCache();
+      await tester.runAsync(() => AppPrefs.instance.setEcoDataSaver(false));
+    });
+
+    final stops = [
+      for (var i = 0; i < 12; i++)
+        DbStop(
+          idx: i,
+          stopId: 'KMBSTOP0000000${i.toString().padLeft(2, '0')}',
+          nameZh: '測試站 ${i + 1}',
+          nameEn: 'Stop ${i + 1}',
+          lat: 22.30 + i * 0.001,
+          lng: 114.17 + i * 0.001,
+          mask: 1,
+        ),
+    ];
+    final route = DbRoute(
+      idx: 0,
+      opCode: 0,
+      mode: TransportMode.kmb,
+      routeNo: '235',
+      bound: 'O',
+      serviceType: '1',
+      origZh: '起點站',
+      destZh: '終點站',
+      jtMin: 30,
+      stopIndices: [for (var i = 0; i < 12; i++) i],
+      fares: const [5.1],
+      gtfsId: 'KMB_235',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: (_, _) {},
+            initialQuery: '235',
+            overrideRoutes: [route],
+            overrideStops: stops,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // Zero requests on mount
+    expect(requestedUrls, isEmpty);
+
+    // Tapping a stop only highlights/selects it and triggers 0 ETA requests
+    await tester.tap(find.text('測試站 2'));
+    await tester.pump();
+    expect(requestedUrls, isEmpty);
+
+    // Tapping 更新到站時間 refreshes ALL 12 stops via route-eta
+    await tester.tap(find.text('更新到站時間'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
+    expect(requestedUrls.length, 1);
+    expect(requestedUrls.single, contains('/v1/transport/kmb/route-eta/235/1'));
+
+    // Scroll to the 12th stop and confirm it was updated (13 分, not —)
+    await tester.scrollUntilVisible(
+      find.text('測試站 12'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+      maxScrolls: 15,
+    );
+    expect(find.text('測試站 12'), findsOneWidget);
+    expect(find.text('13 分'), findsOneWidget);
+  });
+
+  test('fetchRouteAllStopsEtas awaits batched CTB calls for every stop', () async {
+    HkGovApi.clearCache();
+    final seenStopIds = <String>[];
+    final now = DateTime.now();
+    final mockClient = MockClient((req) async {
+      final segs = req.url.pathSegments;
+      final stopId = segs[segs.length - 2];
+      seenStopIds.add(stopId);
+      return http.Response(
+        jsonEncode({
+          'data': [
+            {
+              'dir': 'O',
+              'seq': int.parse(stopId.substring(3)),
+              'eta': now.add(const Duration(minutes: 4)).toIso8601String(),
+              'rmk_tc': '',
+            },
+          ],
+        }),
+        200,
+      );
+    });
+    HkGovApi.setHttpClientForTesting(mockClient);
+    addTearDown(() {
+      HkGovApi.setHttpClientForTesting(null);
+      HkGovApi.clearCache();
+    });
+
+    final stops = [
+      for (var i = 0; i < 10; i++)
+        (
+          rawPos: i,
+          stop: DbStop(
+            idx: i,
+            stopId: 'CTB${(i + 1).toString().padLeft(3, '0')}',
+            nameZh: '城巴站 ${i + 1}',
+            nameEn: 'CTB ${i + 1}',
+            lat: 22.28,
+            lng: 114.15,
+            mask: 2,
+          ),
+        ),
+    ];
+    final route = _fakeRoute(0, TransportMode.ctb, '10');
+    final res = await HkGovApi.fetchRouteAllStopsEtas(
+      route: route,
+      stops: stops,
+      forceRefresh: true,
+    );
+    expect(seenStopIds.toSet().length, 10);
+    expect(res.etas.length, 10);
+    expect(res.errorPositions, isEmpty);
   });
 }

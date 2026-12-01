@@ -201,6 +201,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   final Set<int> _etaErrorPos = {};
   bool _refreshingEtas = false;
   bool _bbiExpanded = false;
+  int? _selectedStopPos;
+  int _etaRefreshGen = 0;
 
   @override
   void initState() {
@@ -235,6 +237,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     setState(() {
       _selectedRoute = r;
       _bbiExpanded = false;
+      _selectedStopPos = null;
+      _etaRefreshGen++;
+      _refreshingEtas = false;
       _stopEtas.clear();
       _loadingEtaPos.clear();
       _etaErrorPos.clear();
@@ -244,80 +249,47 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     });
   }
 
-  Future<void> _fetchEtaForPosition(DbRoute r, int rawPos) async {
-    if (_loadingEtaPos.contains(rawPos)) return;
-    final allStops = widget.overrideStops ?? TransitDatabase.instance.stops;
-    if (rawPos < 0 || rawPos >= r.stopIndices.length) return;
-    final sIdx = r.stopIndices[rawPos];
-    if (sIdx < 0 || sIdx >= allStops.length) return;
-    final s = allStops[sIdx];
-    final db = TransitDatabase.instance;
-
-    setState(() {
-      _loadingEtaPos.add(rawPos);
-      _etaErrorPos.remove(rawPos);
-    });
-    final leg = RouteLeg(
-      mode: r.mode,
-      routeIdx: r.idx,
-      stopIdx: s.idx,
-      routeNo: r.routeNo,
-      routeDisplay: db.routeDisplayName(r),
-      fromName: s.nameZh,
-      toName: r.destZh,
-      stopsCount: 1,
-      durationMin: 1,
-      adultFare: r.fareAtPosition(rawPos),
-      note: '',
-      stopId: s.stopId,
-      bound: r.bound,
-      serviceType: r.serviceType,
-      gtfsId: r.gtfsId,
-      mtrLine: r.mode == TransportMode.mtr ? r.routeNo : null,
-      mtrFromSta: r.mode == TransportMode.mtr ? s.stopId : null,
-    );
-    try {
-      final etas = await HkGovApi.fetchEtaForLeg(leg, forceRefresh: true);
-      if (!mounted || _selectedRoute?.idx != r.idx) return;
-      setState(() {
-        _loadingEtaPos.remove(rawPos);
-        _etaErrorPos.remove(rawPos);
-        _stopEtas[rawPos] = etas;
-      });
-    } catch (_) {
-      if (!mounted || _selectedRoute?.idx != r.idx) return;
-      setState(() {
-        _loadingEtaPos.remove(rawPos);
-        _etaErrorPos.add(rawPos);
-      });
-    }
-  }
-
   Future<void> _refreshSelectedRouteEtas(
     DbRoute r,
     List<({int rawPos, DbStop stop})> displayStops,
-    int? nearestDisplayIdx,
   ) async {
     if (_refreshingEtas || displayStops.isEmpty) return;
-    setState(() => _refreshingEtas = true);
+    final gen = ++_etaRefreshGen;
+    final db = TransitDatabase.instance;
+    setState(() {
+      _refreshingEtas = true;
+      _etaErrorPos.clear();
+      _loadingEtaPos
+        ..clear()
+        ..addAll(displayStops.map((e) => e.rawPos));
+    });
     try {
-      final targets = <int>{
-        if (nearestDisplayIdx != null &&
-            nearestDisplayIdx >= 0 &&
-            nearestDisplayIdx < displayStops.length)
-          displayStops[nearestDisplayIdx].rawPos,
-        ..._stopEtas.keys,
-      };
-      if (targets.isEmpty) {
-        for (final entry in displayStops.take(5)) {
-          targets.add(entry.rawPos);
-        }
-      }
-      await Future.wait(
-        targets.take(8).map((pos) => _fetchEtaForPosition(r, pos)),
+      final res = await HkGovApi.fetchRouteAllStopsEtas(
+        route: r,
+        stops: displayStops,
+        routeDisplayName: db.routeDisplayName(r),
+        forceRefresh: true,
       );
-    } finally {
-      if (mounted) setState(() => _refreshingEtas = false);
+      if (!mounted || gen != _etaRefreshGen || _selectedRoute?.idx != r.idx) {
+        return;
+      }
+      setState(() {
+        _stopEtas.addAll(res.etas);
+        _etaErrorPos.addAll(res.errorPositions);
+        _loadingEtaPos.clear();
+        _refreshingEtas = false;
+      });
+    } catch (_) {
+      if (!mounted || gen != _etaRefreshGen || _selectedRoute?.idx != r.idx) {
+        return;
+      }
+      setState(() {
+        for (final e in displayStops) {
+          _etaErrorPos.add(e.rawPos);
+        }
+        _loadingEtaPos.clear();
+        _refreshingEtas = false;
+      });
     }
   }
 
@@ -392,6 +364,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       if (_selectedRoute?.idx != nextSelected?.idx) {
         _selectedRoute = nextSelected;
         _bbiExpanded = false;
+        _selectedStopPos = null;
+        _etaRefreshGen++;
+        _refreshingEtas = false;
         _stopEtas.clear();
         _loadingEtaPos.clear();
         _etaErrorPos.clear();
@@ -653,7 +628,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
           else ...[
             _buildSelectedRouteHeader(context, selected, displayStops, t),
             if (bbiGroups.isNotEmpty) _buildBbiBar(bbiGroups, t),
-            _buildEtaSubBar(selected, displayStops, nearestDisplayIdx, t),
+            _buildEtaSubBar(selected, displayStops, t),
             Expanded(
               child: _buildStopList(
                 context,
@@ -993,9 +968,11 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   Widget _buildEtaSubBar(
     DbRoute r,
     List<({int rawPos, DbStop stop})> displayStops,
-    int? nearestDisplayIdx,
     AppPaletteTokens t,
   ) {
+    final subtitle = AppPrefs.instance.ecoDataSaver
+        ? '到站時間 · 省流模式（手動更新全線）'
+        : '到站時間 · 手動更新全線';
     return Container(
       decoration: BoxDecoration(
         color: t.surface,
@@ -1008,7 +985,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         children: [
           Expanded(
             child: Text(
-              '到站時間 · 每 60 秒更新',
+              subtitle,
               style: TextStyle(
                 fontSize: 13,
                 color: t.muted,
@@ -1020,8 +997,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             borderRadius: BorderRadius.circular(8),
             onTap: _refreshingEtas
                 ? null
-                : () =>
-                    _refreshSelectedRouteEtas(r, displayStops, nearestDisplayIdx),
+                : () => _refreshSelectedRouteEtas(r, displayStops),
             child: Container(
               height: 36,
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1041,7 +1017,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       ),
                     )
                   : Text(
-                      '更新到站',
+                      '更新到站時間',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -1078,91 +1054,106 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         final isFirst = i == 0;
         final isLast = i == displayStops.length - 1;
         final isNear = nearestDisplayIdx == i;
+        final isSelectedStop = _selectedStopPos == entry.rawPos;
         final etas = _stopEtas[entry.rawPos];
         final isLoading = _loadingEtaPos.contains(entry.rawPos);
         final isError = _etaErrorPos.contains(entry.rawPos);
 
         return InkWell(
-          onTap: () => _fetchEtaForPosition(r, entry.rawPos),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: 24,
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            width: 4,
-                            color: isFirst ? Colors.transparent : opColor,
-                          ),
-                        ),
-                        Container(
-                          width: isNear ? 16 : 12,
-                          height: isNear ? 16 : 12,
-                          decoration: BoxDecoration(
-                            color: t.surface,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: isNear ? t.brand : opColor,
-                              width: isNear ? 4 : 3,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Container(
-                            width: 4,
-                            color: isLast ? Colors.transparent : opColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
+          onTap: () {
+            setState(() {
+              _selectedStopPos =
+                  isSelectedStop ? null : entry.rawPos;
+            });
+          },
+          child: Container(
+            color: isSelectedStop
+                ? t.brand.withValues(alpha: 0.08)
+                : Colors.transparent,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 52),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: 24,
                       child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            entry.stop.nameZh,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: isNear ? 16 : 15,
-                              fontWeight:
-                                  isNear ? FontWeight.w900 : FontWeight.w500,
-                              color: t.ink,
+                          Expanded(
+                            child: Container(
+                              width: 4,
+                              color: isFirst ? Colors.transparent : opColor,
                             ),
                           ),
-                          if (isNear && nearestWalkMin != null)
-                            Text(
-                              '最近你 · 步行 $nearestWalkMin 分',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: t.brand,
+                          Container(
+                            width: (isNear || isSelectedStop) ? 16 : 12,
+                            height: (isNear || isSelectedStop) ? 16 : 12,
+                            decoration: BoxDecoration(
+                              color: t.surface,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: (isNear || isSelectedStop)
+                                    ? t.brand
+                                    : opColor,
+                                width: (isNear || isSelectedStop) ? 4 : 3,
                               ),
                             ),
+                          ),
+                          Expanded(
+                            child: Container(
+                              width: 4,
+                              color: isLast ? Colors.transparent : opColor,
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  _buildStopEtaColumn(
-                    isFirst: isFirst,
-                    isNear: isNear,
-                    isLoading: isLoading,
-                    isError: isError,
-                    etas: etas,
-                    t: t,
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              entry.stop.nameZh,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize:
+                                    (isNear || isSelectedStop) ? 16 : 15,
+                                fontWeight: (isNear || isSelectedStop)
+                                    ? FontWeight.w900
+                                    : FontWeight.w500,
+                                color: t.ink,
+                              ),
+                            ),
+                            if (isNear && nearestWalkMin != null)
+                              Text(
+                                '最近你 · 步行 $nearestWalkMin 分',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: t.brand,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildStopEtaColumn(
+                      isFirst: isFirst,
+                      isNear: isNear,
+                      isLoading: isLoading,
+                      isError: isError,
+                      etas: etas,
+                      t: t,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1198,7 +1189,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     if (etas == null) {
       return Center(
         child: Text(
-          isFirst ? '總站' : '查閱到站',
+          isFirst ? '總站' : '—',
           style: TextStyle(fontSize: 13, color: t.muted),
         ),
       );
