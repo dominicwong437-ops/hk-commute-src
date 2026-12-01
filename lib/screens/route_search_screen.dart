@@ -353,11 +353,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         .take(120)
         .toList();
 
-    final prevSelectedIdx = _selectedRoute?.idx;
-    final nextSelected = (prevSelectedIdx != null &&
-            nextResults.any((r) => r.idx == prevSelectedIdx))
-        ? nextResults.firstWhere((r) => r.idx == prevSelectedIdx)
-        : (nextResults.isNotEmpty ? nextResults.first : null);
+    final nextSelected =
+        nextResults.length == 1 ? nextResults.single : null;
 
     setState(() {
       _results = nextResults;
@@ -515,104 +512,10 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       ),
                   ],
                 ),
-                if (_results.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 44,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _results.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (context, i) {
-                        final r = _results[i];
-                        final isSelected = selected?.idx == r.idx;
-                        final origShort = _shortRouteTerminus(r.origZh);
-                        final destShort = _shortRouteTerminus(r.destZh);
-                        final textColor = isSelected ? t.ink : t.muted;
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => _selectRoute(r),
-                          child: Container(
-                            height: 44,
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: t.surface,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isSelected ? t.ink : t.border,
-                                width: isSelected ? 2 : 1,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _routeOperatorBg(r),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    r.mode == TransportMode.mtr
-                                        ? db.routeDisplayName(r)
-                                        : r.routeNo,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w900,
-                                      color: _routeOperatorFg(r),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                if (r.isCircular) ...[
-                                  Text(
-                                    origShort,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: textColor,
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                    ),
-                                    child: Icon(
-                                      Icons.loop,
-                                      size: 14,
-                                      color: textColor,
-                                    ),
-                                  ),
-                                  Text(
-                                    destShort,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: textColor,
-                                    ),
-                                  ),
-                                ] else
-                                  Text(
-                                    '$origShort → $destShort',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: textColor,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
-          if (selected == null)
+          if (selected == null && _results.isEmpty)
             Expanded(
               child: Center(
                 child: Padding(
@@ -624,6 +527,10 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                   ),
                 ),
               ),
+            )
+          else if (selected == null)
+            Expanded(
+              child: _buildVerticalResultsList(t),
             )
           else ...[
             _buildSelectedRouteHeader(context, selected, displayStops, t),
@@ -819,6 +726,106 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     );
   }
 
+  Widget _buildVerticalResultsList(AppPaletteTokens t) {
+    final db = TransitDatabase.instance;
+    return ListView.separated(
+      padding: EdgeInsets.zero,
+      itemCount: _results.length,
+      separatorBuilder: (_, _) =>
+          Divider(height: 1, thickness: 1, color: t.divider),
+      itemBuilder: (context, i) {
+        final r = _results[i];
+        final routeLabel =
+            r.mode == TransportMode.mtr ? db.routeDisplayName(r) : r.routeNo;
+        final origDisp = PlaceNames.instance.display(r.origZh);
+        final destDisp = PlaceNames.instance.display(r.destZh);
+        return Material(
+          color: t.surface,
+          child: InkWell(
+            onTap: () => _selectRoute(r),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 52),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _routeOperatorBg(r),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      routeLabel,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: _routeOperatorFg(r),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: r.isCircular
+                        ? Text.rich(
+                            TextSpan(
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: t.ink,
+                              ),
+                              children: [
+                                TextSpan(text: origDisp),
+                                WidgetSpan(
+                                  alignment: PlaceholderAlignment.middle,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    child: Icon(
+                                      Icons.loop,
+                                      size: 15,
+                                      color: t.ink,
+                                    ),
+                                  ),
+                                ),
+                                TextSpan(text: destDisp),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          )
+                        : Text(
+                            '$origDisp → $destDisp',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: t.ink,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    r.mode.label,
+                    style: TextStyle(fontSize: 13, color: t.muted),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right, size: 18, color: t.muted),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildSelectedRouteHeader(
     BuildContext context,
     DbRoute r,
@@ -857,6 +864,16 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
+              if (_results.length > 1) ...[
+                IconButton(
+                  tooltip: '返回路線列表',
+                  icon: Icon(Icons.arrow_back, size: 20, color: opFg),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
+                  onPressed: () => setState(() => _selectedRoute = null),
+                ),
+                const SizedBox(width: 6),
+              ],
               Text(
                 routeLabel,
                 style: TextStyle(

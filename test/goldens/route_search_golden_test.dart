@@ -204,6 +204,11 @@ void main() {
 
     // Operator filtering sanity: 235 + 235M only (GMB 235 excluded)
     expect(find.text('2 條結果'), findsOneWidget);
+    expect(find.text('235M'), findsOneWidget);
+    // Tap KMB 235 row in vertical list to open its stops & BBI view
+    await tester.tap(find.text('235').last);
+    await tester.pumpAndSettle();
+
     expect(find.text('石蔭東邨'), findsOneWidget);
     expect(find.text('最近你 · 步行 3 分'), findsOneWidget);
     expect(find.textContaining('乘此線後轉 30 條路線有折扣'), findsOneWidget);

@@ -282,4 +282,89 @@ void main() {
     expect(res.etas.length, 10);
     expect(res.errorPositions, isEmpty);
   });
+
+  testWidgets('Vertical results list shows multiple routes, filters by operator, and auto-opens single result', (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+    const stops = [
+      DbStop(idx: 0, stopId: 'S0', nameZh: '安蔭總站', nameEn: 'On Yam', lat: 22.37, lng: 114.13, mask: 1),
+      DbStop(idx: 1, stopId: 'S1', nameZh: '荃灣站', nameEn: 'Tsuen Wan', lat: 22.37, lng: 114.12, mask: 1),
+      DbStop(idx: 2, stopId: 'S2', nameZh: '葵芳站', nameEn: 'Kwai Fong', lat: 22.35, lng: 114.12, mask: 1),
+    ];
+    const routes = [
+      DbRoute(
+        idx: 0,
+        opCode: 0,
+        mode: TransportMode.kmb,
+        routeNo: '235',
+        bound: 'O',
+        serviceType: '1',
+        origZh: '安蔭',
+        destZh: '荃灣',
+        jtMin: 30,
+        stopIndices: [0, 1],
+        fares: [5.1],
+        gtfsId: 'KMB_235',
+      ),
+      DbRoute(
+        idx: 1,
+        opCode: 0,
+        mode: TransportMode.kmb,
+        routeNo: '235M',
+        bound: 'O',
+        serviceType: '1',
+        origZh: '安蔭',
+        destZh: '葵芳站',
+        jtMin: 20,
+        stopIndices: [0, 2],
+        fares: [4.8],
+        gtfsId: 'KMB_235M',
+      ),
+      DbRoute(
+        idx: 2,
+        opCode: 4,
+        mode: TransportMode.gmb,
+        routeNo: '235',
+        bound: 'O',
+        serviceType: '1',
+        origZh: '石蔭',
+        destZh: '荃灣',
+        jtMin: 18,
+        stopIndices: [0, 1],
+        fares: [5.5],
+        gtfsId: 'GMB_235',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: (_, _) {},
+            initialQuery: '235',
+            initialOperatorFilter: RouteOperatorFilter.kmb,
+            overrideRoutes: routes,
+            overrideStops: stops,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 2 KMB results (GMB 235 excluded) -> shows vertical list, not auto-opened
+    expect(find.text('2 條結果'), findsOneWidget);
+    expect(find.text('安蔭 → 荃灣'), findsOneWidget);
+    expect(find.text('安蔭 → 葵芳站'), findsOneWidget);
+    expect(find.text('更新到站時間'), findsNothing);
+
+    // Narrow to 235M -> 1 result -> auto-opens
+    await tester.enterText(find.byType(TextField), '235M');
+    await tester.pump();
+    expect(find.text('1 條結果'), findsOneWidget);
+    expect(find.text('更新到站時間'), findsOneWidget);
+    expect(find.text('安蔭總站'), findsOneWidget);
+  });
 }
