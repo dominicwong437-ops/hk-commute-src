@@ -797,14 +797,14 @@ class RouteOptionCard extends StatelessWidget {
       segData.add((leg: leg, minutes: mins, flex: flex));
       if (leg.mode == TransportMode.walk) {
         final kind = leg.isTransferLeg ? '轉線' : '步行';
-        summaryParts.add('$kind$mins分');
+        summaryParts.add('$kind$mins分鐘');
       } else if (leg.mode == TransportMode.mtr) {
-        summaryParts.add('${leg.routeDisplay}$mins分');
+        summaryParts.add('${leg.routeDisplay}$mins分鐘');
       } else if (leg.mode == TransportMode.ferry ||
           leg.mode == TransportMode.starFerry) {
-        summaryParts.add('${shortFerryLineName(leg)}$mins分');
+        summaryParts.add('${shortFerryLineName(leg)}$mins分鐘');
       } else {
-        summaryParts.add('${leg.mode.label}${leg.routeNo}共$mins分');
+        summaryParts.add('${leg.mode.label}${leg.routeNo}共$mins分鐘');
       }
     }
 
@@ -966,7 +966,7 @@ class RouteOptionCard extends StatelessWidget {
     } else if (leg.mode == TransportMode.ferry ||
         leg.mode == TransportMode.starFerry) {
       final lineName = shortFerryLineName(leg);
-      primaryText = '$lineName $minutes 分';
+      primaryText = '$lineName $minutes 分鐘';
       shortFallback = lineName;
       belowLabel = primaryText;
     } else {

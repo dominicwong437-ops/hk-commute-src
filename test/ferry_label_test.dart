@@ -832,8 +832,8 @@ void main() {
       expect(find.text('下層・平日'), findsOneWidget);
       expect(find.text('\$16.7'), findsOneWidget);
       expect(find.text('普通位・平日'), findsWidgets);
-      expect(find.text('中環線 15 分'), findsOneWidget);
-      expect(find.text('長洲線 60 分'), findsOneWidget);
+      expect(find.text('中環線 15 分鐘'), findsOneWidget);
+      expect(find.text('長洲線 60 分鐘'), findsOneWidget);
 
       // Tap 上層 on Star Ferry card -> $5.0
       await tester.tap(find.text('上層'));
@@ -847,7 +847,7 @@ void main() {
       await tester.pump();
       expect(find.text('\$32.9'), findsOneWidget);
       expect(find.text('快船・平日'), findsOneWidget);
-      expect(find.text('長洲線 40 分'), findsOneWidget);
+      expect(find.text('長洲線 40 分鐘'), findsOneWidget);
     });
 
     testWidgets('Task 24: Chip tap on 快船 updates elderly fare (3.3 -> 6.6)',
