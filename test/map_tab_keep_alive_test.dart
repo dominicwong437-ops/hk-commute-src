@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:hk_transit_app/controllers/planner_controller.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/nearby_map_screen.dart';
 import 'package:hk_transit_app/screens/route_search_screen.dart';
 import 'package:hk_transit_app/screens/traffic_news_screen.dart';
@@ -333,5 +334,157 @@ void main() {
 
     await tester.pump(const Duration(seconds: 30));
     expect(etaTicks, 2);
+  });
+
+  test('formatRoutePreview3Plus formats <=3 routes directly and >3 routes with +N suffix', () {
+    expect(NearbyMapTab.formatRoutePreview3Plus(const []), '');
+    expect(NearbyMapTab.formatRoutePreview3Plus(const ['12']), '12');
+    expect(
+      NearbyMapTab.formatRoutePreview3Plus(const ['12', '235', '235M']),
+      '12、235、235M',
+    );
+    expect(
+      NearbyMapTab.formatRoutePreview3Plus(
+        const ['12', '235', '235M', '31', '32M', '36B', '42C'],
+      ),
+      '12、235、235M +4',
+    );
+  });
+
+  testWidgets(
+      'Map stop markers show route number for 1-route stops and popup/list show 3 routes +N',
+      (tester) async {
+    final db = TransitDatabase.instance;
+
+    DbStop? singleStop;
+    String? singleRouteNo;
+    DbStop? multiStop;
+    String? multiRouteSummary;
+
+    for (final s in db.stops) {
+      if (s.isMtr || s.idx < 0 || s.idx >= db.stopToRoutes.length) continue;
+      final boardable = db.stopToRoutes[s.idx]
+          .map((rIdx) => db.routes[rIdx])
+          .where((r) =>
+              kDefaultEnabledTransitModes.contains(r.mode) &&
+              r.boardableAt(s.idx))
+          .toList()
+        ..sort((a, b) {
+          final opCmp = a.opCode.compareTo(b.opCode);
+          return opCmp != 0 ? opCmp : a.routeNo.compareTo(b.routeNo);
+        });
+      final distinct = <String>[];
+      final seen = <String>{};
+      for (final r in boardable) {
+        final label =
+            r.mode == TransportMode.mtr ? db.routeDisplayName(r) : r.routeNo;
+        if (seen.add(label)) distinct.add(label);
+      }
+      if (distinct.isEmpty) continue;
+
+      final hasNeighbor = db.stops.any((other) =>
+          other.idx != s.idx &&
+          TransitDatabase.distanceMeters(s.lat, s.lng, other.lat, other.lng) <
+              100);
+      if (hasNeighbor) continue;
+
+      if (singleStop == null && distinct.length == 1) {
+        singleStop = s;
+        singleRouteNo = distinct.first;
+      } else if (multiStop == null && distinct.length >= 5) {
+        multiStop = s;
+        multiRouteSummary = NearbyMapTab.formatRoutePreview3Plus(distinct);
+      }
+      if (singleStop != null && multiStop != null) break;
+    }
+
+    expect(singleStop, isNotNull);
+    expect(singleRouteNo, isNotNull);
+    expect(multiStop, isNotNull);
+    expect(multiRouteSummary, isNotNull);
+
+    // 1. Single-route stop: route number appears in map marker badge (with mode icon) & list.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NearbyMapTab(
+            key: const ValueKey('single_stop_map'),
+            initialCenter: LatLng(singleStop!.lat, singleStop.lng),
+            userGpsLocation: null,
+            searchRadiusMeters: 150,
+            isVisible: true,
+            onRadiusChanged: (_) {},
+            onUserGpsUpdated: (_) {},
+            onPickPlaceForPlanner: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final mapCtrl1 = tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+    mapCtrl1.move(LatLng(singleStop.lat, singleStop.lng), 18.0);
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(
+      find.descendant(
+        of: find.byType(FlutterMap),
+        matching: find.text(singleRouteNo!),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const PageStorageKey<String>('nearby_map_stop_list')),
+        matching: find.text(singleRouteNo),
+      ),
+      findsWidgets,
+    );
+
+    // 2. Multi-route stop (>=5): nearby list & marker popup show first 3 routes +N under stop name.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NearbyMapTab(
+            key: const ValueKey('multi_stop_map'),
+            initialCenter: LatLng(multiStop!.lat, multiStop.lng),
+            userGpsLocation: null,
+            searchRadiusMeters: 150,
+            isVisible: true,
+            onRadiusChanged: (_) {},
+            onUserGpsUpdated: (_) {},
+            onPickPlaceForPlanner: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final mapCtrl2 = tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+    mapCtrl2.move(LatLng(multiStop.lat, multiStop.lng), 18.0);
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(
+      find.descendant(
+        of: find.byKey(const PageStorageKey<String>('nearby_map_stop_list')),
+        matching: find.text(multiRouteSummary!),
+      ),
+      findsWidgets,
+    );
+
+    // Tap marker label on map to open popup card and verify 3-routes +N under stop name.
+    final markerLabel = find.descendant(
+      of: find.byType(FlutterMap),
+      matching: find.text(multiStop.nameZh),
+    );
+    expect(markerLabel, findsOneWidget);
+    await tester.tap(markerLabel);
+    await tester.pump();
+
+    expect(
+      find.descendant(
+        of: find.byType(Card),
+        matching: find.text(multiRouteSummary),
+      ),
+      findsOneWidget,
+    );
   });
 }

@@ -1,5 +1,6 @@
 import '../services/place_names.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -42,6 +43,12 @@ class NearbyMapTab extends StatefulWidget {
     required this.onUserGpsUpdated,
     required this.onPickPlaceForPlanner,
   });
+
+  static String formatRoutePreview3Plus(List<String> routeLabels) {
+    if (routeLabels.isEmpty) return '';
+    if (routeLabels.length <= 3) return routeLabels.join('、');
+    return '${routeLabels.take(3).join('、')} +${routeLabels.length - 3}';
+  }
 
   static const int etaBatchSize = 8;
 
@@ -396,6 +403,23 @@ class _NearbyMapTabState extends State<NearbyMapTab>
 
   Color _onColorForStop(DbStop s) => _modeForStop(s).textColor;
 
+  IconData _iconForStop(DbStop s) {
+    switch (_modeForStop(s)) {
+      case TransportMode.mtr:
+        return Icons.subway;
+      case TransportMode.lrt:
+      case TransportMode.tram:
+        return Icons.tram;
+      case TransportMode.starFerry:
+      case TransportMode.ferry:
+        return Icons.directions_boat;
+      case TransportMode.gmb:
+        return Icons.airport_shuttle;
+      default:
+        return Icons.directions_bus;
+    }
+  }
+
   String _badgeLabelForStop(DbStop s) {
     final mode = _modeForStop(s);
     switch (mode) {
@@ -479,11 +503,10 @@ class _NearbyMapTabState extends State<NearbyMapTab>
     return _routeEntriesForCluster(cluster, db).map((e) => e.primary).toList();
   }
 
-  String _routePreviewForCluster(
+  List<String> _distinctRouteLabelsForCluster(
     StopCluster cluster,
-    TransitDatabase db, {
-    int maxRoutes = 8,
-  }) {
+    TransitDatabase db,
+  ) {
     final pairs = _routesForCluster(cluster, db);
     final seenNames = <String>{};
     final names = <String>[];
@@ -493,10 +516,140 @@ class _NearbyMapTabState extends State<NearbyMapTab>
           : p.$1.routeNo;
       if (seenNames.add(label)) {
         names.add(label);
-        if (names.length >= maxRoutes) break;
       }
     }
-    return names.join('、');
+    return names;
+  }
+
+  String _routePreview3PlusForCluster(
+    StopCluster cluster,
+    TransitDatabase db,
+  ) {
+    return NearbyMapTab.formatRoutePreview3Plus(
+      _distinctRouteLabelsForCluster(cluster, db),
+    );
+  }
+
+  String _routePreviewForCluster(
+    StopCluster cluster,
+    TransitDatabase db, {
+    int maxRoutes = 8,
+  }) {
+    return _distinctRouteLabelsForCluster(cluster, db)
+        .take(maxRoutes)
+        .join('、');
+  }
+
+  Marker _buildStopMarker(MapMarkerItem item, TransitDatabase db) {
+    final rep = item.cluster.representativeStop;
+    final isSelected = _selectedCluster?.representativeStop.idx == rep.idx;
+    final routeLabels = _distinctRouteLabelsForCluster(item.cluster, db);
+    final singleRouteNo = !item.cluster.hasMtr && routeLabels.length == 1
+        ? routeLabels.first
+        : null;
+    final badgeText =
+        item.cluster.hasMtr ? 'M' : (singleRouteNo ?? item.routeCountBadge);
+    final badgeMaxWidth = (36.0 + badgeText.length * 9.5).clamp(40.0, 120.0);
+    final markerWidth =
+        item.showLabel ? math.max(116.0, badgeMaxWidth) : badgeMaxWidth;
+    final badgeBg = isSelected
+        ? Colors.white
+        : (item.cluster.hasMtr ? Colors.white : _colorForStop(rep));
+    final badgeFg = isSelected
+        ? Colors.black87
+        : (item.cluster.hasMtr
+            ? const Color(0xFFDC2626)
+            : _onColorForStop(rep));
+
+    return Marker(
+      point: item.point,
+      width: markerWidth,
+      height: item.showLabel ? 54 : 32,
+      alignment: Alignment.center,
+      child: GestureDetector(
+        onTap: () {
+          setState(() {
+            _selectedCluster = item.cluster;
+            _selectedClusterExpanded = false;
+          });
+        },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: item.cluster.hasMtr ? 30 : 26,
+              constraints: BoxConstraints(
+                minWidth: item.cluster.hasMtr ? 34 : 30,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius:
+                    BorderRadius.circular(item.cluster.hasMtr ? 7 : 13),
+                border: Border.all(
+                  color: isSelected
+                      ? const Color(0xFF14B8A6)
+                      : (item.cluster.hasMtr
+                          ? const Color(0xFFDC2626)
+                          : Colors.white),
+                  width: item.cluster.hasMtr ? 2.5 : 2.2,
+                ),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black54, blurRadius: 5),
+                ],
+              ),
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _iconForStop(rep),
+                    size: item.cluster.hasMtr ? 12 : 11,
+                    color: badgeFg,
+                  ),
+                  const SizedBox(width: 2),
+                  Text(
+                    badgeText,
+                    style: TextStyle(
+                      color: badgeFg,
+                      fontSize: item.cluster.hasMtr ? 11.5 : 10,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (item.showLabel) ...[
+              const SizedBox(height: 2),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 5,
+                  vertical: 1.5,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF141820).withValues(alpha: 0.88),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(
+                    color: Colors.white24,
+                    width: 0.7,
+                  ),
+                ),
+                child: Text(
+                  rep.nameZh,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _fetchSingleRouteEta(
@@ -1079,99 +1232,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                               ),
                             )
                           else
-                            Marker(
-                              point: item.point,
-                              width: item.showLabel ? 116 : 30,
-                              height: item.showLabel ? 50 : 30,
-                              alignment: Alignment.center,
-                              child: GestureDetector(
-                                onTap: () {
-                                  setState(() {
-                                    _selectedCluster = item.cluster;
-                                    _selectedClusterExpanded = false;
-                                  });
-                                },
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: item.cluster.hasMtr ? 30 : 26,
-                                      height: item.cluster.hasMtr ? 30 : 26,
-                                      decoration: BoxDecoration(
-                                        color: _selectedCluster?.representativeStop.idx ==
-                                                item.cluster.representativeStop.idx
-                                            ? Colors.white
-                                            : (item.cluster.hasMtr
-                                                ? Colors.white
-                                                : _colorForStop(item.cluster.representativeStop)),
-                                        shape: item.cluster.hasMtr
-                                            ? BoxShape.rectangle
-                                            : BoxShape.circle,
-                                        borderRadius: item.cluster.hasMtr
-                                            ? BorderRadius.circular(7)
-                                            : null,
-                                        border: Border.all(
-                                          color: _selectedCluster?.representativeStop.idx ==
-                                                  item.cluster.representativeStop.idx
-                                              ? const Color(0xFF14B8A6)
-                                              : (item.cluster.hasMtr
-                                                  ? const Color(0xFFDC2626)
-                                                  : Colors.white),
-                                          width: item.cluster.hasMtr ? 2.5 : 2.2,
-                                        ),
-                                        boxShadow: const [
-                                          BoxShadow(color: Colors.black54, blurRadius: 5),
-                                        ],
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        item.cluster.hasMtr
-                                            ? 'M'
-                                            : item.routeCountBadge,
-                                        style: TextStyle(
-                                          color: _selectedCluster?.representativeStop.idx ==
-                                                  item.cluster.representativeStop.idx
-                                              ? Colors.black87
-                                              : (item.cluster.hasMtr
-                                                  ? const Color(0xFFDC2626)
-                                                  : Colors.white),
-                                          fontSize: item.cluster.hasMtr ? 12 : 10,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                    if (item.showLabel) ...[
-                                      const SizedBox(height: 2),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 5,
-                                          vertical: 1.5,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF141820)
-                                              .withValues(alpha: 0.88),
-                                          borderRadius: BorderRadius.circular(5),
-                                          border: Border.all(
-                                            color: Colors.white24,
-                                            width: 0.7,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          item.cluster.representativeStop.nameZh,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
+                            _buildStopMarker(item, db),
                         if (gps == null ||
                             TransitDatabase.distanceMeters(
                                   _searchCenter.latitude,
@@ -1184,10 +1245,12 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                             point: _searchCenter,
                             width: 32,
                             height: 32,
-                            child: const Icon(
-                              Icons.location_pin,
-                              color: Color(0xFF2DD4BF),
-                              size: 32,
+                            child: const IgnorePointer(
+                              child: Icon(
+                                Icons.location_pin,
+                                color: Color(0xFF2DD4BF),
+                                size: 32,
+                              ),
                             ),
                           ),
                         if (gps != null)
@@ -1577,11 +1640,13 @@ class _NearbyMapTabState extends State<NearbyMapTab>
               // Selected Stop / Cluster Card
               if (!isFareSaverMode && _selectedCluster != null)
                 Builder(builder: (context) {
+                  final t = AppTokens.of(context);
                   final cluster = _selectedCluster!;
                   final rep = cluster.representativeStop;
                   final cKey = _clusterKey(cluster);
                   final isLoadingEta = _loadingClusterKeys.contains(cKey);
                   final clusterRoutes = _routeEntriesForCluster(cluster, db);
+                  final routeSummary = _routePreview3PlusForCluster(cluster, db);
                   final place = TransitPlace.fromDbStop(
                     rep,
                     routePreview: _routePreviewForCluster(cluster, db),
@@ -1644,6 +1709,19 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                                 ),
                               ],
                             ),
+                            if (routeSummary.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Text(
+                                  routeSummary,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: t.muted,
+                                  ),
+                                ),
+                              ),
                             const SizedBox(height: 4),
                             Wrap(
                               spacing: 4,
@@ -2096,6 +2174,12 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                                   final isExpanded = _expandedStopClusterKeys.contains(cKey);
                                   final isLoadingEta = _loadingClusterKeys.contains(cKey);
                                   final clusterRoutes = _routeEntriesForCluster(cluster, db);
+                                  final distinctLabels = _distinctRouteLabelsForCluster(cluster, db);
+                                  final singleRouteNo = !cluster.hasMtr && distinctLabels.length == 1
+                                      ? distinctLabels.first
+                                      : null;
+                                  final routeSummary =
+                                      NearbyMapTab.formatRoutePreview3Plus(distinctLabels);
 
                                   return Column(
                                     children: [
@@ -2109,22 +2193,41 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                                           vertical: 4,
                                         ),
                                         leading: Container(
-                                          width: 36,
-                                          height: 36,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 40,
+                                            minHeight: 38,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 3,
+                                          ),
                                           decoration: BoxDecoration(
                                             color: _colorForStop(rep),
                                             borderRadius: BorderRadius.circular(8),
                                           ),
-                                          alignment: Alignment.center,
-                                          child: Text(
-                                            cluster.stops.length > 1
-                                                ? '${cluster.stops.length}站'
-                                                : _badgeLabelForStop(rep),
-                                            style: TextStyle(
-                                              fontSize: cluster.stops.length > 1 ? 12 : 13,
-                                              fontWeight: FontWeight.w900,
-                                              color: _onColorForStop(rep),
-                                            ),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                _iconForStop(rep),
+                                                size: 13,
+                                                color: _onColorForStop(rep),
+                                              ),
+                                              const SizedBox(height: 1),
+                                              Text(
+                                                singleRouteNo ??
+                                                    (cluster.stops.length > 1
+                                                        ? '${cluster.stops.length}站'
+                                                        : _badgeLabelForStop(rep)),
+                                                style: TextStyle(
+                                                  fontSize: singleRouteNo != null ? 10.5 : 10,
+                                                  height: 1.05,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: _onColorForStop(rep),
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
                                         title: Text(
@@ -2135,16 +2238,32 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                                             color: t.ink,
                                           ),
                                         ),
-                                        subtitle: Text(
-                                          cluster.stops.length > 1
-                                              ? '${cluster.operatorSummary} · ${AppStrings.mergedStopSubtitle(cluster.stops.length, clusterRoutes.length)} · $d 米'
-                                              : '${cluster.operatorSummary} · ${_routePreviewForCluster(cluster, db)} · $d 米',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: t.muted,
-                                          ),
+                                        subtitle: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (routeSummary.isNotEmpty)
+                                              Text(
+                                                routeSummary,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  color: t.muted,
+                                                ),
+                                              ),
+                                            Text(
+                                              cluster.stops.length > 1
+                                                  ? '${cluster.operatorSummary} · ${AppStrings.mergedStopSubtitle(cluster.stops.length, clusterRoutes.length)} · $d 米'
+                                                  : '${cluster.operatorSummary} · $d 米',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: t.muted,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                         trailing: Row(
                                           mainAxisSize: MainAxisSize.min,
