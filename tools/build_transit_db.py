@@ -523,6 +523,7 @@ def build_db(
         unmatched_by_op_rno.setdefault((op_i, nrno_i), []).append(idx)
 
     fallback_c_by_op: dict[int, int] = {}
+    fallback_c_slots: set[int] = set()
 
     # Pass 2: Fallback (a) op + norm(routeNo) + bound + orig/dest names
     for hi, cand in enumerate(hb_candidates):
@@ -599,6 +600,7 @@ def build_db(
         chosen = best[1]
         base_to_hb[chosen] = hi
         matched_hb.add(hi)
+        fallback_c_slots.add(chosen)
         fallback_key_map[chosen] = (stable_route_key(base_routes[chosen]), cand['skey'])
         fallback_c_by_op[op_c] = fallback_c_by_op.get(op_c, 0) + 1
 
@@ -657,6 +659,20 @@ def build_db(
             gtfs_id = cand['gtfs_id']
             skey = cand['skey']
         stop_ids = cand['stop_ids']
+        orig_zh = cand['orig_zh']
+        dest_zh = cand['dest_zh']
+        if (
+            chosen_slot is not None
+            and chosen_slot in fallback_c_slots
+            and base_skey_match is not None
+            and op_code == 10
+            and (str(base_skey_match[4]) != orig_zh or str(base_skey_match[5]) != dest_zh)
+        ):
+            orig_zh = str(base_skey_match[4])
+            dest_zh = str(base_skey_match[5])
+            base_sids = [str(base_stops[si][0]) for si in base_skey_match[7] if 0 <= si < len(base_stops)]
+            if base_sids:
+                stop_ids = base_sids
 
         base_match = base_skey_match or base_by_4key.get((op_code, route_no, bound, service_type))
         jt_val = v.get('jt')
@@ -694,8 +710,8 @@ def build_db(
             route_no,
             bound,
             service_type,
-            cand['orig_zh'],
-            cand['dest_zh'],
+            orig_zh,
+            dest_zh,
             jt_min,
             [],  # stopIndices filled after stop indexing
             fares,

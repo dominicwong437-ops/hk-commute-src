@@ -256,9 +256,12 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(len(out['routes']), 4)
         self.assertEqual(stats['fallback_c_count'], 2)
         self.assertEqual(stats['fallback_c_by_op'], {10: 2})
-        # Bound-aware matching keeps O at idx 2 and I at idx 3 with base routeNo preserved
+        # Bound-aware matching keeps O at idx 2 and I at idx 3 with base routeNo, termini, and stops preserved
         self.assertEqual(out['routes'][2][1], '民光街中環五-新興海傍街長')
         self.assertEqual(out['routes'][2][2], 'O')
+        self.assertEqual(out['routes'][2][4], '中環五號碼頭')
+        self.assertEqual(out['routes'][2][5], '長洲碼頭')
+        self.assertEqual([out['stops'][si][0] for si in out['routes'][2][7]], ['FERRY_101102', 'FERRY_101101'])
         self.assertEqual(out['routes'][3][1], '新興海傍街長-民光街中環五')
         self.assertEqual(out['routes'][3][2], 'I')
 
@@ -301,8 +304,11 @@ class BuildTransitDbTest(unittest.TestCase):
         out, stats = build_db(hb, base)
         self.assertEqual(stats['fallback_c_count'], 1)
         self.assertEqual(stats['fallback_c_by_op'], {10: 1})
-        # idx 2 refreshed by IIPECMUW (O), stops stay Peng Chau -> Mui Wo
+        # idx 2 refreshed by IIPECMUW (O), stops stay Peng Chau -> Mui Wo while jtMin refreshes
         self.assertEqual(out['routes'][2][1], '露坪街坪洲-大嶼山梅窩路')
+        self.assertEqual(out['routes'][2][4], '坪洲')
+        self.assertEqual(out['routes'][2][5], '梅窩')
+        self.assertEqual(out['routes'][2][6], 20)
         self.assertEqual([out['stops'][si][0] for si in out['routes'][2][7]], ['101109', '101107'])
         # IIMUWPEC and REV_O become new routes rather than overwriting wrong direction
         self.assertEqual([r[1] for r in out['routes'][4:]], ['IIMUWPEC', 'REV_O'])
