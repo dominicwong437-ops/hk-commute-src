@@ -511,6 +511,7 @@ class _TransitHomePageState extends State<TransitHomePage>
 
   Widget _buildPlannerTab(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     final prefs = AppPrefs.instance;
     final visibleRoutes = _ctrl.getFilteredSortedRoutes();
     final highlights = _ctrl.cheapestAndFastest(visibleRoutes);
@@ -569,6 +570,53 @@ class _TransitHomePageState extends State<TransitHomePage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+          if (prefs.favoritePlaces.isNotEmpty) ...[
+            Text(
+              '收藏地點',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: tokens.muted,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: prefs.favoritePlaces.map((place) {
+                return Material(
+                  color: tokens.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: BorderSide(color: tokens.border, width: 1),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => _ctrl.setDest(place),
+                    child: SizedBox(
+                      height: 40,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Center(
+                          widthFactor: 1,
+                          child: Text(
+                            '★ ${place.nameZh}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: tokens.ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+          ],
           // Recent search history
           if (prefs.recentTrips.isNotEmpty) ...[
             Row(

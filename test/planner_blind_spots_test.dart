@@ -8,6 +8,7 @@ import 'package:hk_transit_app/screens/transit_home_page.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
 import 'package:hk_transit_app/services/error_diagnostics_service.dart';
 import 'package:hk_transit_app/services/planner_input_persistence.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:hk_transit_app/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -51,14 +52,22 @@ void main() {
   ) async {
     final errors = <FlutterErrorDetails>[];
     final prevOnError = FlutterError.onError;
-    FlutterError.onError = (details) => errors.add(details);
+    FlutterError.onError = (details) {
+      errors.add(details);
+      prevOnError?.call(details);
+    };
     addTearDown(() => FlutterError.onError = prevOnError);
+
+    await tester.runAsync(() => TransitDatabase.instance.ensureLoaded());
 
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
         home: const TransitHomePage(),
       ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
@@ -67,15 +76,21 @@ void main() {
       final textMatch = find.text(label);
       final navItem =
           textMatch.evaluate().isNotEmpty ? textMatch : find.byTooltip(label);
-      if (navItem.evaluate().isNotEmpty) {
-        await tester.tap(navItem.last);
+      expect(navItem, findsWidgets);
+      await tester.tap(navItem.last);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
         await tester.pump();
-        expect(tester.takeException(), isNull);
       }
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      await tester.pump();
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pump();
       expect(tester.takeException(), isNull);
     }
 
