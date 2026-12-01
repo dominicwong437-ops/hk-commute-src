@@ -15,7 +15,7 @@ def stable_route_key(r: list[Any]) -> tuple[int, str, str, str, str]:
     return (int(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[9] or ''))
 
 
-def compare_bins(old_path: Path, new_path: Path) -> dict[str, Any]:
+def compare_bins(old_path: Path, new_path: Path, *, normalize: bool = False) -> dict[str, Any]:
     old = json.loads(gzip.decompress(old_path.read_bytes()))
     new = json.loads(gzip.decompress(new_path.read_bytes()))
 
@@ -40,6 +40,7 @@ def compare_bins(old_path: Path, new_path: Path) -> dict[str, Any]:
         'schedules',
     ]
     mismatches: Counter[str] = Counter()
+    fare_digits = 1 if normalize else 2
     for k in common:
         ro = old_by_key[k]
         rn = new_by_key[k]
@@ -53,10 +54,13 @@ def compare_bins(old_path: Path, new_path: Path) -> dict[str, Any]:
         new_sids = [new_stops[i][0] for i in rn[7]]
         if old_sids != new_sids:
             mismatches['stopIds'] += 1
-        if [round(float(x), 2) for x in ro[8]] != [round(float(x), 2) for x in rn[8]]:
+        if [round(float(x), fare_digits) for x in ro[8]] != [round(float(x), fare_digits) for x in rn[8]]:
             mismatches['fares'] += 1
-        old_sched = sorted(ro[10]) if len(ro) > 10 else []
-        new_sched = sorted(rn[10]) if len(rn) > 10 else []
+        old_sched = ro[10] if len(ro) > 10 else []
+        new_sched = rn[10] if len(rn) > 10 else []
+        if normalize:
+            old_sched = sorted(old_sched)
+            new_sched = sorted(new_sched)
         if old_sched != new_sched:
             mismatches['schedules'] += 1
 
@@ -78,6 +82,7 @@ def compare_bins(old_path: Path, new_path: Path) -> dict[str, Any]:
     unmapped_bbi = sum(1 for pair in old_bbi_pairs if pair not in new_bbi_pairs)
 
     return {
+        'normalized': normalize,
         'old_routes': len(old_routes),
         'new_routes': len(new_routes),
         'old_stops': len(old_stops),
@@ -101,9 +106,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description='Compare two hk_transit_db.bin files')
     parser.add_argument('old_bin', help='Baseline .bin')
     parser.add_argument('new_bin', help='New .bin')
+    parser.add_argument('--normalize', action='store_true', help='Sort schedules and round fares to 0.1')
     args = parser.parse_args()
 
-    res = compare_bins(Path(args.old_bin), Path(args.new_bin))
+    res = compare_bins(Path(args.old_bin), Path(args.new_bin), normalize=args.normalize)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 

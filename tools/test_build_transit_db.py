@@ -99,6 +99,20 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(remapped, {'1': {'0': 'D4.2'}})
         self.assertEqual(unmapped, 1)
 
+    def test_fare_compaction_and_fare_fixes(self):
+        hb, base = self._sample_inputs()
+        # Non-uniform stays full length; uniform compacts to [fare]; FARE_UPDATES overrides stale fare
+        hb['routeList']['1+1+A+B']['fares'] = ['5.8', '4.2']
+        hb['routeList']['2+1+B+A']['gtfsId'] = '8625'
+        hb['routeList']['2+1+B+A']['bound'] = {'kmb': 'I'}
+        hb['routeList']['2+1+B+A']['fares'] = ['12.1']
+        base['routes'][0][2] = 'I'
+        base['routes'][0][9] = '8625'
+        out, _ = build_db(hb, base)
+        by_no = {r[1]: r for r in out['routes']}
+        self.assertEqual(by_no['1'][8], [5.8, 4.2])
+        self.assertEqual(by_no['2'][8], [12.2])
+
 
 if __name__ == '__main__':
     unittest.main()

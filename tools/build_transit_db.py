@@ -21,6 +21,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+try:
+    from apply_fare_fixes import FARE_UPDATES
+except ImportError:
+    from tools.apply_fare_fixes import FARE_UPDATES
+
 HKBUS_URL = 'https://hkbus.github.io/hk-bus-crawling/routeFareList.min.json'
 
 # Known LWB route prefixes/exact numbers when hkbus lists co=['kmb']
@@ -139,7 +144,13 @@ def _schedules_from_freq(
     return out
 
 
-def _normalize_fares(raw_fares: Any, stop_count: int) -> list[float]:
+def _normalize_fares(
+    raw_fares: Any,
+    stop_count: int,
+    *,
+    gtfs_id: str = '',
+    bound: str = '',
+) -> list[float]:
     if stop_count <= 0:
         return []
     fares: list[float] = []
@@ -150,10 +161,20 @@ def _normalize_fares(raw_fares: Any, stop_count: int) -> list[float]:
             except (TypeError, ValueError):
                 fares.append(0.0)
     if not fares:
-        return [0.0] * stop_count
+        fares = [0.0] * stop_count
     while len(fares) < stop_count:
         fares.append(fares[-1])
-    return fares[:stop_count]
+    fares = fares[:stop_count]
+    fixed = FARE_UPDATES.get((gtfs_id, bound))
+    if fixed is not None:
+        cur_max = max(fares)
+        if abs(cur_max - fixed) > 0.001:
+            fares = [fixed if abs(x - cur_max) < 0.001 else x for x in fares]
+            if max(fares) < fixed:
+                fares[0] = fixed
+    if len(set(fares)) == 1:
+        return [fares[0]]
+    return fares
 
 
 def remap_kmb_bbi(
@@ -258,7 +279,12 @@ def build_db(hb: dict[str, Any], base: dict[str, Any]) -> tuple[dict[str, Any], 
         else:
             jt_min = 0
 
-        fares = _normalize_fares(v.get('fares'), len(stop_ids))
+        fares = _normalize_fares(
+            v.get('fares'),
+            len(stop_ids),
+            gtfs_id=gtfs_id,
+            bound=bound,
+        )
         schedules = _schedules_from_freq(v.get('freq'), hb_sdm)
         if not schedules and base_match is not None and len(base_match) > 10:
             schedules = [list(iv[:3]) for iv in base_match[10]]
