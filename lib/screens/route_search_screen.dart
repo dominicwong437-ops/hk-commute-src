@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/bbi_rule_engine.dart';
 import '../services/hk_gov_api.dart';
+import '../services/route_bbi_summary.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
 import 'route_detail_screen.dart';
@@ -198,6 +200,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   final Set<int> _loadingEtaPos = {};
   final Set<int> _etaErrorPos = {};
   bool _refreshingEtas = false;
+  bool _bbiExpanded = false;
 
   @override
   void initState() {
@@ -231,6 +234,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     if (_selectedRoute?.idx == r.idx) return;
     setState(() {
       _selectedRoute = r;
+      _bbiExpanded = false;
       _stopEtas.clear();
       _loadingEtaPos.clear();
       _etaErrorPos.clear();
@@ -387,6 +391,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       _results = nextResults;
       if (_selectedRoute?.idx != nextSelected?.idx) {
         _selectedRoute = nextSelected;
+        _bbiExpanded = false;
         _stopEtas.clear();
         _loadingEtaPos.clear();
         _etaErrorPos.clear();
@@ -395,6 +400,17 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         }
       }
     });
+  }
+
+  List<RouteBbiGroup> _resolveBbiGroups(DbRoute r) {
+    final db = TransitDatabase.instance;
+    final bbiMap = widget.overrideKmbBbi ?? db.kmbBbi;
+    final routes = widget.overrideRoutes ?? db.routes;
+    final fromKmbMap = groupKmbBbiTargets(r.idx, bbiMap, routes);
+    if (fromKmbMap.isNotEmpty) return fromKmbMap;
+    if (widget.overrideKmbBbi != null) return const [];
+    final engineItems = BbiRuleEngine.instance.getInterchangeInfoForRoute(r);
+    return groupBbiDisplayItems(engineItems);
   }
 
   (int? displayIdx, int? walkMin) _findNearestStop(
@@ -438,6 +454,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         ? RouteDetailScreen.collapseConsecutiveStops(selected, allStops)
         : const <({int rawPos, DbStop stop})>[];
     final (nearestDisplayIdx, nearestWalkMin) = _findNearestStop(displayStops);
+    final bbiGroups =
+        selected != null ? _resolveBbiGroups(selected) : const <RouteBbiGroup>[];
 
     return Material(
       color: t.canvas,
@@ -605,6 +623,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             )
           else ...[
             _buildSelectedRouteHeader(context, selected, displayStops, t),
+            if (bbiGroups.isNotEmpty) _buildBbiBar(bbiGroups, t),
             _buildEtaSubBar(selected, displayStops, nearestDisplayIdx, t),
             Expanded(
               child: _buildStopList(
@@ -617,6 +636,180 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  (Color bg, Color fg) _modePlateColors(TransportMode mode, String routeNo) {
+    switch (mode) {
+      case TransportMode.kmb:
+      case TransportMode.kmbCtb:
+        return (OperatorColors.kmb, OperatorColors.onKmb);
+      case TransportMode.ctb:
+        return (OperatorColors.ctb, OperatorColors.onCtb);
+      case TransportMode.lwb:
+        return (OperatorColors.lwb, OperatorColors.onLwb);
+      case TransportMode.nlb:
+        return (OperatorColors.nlb, OperatorColors.onNlb);
+      case TransportMode.gmb:
+        return (OperatorColors.gmb, OperatorColors.onGmb);
+      case TransportMode.mtr:
+        return (AppTokens.mtrLineColor(routeNo), AppTokens.mtrLineOnColor(routeNo));
+      case TransportMode.lrt:
+        return (AppTokens.mtrLineColor('LRT'), AppTokens.mtrLineOnColor('LRT'));
+      case TransportMode.mtrBus:
+        return (OperatorColors.mtrBrand, OperatorColors.onMtrBrand);
+      case TransportMode.tram:
+        return (OperatorColors.tram, OperatorColors.onTram);
+      case TransportMode.ferry:
+      case TransportMode.starFerry:
+        return (OperatorColors.ferry, OperatorColors.onFerry);
+      case TransportMode.walk:
+        return (OperatorColors.walkDash, const Color(0xFFFFFFFF));
+    }
+  }
+
+  Widget _buildBbiBar(List<RouteBbiGroup> groups, AppPaletteTokens t) {
+    final totalCount = countDistinctBbiRoutes(groups);
+    return Container(
+      decoration: BoxDecoration(
+        color: t.positiveBg,
+        border: Border(
+          bottom: BorderSide(
+            color: t.positive.withValues(alpha: 0.28),
+            width: 1,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _bbiExpanded = !_bbiExpanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.swap_horiz, size: 18, color: t.positive),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        text: '轉乘優惠',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: t.positive,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: ' · 乘此線後轉 $totalCount 條路線有折扣',
+                            style: const TextStyle(fontWeight: FontWeight.w400),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _bbiExpanded ? '收起' : '查看',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: t.positive,
+                    ),
+                  ),
+                  Icon(
+                    _bbiExpanded ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: t.positive,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_bbiExpanded)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 180),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var gi = 0; gi < groups.length; gi++) ...[
+                      if (gi > 0) const SizedBox(height: 10),
+                      Text(
+                        groups[gi].label,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: t.positive,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (final target in groups[gi].targets.take(8))
+                            Builder(
+                              builder: (_) {
+                                final (bg, fg) = _modePlateColors(
+                                  target.mode,
+                                  target.routeNo,
+                                );
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: bg,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    target.routeNo,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w900,
+                                      color: fg,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          if (groups[gi].targets.length > 8)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 3,
+                              ),
+                              child: Text(
+                                '等 ${groups[gi].targets.length - 8} 條',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: t.positive,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Text(
+                      '須於指定時間內以同一張八達通轉乘',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: t.positive,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
