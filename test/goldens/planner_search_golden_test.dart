@@ -13,11 +13,17 @@ import 'package:hk_transit_app/services/planner_input_persistence.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:hk_transit_app/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'golden_fonts.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  String? goldenFontFamily;
   late Directory diagDir;
+
+  setUpAll(() async {
+    goldenFontFamily = await loadGoldenFonts();
+  });
 
   setUp(() async {
     diagDir = await Directory.systemTemp.createTemp('hk_planner_golden_');
@@ -109,6 +115,10 @@ void main() {
   });
 
   testWidgets('planner search tab golden at 390x920 light 1.0x', (tester) async {
+    if (goldenFontFamily == null) {
+      markTestSkipped('Golden fonts (NotoSansCJK / MaterialIcons) not found');
+      return;
+    }
     tester.view.physicalSize = const Size(390, 920);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -118,9 +128,12 @@ void main() {
 
     await tester.runAsync(() => TransitDatabase.instance.ensureLoaded());
 
+    final baseTheme = AppTheme.light();
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.light(),
+        theme: baseTheme.copyWith(
+          textTheme: baseTheme.textTheme.apply(fontFamily: goldenFontFamily),
+        ),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
             textScaler: TextScaler.noScaling,
