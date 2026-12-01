@@ -2496,7 +2496,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
       key: const PageStorageKey<String>('nearby_map_route_list'),
       controller: _routeListScrollCtrl,
       padding: EdgeInsets.only(
-        bottom: MediaQuery.paddingOf(context).bottom + 12,
+        bottom: MediaQuery.paddingOf(context).bottom + 108,
       ),
       itemCount: nearbyRoutes.length,
       separatorBuilder: (_, _) => const Divider(height: 1),

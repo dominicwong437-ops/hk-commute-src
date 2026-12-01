@@ -1030,7 +1030,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   Widget _buildVerticalResultsList(AppPaletteTokens t) {
     final db = TransitDatabase.instance;
     return ListView.separated(
-      padding: EdgeInsets.zero,
+      padding: EdgeInsets.only(bottom: 110 + MediaQuery.paddingOf(context).bottom),
       itemCount: _resultEntries.length,
       separatorBuilder: (_, _) =>
           Divider(height: 1, thickness: 1, color: t.divider),

@@ -624,7 +624,7 @@ class _TransitHomePageState extends State<TransitHomePage>
       onRefresh: () => _planRoutes(explicitRefresh: true),
       child: ListView(
         controller: _plannerScrollCtrl,
-        padding: EdgeInsets.only(bottom: 20 + bottomInset),
+        padding: EdgeInsets.only(bottom: 110 + bottomInset),
         children: [
           PlannerSearchCard(
             controller: _ctrl,
