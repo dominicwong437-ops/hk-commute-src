@@ -934,4 +934,104 @@ void main() {
       expect(ctrl.fareFor(makeBus('41', 9.4)), equals(2.0));
     });
   });
+
+  group('Batch 6: Planner ferry transfer exemptions', () {
+    setUpAll(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      await TransitDatabase.instance.ensureLoaded();
+      await FerryFareService.instance.ensureLoaded();
+    });
+
+    test('Tuen Mun -> Cheung Chau & IFC -> Cheung Chau include ferry leg; Mong Kok -> Sha Tin unchanged', () async {
+      final dep = DateTime(2026, 6, 1, 10, 0);
+      const cheungChau = TransitPlace(
+        id: 'cc',
+        nameZh: '長洲',
+        nameEn: 'Cheung Chau',
+        subtitle: '離島',
+        lat: 22.20963,
+        lng: 114.02919,
+        category: PlaceCategory.landmark,
+      );
+      const tuenMun = TransitPlace(
+        id: 'tm_tai_hing',
+        nameZh: '大興花園第一期',
+        nameEn: 'Tai Hing Gardens',
+        subtitle: '屯門',
+        lat: 22.3935,
+        lng: 113.9740,
+        category: PlaceCategory.landmark,
+      );
+      const ifc = TransitPlace(
+        id: 'ifc',
+        nameZh: '國際金融中心',
+        nameEn: 'IFC',
+        subtitle: '中環',
+        lat: 22.2855,
+        lng: 114.1577,
+        category: PlaceCategory.landmark,
+      );
+      const mongKok = TransitPlace(
+        id: 'mk',
+        nameZh: '旺角',
+        nameEn: 'Mong Kok',
+        subtitle: '九龍',
+        lat: 22.3193,
+        lng: 114.1694,
+        category: PlaceCategory.landmark,
+      );
+      const shaTin = TransitPlace(
+        id: 'st',
+        nameZh: '沙田',
+        nameEn: 'Sha Tin',
+        subtitle: '新界',
+        lat: 22.3820,
+        lng: 114.1877,
+        category: PlaceCategory.landmark,
+      );
+
+      final tmToCc = await RoutePlanner.planRoutes(
+        tuenMun,
+        cheungChau,
+        searchRadiusMeters: 400,
+        departureTimeHk: dep,
+        avoidHighFareRoutesOverride: false,
+        fetchLiveEta: false,
+      );
+      expect(tmToCc, isNotEmpty);
+      expect(
+        tmToCc.any((o) => o.legs.any((l) => l.mode == TransportMode.ferry)),
+        isTrue,
+      );
+
+      final ifcToCc = await RoutePlanner.planRoutes(
+        ifc,
+        cheungChau,
+        searchRadiusMeters: 600,
+        departureTimeHk: dep,
+        avoidHighFareRoutesOverride: false,
+        fetchLiveEta: false,
+      );
+      expect(ifcToCc, isNotEmpty);
+      expect(
+        ifcToCc.any((o) => o.legs.any((l) => l.mode == TransportMode.ferry)),
+        isTrue,
+      );
+
+      final mkToSt = await RoutePlanner.planRoutes(
+        mongKok,
+        shaTin,
+        searchRadiusMeters: 400,
+        departureTimeHk: dep,
+        avoidHighFareRoutesOverride: false,
+        fetchLiveEta: false,
+      );
+      expect(mkToSt.length, 10);
+      expect(
+        mkToSt.every((o) => o.legs.every(
+            (l) => l.mode != TransportMode.ferry && l.mode != TransportMode.starFerry)),
+        isTrue,
+      );
+    });
+  });
 }

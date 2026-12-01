@@ -1594,6 +1594,7 @@ class RoutePlanner {
 
     // C & D: 1-TRANSFER ROUTES (only for trips >= 650m; never suggest 2-vehicle transfers for short walks!)
     final maxDetourDist = straightDist * 1.45 + 2200.0;
+    final ferryMaxDetourDist = max(maxDetourDist, straightDist * 2.2 + 5000.0);
 
     bool isCircularRoute(DbRoute r) =>
         r.destZh.contains('循環') ||
@@ -2027,14 +2028,16 @@ class RoutePlanner {
                 sAlightStop.lng,
               );
               if (busSegmentDist < 400) continue;
+              final isFerryLeg2 = r.mode == TransportMode.ferry ||
+                  r.mode == TransportMode.starFerry;
               final distFromOrig = TransitDatabase.distanceMeters(origin.lat, origin.lng, s.lat, s.lng);
               final viaDist =
                   distFromOrig + TransitDatabase.distanceMeters(s.lat, s.lng, dest.lat, dest.lng);
-              if (viaDist > maxDetourDist) continue;
-              final nearMtr = _findNearbyMtrByExit(db, s.lat, s.lng, 300);
+              if (viaDist > (isFerryLeg2 ? ferryMaxDetourDist : maxDetourDist)) continue;
+              final nearMtr = _findNearbyMtrByExit(db, s.lat, s.lng, isFerryLeg2 ? 450 : 300);
               if (nearMtr.isEmpty) continue;
               final ride2 = _segmentRideMinutes(db, r, k, alightPos);
-              if (ride2 > 48) continue;
+              if (!isFerryLeg2 && ride2 > 48) continue;
 
               for (final nearEntry in nearMtr.take(2)) {
                 final mIdx = nearEntry.$1;
@@ -2308,7 +2311,7 @@ class RoutePlanner {
           final viaDist =
               TransitDatabase.distanceMeters(origin.lat, origin.lng, midStop.lat, midStop.lng) +
                   TransitDatabase.distanceMeters(midStop.lat, midStop.lng, dest.lat, dest.lng);
-          if (viaDist > maxDetourDist) continue;
+          if (viaDist > ferryMaxDetourDist) continue;
 
           // Collect ALL reachable r2 routes across the exact stop AND adjacent interchange hubs (<=320m)
           final bestPerR2 = <int, (int rIdx, int boardPos, int alightPos, double xferWalkM)>{};
@@ -2341,6 +2344,9 @@ class RoutePlanner {
           final nonBbiMatches = <(int rIdx, int boardPos, int alightPos, double xferWalkM)>[];
           for (final m in bestPerR2.values) {
             final r2 = db.routes[m.$1];
+            final isFerry2 = r2.mode == TransportMode.ferry ||
+                r2.mode == TransportMode.starFerry;
+            if (viaDist > maxDetourDist && !isFerry2) continue;
             if (r2.routeNo == r1.routeNo) continue;
 
             // Skip redundant Bus->Bus when r2 already passes near origin (before the transfer stop)
