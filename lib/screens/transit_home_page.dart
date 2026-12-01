@@ -29,7 +29,7 @@ class _TransitHomePageState extends State<TransitHomePage>
   final GlobalKey _routeListKey = GlobalKey();
 
   int _currentTab = 0; // 0: 規劃, 1: 路線, 2: 地圖, 3: 消息
-  int _mapInitialSubTab = 0; // 0: 附近車站, 1: 服務路線, 2: 特惠站
+  int _mapInitialSubTab = 0; // 0: 附近車站, 1: 特惠站
   bool _showBackToTop = false;
 
   @override

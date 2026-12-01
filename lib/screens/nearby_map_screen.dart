@@ -12,6 +12,7 @@ import '../services/location_service.dart';
 import '../services/map_marker_clusterer.dart';
 import '../services/stop_merger.dart';
 import '../services/transit_database.dart';
+import '../theme/app_tokens.dart';
 import '../widgets/hk_map_tiles.dart';
 import '../widgets/transport_mode_pattern.dart';
 import 'route_detail_screen.dart';
@@ -75,7 +76,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   Timer? _etaPollTimer;
   bool _isAppResumed = true;
   bool _locating = false;
-  late int _bottomTab; // 0 = stops, 1 = routes, 2 = MTR fare savers
+  late int _bottomTab; // 0 = stops, 1 = MTR fare savers
   bool _majorHubsOnly = true;
   bool _showMapLegend = false;
   StopCluster? _selectedCluster;
@@ -93,7 +94,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   bool _fsSortByNearest = false;
   bool _fsShowRules = false;
   String? _selectedFareSaverId;
-  static const Color _mtrBurgundy = Color(0xFFA61C3C);
+  static const Color _mtrBurgundy = OperatorColors.mtrBrand;
 
   final Set<TransportMode> _enabledModes =
       Set<TransportMode>.from(kDefaultEnabledTransitModes);
@@ -130,7 +131,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _bottomTab = widget.initialBottomTab.clamp(0, 2);
+    _bottomTab = widget.initialBottomTab.clamp(0, 1);
     _searchCenter = widget.userGpsLocation ?? widget.initialCenter;
     _cameraCenter = _searchCenter;
     if (widget.userGpsLocation != null) {
@@ -160,7 +161,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   void didUpdateWidget(covariant NearbyMapTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.initialBottomTab != oldWidget.initialBottomTab) {
-      _switchBottomTab(widget.initialBottomTab.clamp(0, 2));
+      _switchBottomTab(widget.initialBottomTab.clamp(0, 1));
     }
     if (widget.isVisible != oldWidget.isVisible) {
       if (!widget.isVisible) {
@@ -259,17 +260,17 @@ class _NearbyMapTabState extends State<NearbyMapTab>
 
   void _switchBottomTab(int nextTab) {
     if (_bottomTab == nextTab) return;
-    final wasFareSaver = _bottomTab == 2;
+    final wasFareSaver = _bottomTab == 1;
     setState(() {
       _bottomTab = nextTab;
-      if (nextTab == 2) {
+      if (nextTab == 1) {
         _selectedCluster = null;
         _selectedClusterExpanded = false;
       } else {
         _selectedFareSaverId = null;
       }
     });
-    if (nextTab == 2 && !wasFareSaver) {
+    if (nextTab == 1 && !wasFareSaver) {
       final gps = widget.userGpsLocation;
       try {
         _mapController.move(
@@ -277,7 +278,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
           gps != null ? 13.6 : 11.4,
         );
       } catch (_) {}
-    } else if (nextTab != 2 && wasFareSaver) {
+    } else if (nextTab != 1 && wasFareSaver) {
       try {
         _mapController.move(_searchCenter, 16.0);
       } catch (_) {}
@@ -347,14 +348,14 @@ class _NearbyMapTabState extends State<NearbyMapTab>
         _searchCenter = pt;
         _selectedCluster = null;
         _selectedClusterExpanded = false;
-        if (_bottomTab == 2) {
+        if (_bottomTab == 1) {
           _fsSortByNearest = true;
           _fsSelectedRegion = '全部';
         }
       });
       widget.onUserGpsUpdated(pt);
       try {
-        _mapController.move(pt, _bottomTab == 2 ? 14.5 : 16.0);
+        _mapController.move(pt, _bottomTab == 1 ? 14.5 : 16.0);
       } catch (_) {}
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -392,6 +393,27 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   }
 
   Color _colorForStop(DbStop s) => _modeForStop(s).color;
+
+  Color _onColorForStop(DbStop s) => _modeForStop(s).textColor;
+
+  String _badgeLabelForStop(DbStop s) {
+    final mode = _modeForStop(s);
+    switch (mode) {
+      case TransportMode.mtr:
+        return '港鐵';
+      case TransportMode.lrt:
+        return '輕鐵';
+      case TransportMode.tram:
+        return '電車';
+      case TransportMode.starFerry:
+      case TransportMode.ferry:
+        return '渡輪';
+      case TransportMode.gmb:
+        return '小巴';
+      default:
+        return '巴士';
+    }
+  }
 
   String _clusterKey(StopCluster c) =>
       c.stops.map((s) => s.stopId).join('|');
@@ -869,9 +891,10 @@ class _NearbyMapTabState extends State<NearbyMapTab>
     final db = TransitDatabase.instance;
     final prefs = AppPrefs.instance;
     final colorScheme = Theme.of(context).colorScheme;
+    final t = AppTokens.of(context);
     final radius = widget.searchRadiusMeters.clamp(150.0, 1000.0);
     final nowHk = TransitDatabase.nowHongKong();
-    final isFareSaverMode = _bottomTab == 2;
+    final isFareSaverMode = _bottomTab == 1;
     final gps = widget.userGpsLocation;
 
     _ensureNearbyMemoized(db, radius);
@@ -958,36 +981,41 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                         for (final fs in fareSavers)
                           Marker(
                             point: LatLng(fs.lat, fs.lng),
-                            width: _selectedFareSaverId == fs.id ? 44 : 34,
-                            height: _selectedFareSaverId == fs.id ? 26 : 22,
+                            width: _selectedFareSaverId == fs.id ? 46 : 38,
+                            height: _selectedFareSaverId == fs.id ? 32 : 28,
                             child: GestureDetector(
                               onTap: () => _focusFareSaverOnMap(fs),
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(horizontal: 6),
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   color: _selectedFareSaverId == fs.id
-                                      ? Colors.white
-                                      : _mtrBurgundy,
-                                  borderRadius: BorderRadius.circular(11),
+                                      ? t.surface
+                                      : OperatorColors.mtrBrand,
+                                  borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
                                     color: _selectedFareSaverId == fs.id
-                                        ? _mtrBurgundy
-                                        : Colors.white.withValues(alpha: 0.9),
-                                    width: _selectedFareSaverId == fs.id ? 2.2 : 1.4,
+                                        ? OperatorColors.mtrBrand
+                                        : Colors.white,
+                                    width: 2,
                                   ),
-                                  boxShadow: const [
-                                    BoxShadow(color: Colors.black45, blurRadius: 4),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.25),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
                                   ],
                                 ),
                                 child: Text(
                                   '-\$${fs.discountHkd}',
                                   style: TextStyle(
-                                    fontSize: _selectedFareSaverId == fs.id ? 11 : 10,
-                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w900,
                                     color: _selectedFareSaverId == fs.id
-                                        ? _mtrBurgundy
-                                        : Colors.white,
+                                        ? OperatorColors.mtrBrand
+                                        : OperatorColors.onMtrBrand,
                                   ),
                                 ),
                               ),
@@ -1000,11 +1028,15 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                             height: 24,
                             child: Container(
                               decoration: BoxDecoration(
-                                color: Colors.blue,
+                                color: t.brand,
                                 shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white, width: 3.5),
-                                boxShadow: const [
-                                  BoxShadow(color: Colors.blueAccent, blurRadius: 8),
+                                border: Border.all(color: Colors.white, width: 3),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: t.brand.withValues(alpha: 0.25),
+                                    blurRadius: 6,
+                                    spreadRadius: 4,
+                                  ),
                                 ],
                               ),
                             ),
@@ -1179,10 +1211,109 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                 ],
               ),
 
+              // Top floating search bar + 44px GPS button (Map.dc.html)
+              Positioned(
+                top: 14,
+                left: 16,
+                right: 16,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: t.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.12),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
+                          children: [
+                            Icon(Icons.search, size: 18, color: t.muted),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: isFareSaverMode
+                                  ? TextField(
+                                      controller: _fsSearchCtrl,
+                                      onChanged: (v) =>
+                                          setState(() => _fsQuery = v),
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        color: t.ink,
+                                      ),
+                                      decoration: InputDecoration(
+                                        isDense: true,
+                                        border: InputBorder.none,
+                                        hintText: '搜尋商場、地區或適用港鐵站',
+                                        hintStyle: TextStyle(
+                                          fontSize: 15,
+                                          color: t.muted,
+                                        ),
+                                        contentPadding: EdgeInsets.zero,
+                                      ),
+                                    )
+                                  : Text(
+                                      '${mergedStopClusters.isNotEmpty ? mergedStopClusters.first.representativeStop.nameZh : '附近'} · 半徑 ${radius.round()}m',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        color: t.muted,
+                                      ),
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: 'GPS 定位目前位置',
+                      child: Material(
+                        color: t.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        elevation: 2,
+                        shadowColor: Colors.black.withValues(alpha: 0.16),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: _locating ? null : _locateMe,
+                          child: SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Center(
+                              child: _locating
+                                  ? SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: t.brand,
+                                      ),
+                                    )
+                                  : Icon(
+                                      Icons.my_location,
+                                      size: 20,
+                                      color: t.brand,
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
               // Compact top-left status pill (minimal footprint; tap info icon to expand legend)
               Positioned(
-                top: 10,
-                left: 10,
+                top: 66,
+                left: 16,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -1364,78 +1495,69 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   left: 0,
                   right: 0,
                   child: Center(
-                    child: FilledButton.icon(
+                    child: FilledButton(
                       onPressed: () => _recenterSearchTo(_cameraCenter),
-                      icon: const Icon(Icons.search, size: 15),
-                      label: const Text(
-                        '搜尋此區域',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF0F766E),
+                        backgroundColor: t.navBg,
                         foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 40),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
+                          horizontal: 16,
                           vertical: 8,
                         ),
                         shape: const StadiumBorder(),
                         elevation: 4,
                       ),
+                      child: const Text(
+                        '搜尋此區域',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ),
                 ),
 
-              // Right-side Map Controls: Compass (North), GPS, Zoom +/-
+              // Right-side Map Controls below top GPS button: Compass (North), Zoom +/-
               Positioned(
-                top: 12,
-                right: 12,
+                top: 66,
+                right: 16,
                 child: Column(
                   children: [
                     HkMapTiles.northBadge(),
-                    const SizedBox(height: 10),
-                    FloatingActionButton.small(
-                      heroTag: 'nearby_map_gps_btn',
-                      backgroundColor: const Color(0xFF181C24).withValues(alpha: 0.92),
-                      foregroundColor: const Color(0xFF2DD4BF),
-                      tooltip: 'GPS 定位目前位置',
-                      onPressed: _locating ? null : _locateMe,
-                      child: _locating
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.my_location),
-                    ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Container(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF181C24).withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(color: Colors.white24),
-                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 6)],
+                        color: t.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: t.border),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
                       ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           InkWell(
-                            borderRadius: const BorderRadius.vertical(top: Radius.circular(9)),
+                            borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
                             onTap: () => _zoomBy(1.0),
-                            child: const Padding(
-                              padding: EdgeInsets.all(7),
-                              child: Icon(Icons.add, size: 18, color: Colors.white),
+                            child: Padding(
+                              padding: const EdgeInsets.all(7),
+                              child: Icon(Icons.add, size: 18, color: t.ink),
                             ),
                           ),
-                          const Divider(height: 1, thickness: 1, color: Colors.white12),
+                          Divider(height: 1, thickness: 1, color: t.divider),
                           InkWell(
-                            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(9)),
+                            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(10)),
                             onTap: () => _zoomBy(-1.0),
-                            child: const Padding(
-                              padding: EdgeInsets.all(7),
-                              child: Icon(Icons.remove, size: 18, color: Colors.white),
+                            child: Padding(
+                              padding: const EdgeInsets.all(7),
+                              child: Icon(Icons.remove, size: 18, color: t.ink),
                             ),
                           ),
                         ],
@@ -1604,45 +1726,73 @@ class _NearbyMapTabState extends State<NearbyMapTab>
 
         // Controls
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
           decoration: BoxDecoration(
-            color: colorScheme.surface,
-            border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
+            color: t.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            border: Border(top: BorderSide(color: t.border, width: 1)),
           ),
           child: Column(
             children: [
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<int>(
-                  showSelectedIcon: false,
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: t.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                  segments: [
-                    ButtonSegment(
-                      value: 0,
-                      label: Text(
-                        '附近車站 (${mergedStopClusters.length})',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11.5),
-                      ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: t.segmentBg,
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    ButtonSegment(
-                      value: 2,
-                      label: Text(
-                        '特惠站 (${kMtrFareSavers.length})',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11.5),
-                      ),
+                    child: Row(
+                      children: [
+                        for (final entry in [
+                          (0, '附近車站 (${mergedStopClusters.length})'),
+                          (1, '特惠站 (${kMtrFareSavers.length})'),
+                        ]) ...[
+                          if (entry.$1 > 0) const SizedBox(width: 3),
+                          Expanded(
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => _switchBottomTab(entry.$1),
+                              child: Container(
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: _bottomTab == entry.$1
+                                      ? t.surface
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: _bottomTab == entry.$1
+                                      ? Border.all(color: t.border, width: 1)
+                                      : null,
+                                ),
+                                alignment: Alignment.center,
+                                padding: const EdgeInsets.symmetric(horizontal: 6),
+                                child: Text(
+                                  entry.$2,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: _bottomTab == entry.$1
+                                        ? FontWeight.w700
+                                        : FontWeight.w400,
+                                    color: _bottomTab == entry.$1 ? t.ink : t.muted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                  selected: {_bottomTab},
-                  onSelectionChanged: (s) => _switchBottomTab(s.first),
-                ),
-              ),
+                  ),
+                  const SizedBox(height: 6),
               if (!isFareSaverMode) ...[
                 Row(
                   children: [
@@ -1913,224 +2063,263 @@ class _NearbyMapTabState extends State<NearbyMapTab>
           flex: isFareSaverMode ? 5 : 4,
           child: _bottomTab == 0
               ? (mergedStopClusters.isEmpty
-                  ? const Center(child: Text('此範圍內未找到車站，請調大搜尋範圍'))
+                  ? Center(
+                      child: Text(
+                        '此範圍內未找到車站，請調大搜尋範圍',
+                        style: TextStyle(fontSize: 14, color: AppTokens.of(context).muted),
+                      ),
+                    )
                   : SingleChildScrollView(
                       key: const PageStorageKey<String>('nearby_map_stop_list'),
                       controller: _stopListScrollCtrl,
                       padding: EdgeInsets.only(
-                        bottom: MediaQuery.paddingOf(context).bottom + 12,
+                        bottom: MediaQuery.paddingOf(context).bottom + 108,
                       ),
-                      child: Column(
-                        children: [
-                          for (int idx = 0; idx < mergedStopClusters.length; idx++) ...[
-                            if (idx > 0) const Divider(height: 1),
-                            Builder(builder: (context) {
-                              final cluster = mergedStopClusters[idx];
-                              final rep = cluster.representativeStop;
-                              final d = cluster.minDistM.round();
-                              final cKey = _clusterKey(cluster);
-                              final isExpanded = _expandedStopClusterKeys.contains(cKey);
-                              final isLoadingEta = _loadingClusterKeys.contains(cKey);
-                              final clusterRoutes = _routeEntriesForCluster(cluster, db);
-
-                              return Column(
-                                children: [
-                                  ListTile(
-                                    key: _stopClusterItemKeys.putIfAbsent(
-                                      cKey,
-                                      () => GlobalKey(),
-                                    ),
-                                    dense: true,
-                                    leading: CircleAvatar(
-                                      radius: 15,
-                                      backgroundColor:
-                                          _colorForStop(rep).withValues(alpha: 0.16),
-                                      child: cluster.stops.length > 1
-                                          ? Text(
-                                              '${cluster.stops.length}',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold,
-                                                color: _colorForStop(rep),
-                                              ),
-                                            )
-                                          : Icon(
-                                              rep.isMtr
-                                                  ? Icons.subway
-                                                  : (rep.isTram
-                                                      ? Icons.tram
-                                                      : (rep.isGmb &&
-                                                              !rep.isKmb &&
-                                                              !rep.isCtb
-                                                          ? Icons.airport_shuttle
-                                                          : Icons.directions_bus)),
-                                              size: 16,
-                                              color: _colorForStop(rep),
-                                            ),
-                                    ),
-                                    title: Text(
-                                      rep.nameZh,
-                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                                    ),
-                                    subtitle: Text(
-                                      cluster.stops.length > 1
-                                          ? '${cluster.operatorSummary} · ${AppStrings.mergedStopSubtitle(cluster.stops.length, clusterRoutes.length)}'
-                                          : '${cluster.operatorSummary} · ${_routePreviewForCluster(cluster, db)}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 11),
-                                    ),
-                                    trailing: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          '${d}m',
-                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Icon(
-                                          isExpanded
-                                              ? Icons.keyboard_arrow_up
-                                              : Icons.keyboard_arrow_down,
-                                          size: 18,
-                                          color: Colors.grey,
-                                        ),
-                                      ],
-                                    ),
-                                    onTap: () {
-                                      setState(() {
-                                        _selectedCluster = cluster;
-                                        _selectedClusterExpanded = false;
-                                        if (isExpanded) {
-                                          _expandedStopClusterKeys.remove(cKey);
-                                        } else {
-                                          _expandedStopClusterKeys.add(cKey);
-                                        }
-                                      });
-                                      if (!isExpanded) {
-                                        _fetchClusterEtas(cluster, db);
-                                      }
-                                      try {
-                                        _mapController.move(LatLng(cluster.lat, cluster.lng), 16.5);
-                                      } catch (_) {}
-                                    },
+                      child: Builder(
+                        builder: (context) {
+                          final t = AppTokens.of(context);
+                          return Column(
+                            children: [
+                              for (int idx = 0; idx < mergedStopClusters.length; idx++) ...[
+                                if (idx > 0)
+                                  Divider(
+                                    height: 1,
+                                    thickness: 1,
+                                    color: t.divider,
                                   ),
-                                  if (isExpanded)
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                                      child: _buildClusterRoutesWidget(
-                                        cluster,
-                                        clusterRoutes,
-                                        db,
-                                        isLoadingEta: isLoadingEta,
+                                Builder(builder: (context) {
+                                  final cluster = mergedStopClusters[idx];
+                                  final rep = cluster.representativeStop;
+                                  final d = cluster.minDistM.round();
+                                  final walkMins = (d / 75).clamp(1, 30).round();
+                                  final cKey = _clusterKey(cluster);
+                                  final isExpanded = _expandedStopClusterKeys.contains(cKey);
+                                  final isLoadingEta = _loadingClusterKeys.contains(cKey);
+                                  final clusterRoutes = _routeEntriesForCluster(cluster, db);
+
+                                  return Column(
+                                    children: [
+                                      ListTile(
+                                        key: _stopClusterItemKeys.putIfAbsent(
+                                          cKey,
+                                          () => GlobalKey(),
+                                        ),
+                                        contentPadding: const EdgeInsets.symmetric(
+                                          horizontal: 16,
+                                          vertical: 4,
+                                        ),
+                                        leading: Container(
+                                          width: 36,
+                                          height: 36,
+                                          decoration: BoxDecoration(
+                                            color: _colorForStop(rep),
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            cluster.stops.length > 1
+                                                ? '${cluster.stops.length}站'
+                                                : _badgeLabelForStop(rep),
+                                            style: TextStyle(
+                                              fontSize: cluster.stops.length > 1 ? 12 : 13,
+                                              fontWeight: FontWeight.w900,
+                                              color: _onColorForStop(rep),
+                                            ),
+                                          ),
+                                        ),
+                                        title: Text(
+                                          rep.nameZh,
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w700,
+                                            color: t.ink,
+                                          ),
+                                        ),
+                                        subtitle: Text(
+                                          cluster.stops.length > 1
+                                              ? '${cluster.operatorSummary} · ${AppStrings.mergedStopSubtitle(cluster.stops.length, clusterRoutes.length)} · $d 米'
+                                              : '${cluster.operatorSummary} · ${_routePreviewForCluster(cluster, db)} · $d 米',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: t.muted,
+                                          ),
+                                        ),
+                                        trailing: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              '$walkMins 分',
+                                              style: TextStyle(
+                                                fontSize: rep.isMtr ? 16 : 15,
+                                                fontWeight: rep.isMtr
+                                                    ? FontWeight.w900
+                                                    : FontWeight.w700,
+                                                color: rep.isMtr ? t.positive : t.ink,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures()
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Icon(
+                                              isExpanded
+                                                  ? Icons.expand_less
+                                                  : Icons.expand_more,
+                                              size: 18,
+                                              color: t.subtle,
+                                            ),
+                                          ],
+                                        ),
+                                        onTap: () {
+                                          setState(() {
+                                            _selectedCluster = cluster;
+                                            _selectedClusterExpanded = false;
+                                            if (isExpanded) {
+                                              _expandedStopClusterKeys.remove(cKey);
+                                            } else {
+                                              _expandedStopClusterKeys.add(cKey);
+                                            }
+                                          });
+                                          if (!isExpanded) {
+                                            _fetchClusterEtas(cluster, db);
+                                          }
+                                          try {
+                                            _mapController.move(LatLng(cluster.lat, cluster.lng), 16.5);
+                                          } catch (_) {}
+                                        },
                                       ),
-                                    ),
-                                ],
-                              );
-                            }),
-                          ],
-                        ],
+                                      if (isExpanded)
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                                          child: _buildClusterRoutesWidget(
+                                            cluster,
+                                            clusterRoutes,
+                                            db,
+                                            isLoadingEta: isLoadingEta,
+                                          ),
+                                        ),
+                                    ],
+                                  );
+                                }),
+                              ],
+                            ],
+                          );
+                        },
                       ),
                     ))
-              : _bottomTab == 1
-                  ? (nearbyRoutes.isEmpty
-                      ? const Center(child: Text('此範圍內暫無服務中路線，請調大搜尋範圍'))
-                      : ListView.separated(
-                          key: const PageStorageKey<String>(
-                              'nearby_map_route_list'),
-                          controller: _routeListScrollCtrl,
-                          padding: EdgeInsets.only(
-                            bottom: MediaQuery.paddingOf(context).bottom + 12,
-                          ),
-                          itemCount: nearbyRoutes.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, idx) {
-                            final r = nearbyRoutes[idx].$1;
-                            final nearStop = nearbyRoutes[idx].$2;
-                            final distM = nearbyRoutes[idx].$3.round();
-                            final disp = db.routeDisplayName(r);
-                            final fullFare = r.fares.isNotEmpty ? r.fares.first : 0.0;
-
-                            return ListTile(
-                              key: r == _lastTappedRoute ? _lastTappedRouteKey : null,
-                              dense: true,
-                              leading: TransportModeBadge(
-                                mode: r.mode,
-                                backgroundColor: r.badgeColor,
-                                textColor: r.badgeTextColor,
-                                width: 62,
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-                                borderRadius: 6,
-                                fontSize: 11,
-                                text: r.mode == TransportMode.mtr ? disp : shortBadgeLabel(r),
-                              ),
-                              title: Text(
-                                '往 ${PlaceNames.instance.display(r.destZh)}',
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                              ),
-                              subtitle: Text(
-                                '最近站：${nearStop.nameZh} (${distM}m) · ${r.scheduleSummary}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              trailing: fullFare > 0
-                                  ? Text('\$${fullFare.toStringAsFixed(1)}',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))
-                                  : const Icon(Icons.chevron_right, size: 18),
-                              onTap: () => _openRouteDetail(
-                                r,
-                                listCtrl: _routeListScrollCtrl,
-                                focusPoint: LatLng(nearStop.lat, nearStop.lng),
-                              ),
-                            );
-                          },
-                        ))
-                  : _buildFareSaverList(colorScheme, fareSavers),
+              : _buildFareSaverList(colorScheme, fareSavers),
         ),
       ],
     );
   }
 
+  // ignore: unused_element
+  Widget _buildNearbyRoutesList(
+    BuildContext context,
+    List<(DbRoute, DbStop, double)> nearbyRoutes,
+    TransitDatabase db,
+  ) {
+    if (nearbyRoutes.isEmpty) {
+      return const Center(child: Text('此範圍內暫無服務中路線，請調大搜尋範圍'));
+    }
+    return ListView.separated(
+      key: const PageStorageKey<String>('nearby_map_route_list'),
+      controller: _routeListScrollCtrl,
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.paddingOf(context).bottom + 12,
+      ),
+      itemCount: nearbyRoutes.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, idx) {
+        final r = nearbyRoutes[idx].$1;
+        final nearStop = nearbyRoutes[idx].$2;
+        final distM = nearbyRoutes[idx].$3.round();
+        final disp = db.routeDisplayName(r);
+        final fullFare = r.fares.isNotEmpty ? r.fares.first : 0.0;
+
+        return ListTile(
+          key: r == _lastTappedRoute ? _lastTappedRouteKey : null,
+          dense: true,
+          leading: TransportModeBadge(
+            mode: r.mode,
+            backgroundColor: r.badgeColor,
+            textColor: r.badgeTextColor,
+            width: 62,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+            borderRadius: 6,
+            fontSize: 11,
+            text: r.mode == TransportMode.mtr ? disp : shortBadgeLabel(r),
+          ),
+          title: Text(
+            '往 ${PlaceNames.instance.display(r.destZh)}',
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          ),
+          subtitle: Text(
+            '最近站：${nearStop.nameZh} (${distM}m) · ${r.scheduleSummary}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11),
+          ),
+          trailing: fullFare > 0
+              ? Text('\$${fullFare.toStringAsFixed(1)}',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))
+              : const Icon(Icons.chevron_right, size: 18),
+          onTap: () => _openRouteDetail(
+            r,
+            listCtrl: _routeListScrollCtrl,
+            focusPoint: LatLng(nearStop.lat, nearStop.lng),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildFareSaverList(ColorScheme colorScheme, List<MtrFareSaver> savers) {
+    final t = AppTokens.of(context);
     if (savers.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
           '找不到符合條件的港鐵特惠站',
-          style: TextStyle(fontSize: 13, color: Colors.grey),
+          style: TextStyle(fontSize: 13, color: t.muted),
         ),
       );
     }
     return ListView.separated(
       padding: EdgeInsets.fromLTRB(
-        12,
+        16,
         6,
-        12,
-        16 + MediaQuery.paddingOf(context).bottom,
+        16,
+        108 + MediaQuery.paddingOf(context).bottom,
       ),
-      itemCount: savers.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 6),
+      itemCount: savers.length + 1,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
-        final fs = savers[index];
+        if (index == 0) {
+          return Text(
+            '拍八達通即減車費 · 只適用於指定入閘站',
+            style: TextStyle(fontSize: 13, color: t.muted),
+          );
+        }
+        final fs = savers[index - 1];
         final isSelected = _selectedFareSaverId == fs.id;
         final distM = _fsDistanceMeters(fs);
 
         return Container(
           decoration: BoxDecoration(
-            color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(10),
+            color: t.surface,
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: isSelected
-                  ? _mtrBurgundy.withValues(alpha: 0.75)
-                  : colorScheme.outlineVariant.withValues(alpha: 0.7),
-              width: isSelected ? 1.4 : 0.8,
+              color: isSelected ? OperatorColors.mtrBrand : t.border,
+              width: isSelected ? 1.5 : 1,
             ),
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
             onTap: () => _focusFareSaverOnMap(fs),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2138,132 +2327,104 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
-                        width: 44,
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        alignment: Alignment.center,
+                        width: 52,
+                        height: 52,
                         decoration: BoxDecoration(
-                          color: _mtrBurgundy.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(7),
-                          border: Border.all(
-                            color: _mtrBurgundy.withValues(alpha: 0.28),
-                          ),
+                          color: OperatorColors.mtrBrand,
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Text(
-                          '-\$${fs.discountHkd}',
-                          style: const TextStyle(
-                            color: _mtrBurgundy,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              '-\$${fs.discountHkd}',
+                              style: const TextStyle(
+                                color: OperatorColors.onMtrBrand,
+                                fontSize: 18,
+                                height: 1.0,
+                                fontWeight: FontWeight.w900,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            const Text(
+                              '特惠',
+                              style: TextStyle(
+                                color: OperatorColors.onMtrBrand,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    fs.nameZh,
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  distM != null
-                                      ? _formatDistance(distM)
-                                      : fs.region,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: distM != null
-                                        ? colorScheme.primary
-                                        : colorScheme.onSurfaceVariant,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures()
-                                    ],
-                                  ),
-                                ),
-                              ],
+                            Text(
+                              fs.nameZh,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: t.ink,
+                              ),
                             ),
-                            const SizedBox(height: 3),
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.place_outlined,
-                                  size: 13,
-                                  color: colorScheme.onSurfaceVariant,
+                            const SizedBox(height: 4),
+                            Text(
+                              fs.spotDetail,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: t.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text.rich(
+                              TextSpan(
+                                text: '適用入閘站：',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: t.muted,
                                 ),
-                                const SizedBox(width: 3),
-                                Expanded(
-                                  child: Text(
-                                    fs.spotDetail,
+                                children: [
+                                  TextSpan(
+                                    text: fs.stationNamesZh.join(' · '),
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      color: colorScheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w700,
+                                      color: t.ink,
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 5,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '適用入閘站',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                                for (final sta in fs.stationNamesZh)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: colorScheme
-                                          .surfaceContainerHighest
-                                          .withValues(alpha: 0.7),
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: Text(
-                                      '$sta站',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
                             if (fs.note != null) ...[
-                              const SizedBox(height: 5),
+                              const SizedBox(height: 4),
                               Text(
                                 fs.note!,
                                 style: TextStyle(
-                                  fontSize: 11,
-                                  color: colorScheme.onSurfaceVariant,
+                                  fontSize: 12,
+                                  color: t.muted,
                                 ),
                               ),
                             ],
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      Text(
+                        distM != null ? _formatDistance(distM) : fs.region,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              distM != null ? FontWeight.w700 : FontWeight.w400,
+                          color: distM != null ? t.brand : t.muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
                     ],
                   ),
                   if (isSelected) ...[
-                    const Divider(height: 16),
+                    Divider(height: 16, color: t.divider),
                     Row(
                       children: [
                         Expanded(
