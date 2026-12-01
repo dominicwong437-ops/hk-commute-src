@@ -213,6 +213,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   final TextEditingController _ctrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
+  final ScrollController _resultsScrollCtrl = ScrollController();
   DbRoute? _selectedRoute;
   late RouteOperatorFilter _operatorFilter;
   List<_RouteSearchEntry> _resultEntries = [];
@@ -253,6 +254,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     _ctrl.dispose();
     _searchFocus.dispose();
     _scrollCtrl.dispose();
+    _resultsScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -1030,6 +1032,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   Widget _buildVerticalResultsList(AppPaletteTokens t) {
     final db = TransitDatabase.instance;
     return ListView.separated(
+      key: const PageStorageKey<String>('route_search_results_list'),
+      controller: _resultsScrollCtrl,
       padding: EdgeInsets.only(bottom: 110 + MediaQuery.paddingOf(context).bottom),
       itemCount: _resultEntries.length,
       separatorBuilder: (_, _) =>
@@ -1467,6 +1471,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   ) {
     final opColor = _routeOperatorBg(r);
     return ListView.builder(
+      key: const PageStorageKey<String>('route_search_stop_list'),
       controller: _scrollCtrl,
       padding: EdgeInsets.fromLTRB(
         16,

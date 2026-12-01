@@ -770,6 +770,119 @@ void main() {
       expect(headerWidget.style?.color, tokens.infoInk);
     }
   });
+
+  testWidgets('RouteSearchTab preserves scroll offset when opening route detail and popping back', (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+    });
+    addTearDown(() async {
+      await tester.runAsync(() => AppPrefs.instance.setEcoDataSaver(false));
+    });
+
+    final stops = [
+      for (var i = 0; i < 20; i++)
+        DbStop(
+          idx: i,
+          stopId: 'S_$i',
+          nameZh: '測試站 $i',
+          nameEn: 'Test Stop $i',
+          lat: 22.30 + i * 0.001,
+          lng: 114.17,
+          mask: 1,
+        ),
+    ];
+    final stopIndices = [for (var i = 0; i < 20; i++) i];
+    final fares = List<double>.filled(20, 5.0);
+    final routes = [
+      for (var i = 0; i < 25; i++)
+        DbRoute(
+          idx: i,
+          opCode: 0,
+          mode: TransportMode.kmb,
+          routeNo: '${100 + i}',
+          bound: 'O',
+          serviceType: '1',
+          origZh: '起點$i',
+          destZh: '終點$i',
+          jtMin: 20,
+          stopIndices: stopIndices,
+          fares: fares,
+          gtfsId: 'KMB_${100 + i}',
+        ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: _noopPick,
+            overrideRoutes: routes,
+            overrideStops: stops,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final resultsListFinder =
+        find.byKey(const PageStorageKey<String>('route_search_results_list'));
+    expect(resultsListFinder, findsOneWidget);
+
+    await tester.drag(resultsListFinder, const Offset(0, -400));
+    await tester.pumpAndSettle();
+
+    final resultsScrollable = find.descendant(
+      of: resultsListFinder,
+      matching: find.byType(Scrollable),
+    );
+    final offsetBefore =
+        tester.state<ScrollableState>(resultsScrollable).position.pixels;
+    expect(offsetBefore, greaterThan(100.0));
+
+    // Open a visible route row (inline route view), then scroll stops & push RouteDetailScreen.
+    final visibleRouteFinder = find.text('起點12 → 終點12');
+    expect(visibleRouteFinder, findsOneWidget);
+    await tester.tap(visibleRouteFinder);
+    await tester.pumpAndSettle();
+
+    final stopListFinder =
+        find.byKey(const PageStorageKey<String>('route_search_stop_list'));
+    expect(stopListFinder, findsOneWidget);
+    await tester.drag(stopListFinder, const Offset(0, -300));
+    await tester.pumpAndSettle();
+
+    final stopScrollable = find.descendant(
+      of: stopListFinder,
+      matching: find.byType(Scrollable),
+    );
+    final stopOffsetBefore =
+        tester.state<ScrollableState>(stopScrollable).position.pixels;
+    expect(stopOffsetBefore, greaterThan(50.0));
+
+    // Tap a visible stop to push RouteDetailScreen, then pop back.
+    await tester.tap(find.text('測試站 10'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RouteDetailScreen), findsOneWidget);
+
+    Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(RouteDetailScreen), findsNothing);
+    expect(
+      tester.state<ScrollableState>(stopScrollable).position.pixels,
+      closeTo(stopOffsetBefore, 1.0),
+    );
+
+    // Tap 返回路線列表 -> vertical results list stays at the same offset.
+    await tester.tap(find.byTooltip('返回路線列表'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.state<ScrollableState>(resultsScrollable).position.pixels,
+      closeTo(offsetBefore, 1.0),
+    );
+  });
 }
 
 void _noopPick(TransitPlace _, bool _) {}
