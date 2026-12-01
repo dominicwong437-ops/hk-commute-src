@@ -313,6 +313,46 @@ class BuildTransitDbTest(unittest.TestCase):
         # IIMUWPEC and REV_O become new routes rather than overwriting wrong direction
         self.assertEqual([r[1] for r in out['routes'][4:]], ['IIMUWPEC', 'REV_O'])
 
+    def test_fallback_d_op10_unique_gtfs_bound_zero_overlap(self):
+        hb, base = self._sample_inputs()
+        base['stops'].extend([
+            ['FERRY_101126', '中環四號碼頭', 'Central 4', 22.286, 114.158, 512],
+            ['FERRY_101348', '索罟灣碼頭', 'Sok Kwu Wan', 22.203, 114.132, 512],
+        ])
+        base['routes'].extend([
+            [10, '民光街中環四-南丫島索罟灣', 'O', '1', '中環四號碼頭', '索罟灣碼頭', 35, [2, 3], [22.1], '7008', [[127, 420, 1200]]],
+            # Ambiguous gtfs 7099 with two O base routes -> must NOT match via rule (d)
+            [10, '甲線', 'O', '1', '甲', '乙', 20, [2, 3], [10.0], '7099', []],
+            [10, '乙線', 'O', '2', '丙', '丁', 20, [2, 3], [10.0], '7099', []],
+        ])
+        hb['stopList']['KF1'] = {'location': {'lat': 22.286, 'lng': 114.158}, 'name': {'zh': '中環4號', 'en': 'C4'}}
+        hb['stopList']['KF5'] = {'location': {'lat': 22.203, 'lng': 114.132}, 'name': {'zh': '索罟灣', 'en': 'SKW'}}
+        hb['routeList']['KF1_O'] = {
+            'co': ['hkkf'], 'route': 'KF1', 'bound': {'hkkf': 'O'}, 'serviceType': '1',
+            'orig': {'zh': '中環4號渡輪碼頭', 'en': 'C4'}, 'dest': {'zh': '索罟灣公衆碼頭', 'en': 'SKW'},
+            'jt': 32, 'gtfsId': '7008', 'stops': {'hkkf': ['KF1', 'KF5']},
+            'fares': ['22.6'], 'freq': {'287': {'0700': ['2200', '1800']}},
+        }
+        hb['routeList']['AMB_O'] = {
+            'co': ['hkkf'], 'route': 'KF_AMB', 'bound': {'hkkf': 'O'}, 'serviceType': '1',
+            'orig': {'zh': '戊', 'en': 'E'}, 'dest': {'zh': '己', 'en': 'F'},
+            'jt': 25, 'gtfsId': '7099', 'stops': {'hkkf': ['KF1', 'KF5']},
+            'fares': ['11.0'], 'freq': {},
+        }
+        out, stats = build_db(hb, base)
+        self.assertEqual(stats['fallback_d_count'], 1)
+        self.assertEqual(stats['fallback_d_by_op'], {10: 1})
+        # idx 2 refreshed via (d): identity, termini, and FERRY_* stops kept; fare/jt/sched refreshed
+        self.assertEqual(out['routes'][2][1], '民光街中環四-南丫島索罟灣')
+        self.assertEqual(out['routes'][2][4], '中環四號碼頭')
+        self.assertEqual(out['routes'][2][5], '索罟灣碼頭')
+        self.assertEqual([out['stops'][si][0] for si in out['routes'][2][7]], ['FERRY_101126', 'FERRY_101348'])
+        self.assertEqual(out['routes'][2][6], 32)
+        self.assertEqual(out['routes'][2][8], [22.6])
+        self.assertEqual(out['routes'][2][10], [[62, 420, 1320, 30]])
+        # Ambiguous 7099 stays appended as new route
+        self.assertEqual([r[1] for r in out['routes'][5:]], ['KF_AMB'])
+
     def test_fare_compaction_and_fare_fixes(self):
         hb, base = self._sample_inputs()
         # Non-uniform stays full length; uniform compacts to [fare]; FARE_UPDATES overrides stale fare

@@ -604,6 +604,46 @@ def build_db(
         fallback_key_map[chosen] = (stable_route_key(base_routes[chosen]), cand['skey'])
         fallback_c_by_op[op_c] = fallback_c_by_op.get(op_c, 0) + 1
 
+    # Pass 3b: Fallback (d) op == 10 unique unmatched (gtfsId, bound) on both sides (even 0% stop overlap)
+    unmatched_base_op10_gb: dict[tuple[str, str], list[int]] = {}
+    for idx, br in enumerate(base_routes):
+        if idx in base_to_hb or int(br[0]) != 10:
+            continue
+        gtfs_i = str(br[9] or '')
+        if gtfs_i:
+            unmatched_base_op10_gb.setdefault((gtfs_i, str(br[2])), []).append(idx)
+    unmatched_hb_op10_gb: dict[tuple[str, str], list[int]] = {}
+    for hi, cand in enumerate(hb_candidates):
+        if hi in matched_hb or cand['op_code'] != 10 or not cand['gtfs_id']:
+            continue
+        unmatched_hb_op10_gb.setdefault((cand['gtfs_id'], cand['bound']), []).append(hi)
+
+    fallback_d_by_op: dict[int, int] = {}
+    fallback_d_slots: set[int] = set()
+    for gb_key, hb_list in sorted(unmatched_hb_op10_gb.items()):
+        base_list = unmatched_base_op10_gb.get(gb_key, ())
+        if len(hb_list) == 1 and len(base_list) == 1:
+            hi = hb_list[0]
+            chosen = base_list[0]
+            cand = hb_candidates[hi]
+            br = base_routes[chosen]
+            nset = cand['norm_stop_set']
+            bset = base_norm_stop_sets[chosen]
+            if str(br[2]) in ('', 'O') and cand['bound'] in ('', 'O') and (nset & bset):
+                src_norm_seq = [_norm_stop_id_for_overlap(10, s) for s in cand['stop_ids']]
+                b_stop_indices = [si for si in br[7] if 0 <= si < len(base_stops)]
+                if src_norm_seq and b_stop_indices:
+                    q_len = max(1, (len(src_norm_seq) + 3) // 4)
+                    b_first = _norm_stop_id_for_overlap(10, str(base_stops[b_stop_indices[0]][0]))
+                    b_last = _norm_stop_id_for_overlap(10, str(base_stops[b_stop_indices[-1]][0]))
+                    if b_first not in set(src_norm_seq[:q_len]) or b_last not in set(src_norm_seq[-q_len:]):
+                        continue
+            base_to_hb[chosen] = hi
+            matched_hb.add(hi)
+            fallback_d_slots.add(chosen)
+            fallback_key_map[chosen] = (stable_route_key(base_routes[chosen]), cand['skey'])
+            fallback_d_by_op[10] = fallback_d_by_op.get(10, 0) + 1
+
     # Pass 4: Fallback (b) op + norm(routeNo) + stop-id overlap >= 70%
     for hi, cand in enumerate(hb_candidates):
         if hi in matched_hb:
@@ -663,10 +703,15 @@ def build_db(
         dest_zh = cand['dest_zh']
         if (
             chosen_slot is not None
-            and chosen_slot in fallback_c_slots
             and base_skey_match is not None
             and op_code == 10
-            and (str(base_skey_match[4]) != orig_zh or str(base_skey_match[5]) != dest_zh)
+            and (
+                chosen_slot in fallback_d_slots
+                or (
+                    chosen_slot in fallback_c_slots
+                    and (str(base_skey_match[4]) != orig_zh or str(base_skey_match[5]) != dest_zh)
+                )
+            )
         ):
             orig_zh = str(base_skey_match[4])
             dest_zh = str(base_skey_match[5])
@@ -842,9 +887,11 @@ def build_db(
         'fallback_a_count': sum(fallback_a_by_op.values()),
         'fallback_b_count': sum(fallback_b_by_op.values()),
         'fallback_c_count': sum(fallback_c_by_op.values()),
+        'fallback_d_count': sum(fallback_d_by_op.values()),
         'fallback_a_by_op': dict(sorted(fallback_a_by_op.items())),
         'fallback_b_by_op': dict(sorted(fallback_b_by_op.items())),
         'fallback_c_by_op': dict(sorted(fallback_c_by_op.items())),
+        'fallback_d_by_op': dict(sorted(fallback_d_by_op.items())),
         'preserved_routes': stale_routes_count,
         'kmb_bbi_routes': len(remapped_bbi),
         'unmapped_bbi_rules': unmapped_bbi,
