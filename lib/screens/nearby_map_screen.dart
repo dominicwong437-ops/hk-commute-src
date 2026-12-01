@@ -100,11 +100,8 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   final Set<String> _loadingRouteEtaKeys = {};
 
   // MTR Fare Saver state
-  final TextEditingController _fsSearchCtrl = TextEditingController();
   String _fsSelectedRegion = '全部';
-  String _fsQuery = '';
   bool _fsSortByNearest = false;
-  bool _fsShowRules = false;
   String? _selectedFareSaverId;
   static const Color _mtrBurgundy = OperatorColors.mtrBrand;
 
@@ -235,7 +232,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   void dispose() {
     _pauseTimers();
     WidgetsBinding.instance.removeObserver(this);
-    _fsSearchCtrl.dispose();
     _stopListScrollCtrl.dispose();
     _routeListScrollCtrl.dispose();
     super.dispose();
@@ -355,18 +351,8 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   }
 
   List<MtrFareSaver> _filteredFareSavers() {
-    final q = _fsQuery.trim().toLowerCase();
     final list = kMtrFareSavers.where((fs) {
-      if (_fsSelectedRegion != '全部' && fs.region != _fsSelectedRegion) {
-        return false;
-      }
-      if (q.isEmpty) return true;
-      return fs.nameZh.toLowerCase().contains(q) ||
-          fs.nameEn.toLowerCase().contains(q) ||
-          fs.spotDetail.toLowerCase().contains(q) ||
-          fs.region.toLowerCase().contains(q) ||
-          fs.stationNamesZh.any((s) => s.toLowerCase().contains(q)) ||
-          fs.stationCodes.any((c) => c.toLowerCase() == q);
+      return _fsSelectedRegion == '全部' || fs.region == _fsSelectedRegion;
     }).toList();
 
     if (_fsSortByNearest && widget.userGpsLocation != null) {
@@ -1485,46 +1471,82 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                           }
                           return Container(
                             margin: const EdgeInsets.only(top: 6),
-                            constraints: const BoxConstraints(maxWidth: 250),
-                            padding: const EdgeInsets.symmetric(
+                            constraints: BoxConstraints(
+                              maxWidth: isFareSaverMode ? 280 : 250,
+                            ),
+                            padding: EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 6,
+                              vertical: isFareSaverMode ? 8 : 6,
                             ),
                             decoration: BoxDecoration(
                               color: const Color(0xFF141820).withValues(alpha: 0.88),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(color: Colors.white12),
                             ),
-                            child: Wrap(
-                              spacing: 8,
-                              runSpacing: 3,
-                              crossAxisAlignment: WrapCrossAlignment.center,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                for (final item in legendItems)
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 14,
-                                    height: 10,
-                                    decoration: BoxDecoration(
-                                      color: item.$1,
-                                      borderRadius: BorderRadius.circular(3),
-                                      border: item.$2 != null
-                                          ? Border.all(color: item.$2!, width: 1.5)
-                                          : null,
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 3,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    for (final item in legendItems)
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 14,
+                                            height: 10,
+                                            decoration: BoxDecoration(
+                                              color: item.$1,
+                                              borderRadius: BorderRadius.circular(3),
+                                              border: item.$2 != null
+                                                  ? Border.all(
+                                                      color: item.$2!,
+                                                      width: 1.5,
+                                                    )
+                                                  : null,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            item.$3,
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.white70,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                  ],
+                                ),
+                                if (isFareSaverMode) ...[
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    '成人八達通拍卡後，即日於指定港鐵站入閘即減 \$2（福田口岸減 \$3）',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.35,
+                                      color: Colors.white,
                                     ),
                                   ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    item.$3,
-                                    style: const TextStyle(
+                                  const SizedBox(height: 2),
+                                  const Text(
+                                    '拍八達通即減車費 · 只適用於指定入閘站\n'
+                                    '• 優惠只適用於拍卡當日由指定港鐵站出發的付費車程；若於其他港鐵站入閘，已拍卡的優惠將作廢。\n'
+                                    '• 不適用於小童／長者八達通、學生／殘疾人士個人八達通、都會票及機場快綫。\n'
+                                    '• 60–64 歲樂悠咭只適用於往來羅湖、落馬洲及馬場站車程（含福田口岸特惠站）。\n'
+                                    '• 可與早晨折扣優惠並用；如多於一次拍卡，僅以最後一次為準。',
+                                    style: TextStyle(
                                       fontSize: 10,
+                                      height: 1.4,
                                       color: Colors.white70,
                                     ),
                                   ),
                                 ],
-                              ),
                               ],
                             ),
                           );
@@ -1983,9 +2005,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                       final isCollapsed =
                           _panelSnap == _MapPanelSnap.collapsed &&
                               !_isDraggingPanel;
-                      final minBodyHeight = isFareSaverMode
-                          ? (_fsShowRules ? 300.0 : 220.0)
-                          : 170.0;
+                      final minBodyHeight = isFareSaverMode ? 120.0 : 170.0;
                       final panelBody = Column(
                         children: [
                           Padding(
@@ -2120,29 +2140,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                 ),
               ] else ...[
                 const SizedBox(height: 8),
-                TextField(
-                  controller: _fsSearchCtrl,
-                  onChanged: (v) => setState(() => _fsQuery = v),
-                  style: const TextStyle(fontSize: 13),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: '搜尋商場、地區或適用港鐵站',
-                    hintStyle: const TextStyle(fontSize: 12.5),
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    suffixIcon: _fsQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.close, size: 16),
-                            onPressed: () {
-                              _fsSearchCtrl.clear();
-                              setState(() => _fsQuery = '');
-                            },
-                          )
-                        : null,
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  ),
-                ),
-                const SizedBox(height: 6),
                 SizedBox(
                   height: 34,
                   child: ListView(
@@ -2188,68 +2185,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                         ),
                       ],
                     ],
-                  ),
-                ),
-                const SizedBox(height: 6),
-                InkWell(
-                  onTap: () => setState(() => _fsShowRules = !_fsShowRules),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: colorScheme.outlineVariant.withValues(alpha: 0.55),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.info_outline,
-                              size: 14,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                '成人八達通拍卡後，即日於指定港鐵站入閘即減 \$2（福田口岸減 \$3）',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                            Icon(
-                              _fsShowRules
-                                  ? Icons.keyboard_arrow_up
-                                  : Icons.keyboard_arrow_down,
-                              size: 16,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ],
-                        ),
-                        if (_fsShowRules)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              '• 優惠只適用於拍卡當日由指定港鐵站出發的付費車程；若於其他港鐵站入閘，已拍卡的優惠將作廢。\n'
-                              '• 不適用於小童／長者八達通、學生／殘疾人士個人八達通、都會票及機場快綫。\n'
-                              '• 60–64 歲樂悠咭只適用於往來羅湖、落馬洲及馬場站車程（含福田口岸特惠站）。\n'
-                              '• 可與早晨折扣優惠並用；如多於一次拍卡，僅以最後一次為準。',
-                              style: TextStyle(
-                                fontSize: 11,
-                                height: 1.45,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
                   ),
                 ),
               ],
@@ -2561,16 +2496,10 @@ class _NearbyMapTabState extends State<NearbyMapTab>
         16,
         108 + MediaQuery.paddingOf(context).bottom,
       ),
-      itemCount: savers.length + 1,
+      itemCount: savers.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
-        if (index == 0) {
-          return Text(
-            '拍八達通即減車費 · 只適用於指定入閘站',
-            style: TextStyle(fontSize: 13, color: t.muted),
-          );
-        }
-        final fs = savers[index - 1];
+        final fs = savers[index];
         final isSelected = _selectedFareSaverId == fs.id;
         final distM = _fsDistanceMeters(fs);
 
@@ -2601,28 +2530,32 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                           color: OperatorColors.mtrBrand,
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              '-\$${fs.discountHkd}',
-                              style: const TextStyle(
-                                color: OperatorColors.onMtrBrand,
-                                fontSize: 18,
-                                height: 1.0,
-                                fontWeight: FontWeight.w900,
-                                fontFeatures: [FontFeature.tabularFigures()],
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                '-\$${fs.discountHkd}',
+                                style: const TextStyle(
+                                  color: OperatorColors.onMtrBrand,
+                                  fontSize: 18,
+                                  height: 1.0,
+                                  fontWeight: FontWeight.w900,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            const Text(
-                              '特惠',
-                              style: TextStyle(
-                                color: OperatorColors.onMtrBrand,
-                                fontSize: 11,
+                              const SizedBox(height: 2),
+                              const Text(
+                                '特惠',
+                                style: TextStyle(
+                                  color: OperatorColors.onMtrBrand,
+                                  fontSize: 11,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),

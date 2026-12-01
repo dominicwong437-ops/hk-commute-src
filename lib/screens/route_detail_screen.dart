@@ -117,7 +117,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   final Map<int, List<EtaEntry>> _stopEtas = {};
   final Set<int> _loadingEtaPos = {};
   final Set<int> _etaErrorPos = {};
-  bool _showMap = true;
+  final bool _showMap = true;
   Timer? _etaPollTimer;
   bool _isForeground = true;
   DbRoute? _oppositeRoute;
@@ -618,11 +618,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 ),
               );
             },
-          ),
-          IconButton(
-            tooltip: _showMap ? '隱藏地圖' : '顯示地圖',
-            icon: Icon(_showMap ? Icons.map : Icons.map_outlined),
-            onPressed: () => setState(() => _showMap = !_showMap),
           ),
         ],
       ),

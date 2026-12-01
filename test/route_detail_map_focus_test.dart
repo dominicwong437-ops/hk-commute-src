@@ -104,6 +104,17 @@ void main() {
     expect(map.options.initialZoom, 15.8);
     expect(find.text('上車'), findsNothing);
     expect(find.text(focusStop.nameZh), findsWidgets);
+    expect(find.byIcon(Icons.map), findsNothing);
+    expect(find.byIcon(Icons.map_outlined), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byWidgetPredicate(
+          (w) => w is Icon && (w.icon == Icons.star || w.icon == Icons.star_border),
+        ),
+      ),
+      findsOneWidget,
+    );
   });
 
   test('findOppositeRoute resolves ferries (swapped termini) and unique cross-gtfsId KMB/CTB variants', () async {

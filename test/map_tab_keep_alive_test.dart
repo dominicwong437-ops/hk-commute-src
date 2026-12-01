@@ -545,4 +545,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(panelFinder).height, closeTo(540.0, 2.0));
   });
+
+  testWidgets(
+      '特惠站 tab removes search, banner, and subtitle; map pill ⓘ shows explanation',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(800, 600),
+            padding: EdgeInsets.only(bottom: 80),
+          ),
+          child: Scaffold(
+            body: NearbyMapTab(
+              initialCenter: const LatLng(22.2819, 114.1583),
+              userGpsLocation: null,
+              searchRadiusMeters: 400,
+              isVisible: true,
+              onRadiusChanged: (_) {},
+              onUserGpsUpdated: (_) {},
+              onPickPlaceForPlanner: (_, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Switch to 特惠站 sub-tab.
+    await tester.tap(find.textContaining('特惠站 ('));
+    await tester.pumpAndSettle();
+
+    expect(find.text('搜尋商場、地區或適用港鐵站'), findsNothing);
+    expect(find.textContaining('成人八達通拍卡後'), findsNothing);
+    expect(find.textContaining('拍八達通即減車費 · 只適用於指定入閘站'), findsNothing);
+    expect(find.text('最近優先'), findsOneWidget);
+
+    // Tap the 特惠站 N 處 pill -> shows explanation in map legend popup.
+    final pillFinder = find.textContaining(' 處');
+    expect(pillFinder, findsOneWidget);
+    await tester.tap(pillFinder);
+    await tester.pump();
+    expect(find.textContaining('成人八達通拍卡後'), findsOneWidget);
+    expect(find.textContaining('拍八達通即減車費 · 只適用於指定入閘站'), findsOneWidget);
+  });
 }
