@@ -210,11 +210,6 @@ void main() {
     // Zero requests on mount
     expect(requestedUrls, isEmpty);
 
-    // Tapping a stop only highlights/selects it and triggers 0 ETA requests
-    await tester.tap(find.text('測試站 2'));
-    await tester.pump();
-    expect(requestedUrls, isEmpty);
-
     // Tapping 更新到站時間 refreshes ALL 12 stops via route-eta
     await tester.tap(find.text('更新到站時間'));
     await tester.pump();
@@ -222,6 +217,17 @@ void main() {
     await tester.pump();
     expect(requestedUrls.length, 1);
     expect(requestedUrls.single, contains('/v1/transport/kmb/route-eta/235/1'));
+
+    // Tapping a stop opens RouteDetailScreen focused on that stop
+    await tester.tap(find.text('測試站 2'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RouteDetailScreen), findsOneWidget);
+    final detail =
+        tester.widget<RouteDetailScreen>(find.byType(RouteDetailScreen));
+    expect(detail.initialStopId, stops[1].stopId);
+    expect(detail.route.idx, route.idx);
+    Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
+    await tester.pumpAndSettle();
 
     // Scroll to the 12th stop and confirm it was updated (13 分, not —)
     await tester.scrollUntilVisible(

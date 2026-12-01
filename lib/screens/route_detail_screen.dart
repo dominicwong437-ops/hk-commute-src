@@ -24,6 +24,7 @@ class RouteDetailScreen extends StatefulWidget {
   final String? boardingStopName;
   final String? alightingStopName;
   final bool initialExpandBbi;
+  final String? initialStopId;
 
   const RouteDetailScreen({
     super.key,
@@ -36,6 +37,7 @@ class RouteDetailScreen extends StatefulWidget {
     this.boardingStopName,
     this.alightingStopName,
     this.initialExpandBbi = false,
+    this.initialStopId,
   });
 
   static ({LatLng center, double zoom}) resolveInitialMapView(
@@ -191,6 +193,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _currentGpsLocation = widget.userGpsLocation;
     _oppositeRoute = TransitDatabase.instance.findOppositeRoute(_currentRoute);
     _cachedBbiItems = BbiRuleEngine.instance.getInterchangeInfoForRoute(_currentRoute);
+    if (widget.initialStopId != null && widget.boardingStopIdx == null) {
+      final db = TransitDatabase.instance;
+      for (final entry in RouteDetailScreen.collapseConsecutiveStops(_currentRoute, db.stops)) {
+        if (entry.stop.stopId == widget.initialStopId) {
+          _selectedStopPos = entry.rawPos;
+          break;
+        }
+      }
+    }
     WidgetsBinding.instance.addObserver(this);
     AppPrefs.instance.addListener(_onPrefsChanged);
     _startForegroundPolling();
@@ -499,6 +510,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
     }
 
+    int? focusDisplayIdx;
+    if (boardingDisplayIdx == null &&
+        widget.initialStopId != null &&
+        r.idx == widget.route.idx) {
+      for (int i = 0; i < stops.length; i++) {
+        if (stops[i].stopId == widget.initialStopId) {
+          focusDisplayIdx = i;
+          break;
+        }
+      }
+    }
+
     final bbiItems = _cachedBbiItems;
     final sectionTiers = _extractSectionFares(r, displayStops);
     final sectionStartPositions = {for (final t in sectionTiers) t.$1: t.$3};
@@ -510,7 +533,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     final initialView = RouteDetailScreen.resolveInitialMapView(
       points,
-      boardingDisplayIdx,
+      boardingDisplayIdx ?? focusDisplayIdx,
     );
 
     return Listener(
@@ -1043,6 +1066,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       fullFare,
                       isBoarding: boardingDisplayIdx == i,
                       isAlighting: alightingDisplayIdx == i,
+                      isInitialFocus: focusDisplayIdx == i,
                     ),
                   ],
                 ],
@@ -1365,8 +1389,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     double fullFare, {
     bool isBoarding = false,
     bool isAlighting = false,
+    bool isInitialFocus = false,
   }) {
-    final isSelected = _selectedStopPos == rawPos;
+    final isSelected = _selectedStopPos == rawPos || isInitialFocus;
     final fare = r.fareAtPosition(rawPos);
     final isSection = r.mode != TransportMode.mtr && fullFare > fare + 0.05 && fare > 0;
     final etas = _stopEtas[rawPos];
@@ -1390,7 +1415,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             : (isAlighting ? alightColor.withValues(alpha: 0.12) : null));
 
     return Material(
-      key: isBoarding ? _boardingStopKey : null,
+      key: (isBoarding || isInitialFocus) ? _boardingStopKey : null,
       color: rowBg ?? Colors.transparent,
       child: Column(
         children: [

@@ -67,4 +67,41 @@ void main() {
     expect(find.text('共 ${displayStops.length} 站'), findsOneWidget);
     expect(find.text(boardStop.nameZh), findsWidgets);
   });
+
+  testWidgets('RouteDetailScreen with initialStopId centers map and highlights stop without boarding tag', (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+      await TransitDatabase.instance.ensureLoaded();
+    });
+    addTearDown(() async {
+      await tester.runAsync(() => AppPrefs.instance.setEcoDataSaver(false));
+    });
+
+    final db = TransitDatabase.instance;
+    final route = db.routes.firstWhere((r) => r.stopIndices.length >= 12);
+    final displayStops = RouteDetailScreen.collapseConsecutiveStops(route, db.stops);
+    final focusIdx = displayStops.length - 2;
+    final focusStop = displayStops[focusIdx].stop;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RouteDetailScreen(
+          route: route,
+          onPickPlaceForPlanner: (_, _) {},
+          initialStopId: focusStop.stopId,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    expect(map.options.initialCenter.latitude, closeTo(focusStop.lat, 1e-6));
+    expect(map.options.initialCenter.longitude, closeTo(focusStop.lng, 1e-6));
+    expect(map.options.initialZoom, 15.8);
+    expect(find.text('上車'), findsNothing);
+    expect(find.text(focusStop.nameZh), findsWidgets);
+  });
 }

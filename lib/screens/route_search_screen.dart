@@ -223,7 +223,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   final Set<int> _etaErrorPos = {};
   bool _refreshingEtas = false;
   bool _bbiExpanded = false;
-  int? _selectedStopPos;
   int _etaRefreshGen = 0;
 
   @override
@@ -264,7 +263,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       _resultEntries = [];
       _selectedRoute = null;
       _bbiExpanded = false;
-      _selectedStopPos = null;
       _etaRefreshGen++;
       _refreshingEtas = false;
       _stopEtas.clear();
@@ -331,7 +329,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     setState(() {
       _selectedRoute = r;
       _bbiExpanded = false;
-      _selectedStopPos = null;
       _etaRefreshGen++;
       _refreshingEtas = false;
       _stopEtas.clear();
@@ -597,7 +594,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       if (_selectedRoute?.idx != nextSelected?.idx) {
         _selectedRoute = nextSelected;
         _bbiExpanded = false;
-        _selectedStopPos = null;
         _etaRefreshGen++;
         _refreshingEtas = false;
         _stopEtas.clear();
@@ -1484,22 +1480,26 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         final isFirst = i == 0;
         final isLast = i == displayStops.length - 1;
         final isNear = nearestDisplayIdx == i;
-        final isSelectedStop = _selectedStopPos == entry.rawPos;
         final etas = _stopEtas[entry.rawPos];
         final isLoading = _loadingEtaPos.contains(entry.rawPos);
         final isError = _etaErrorPos.contains(entry.rawPos);
 
         return InkWell(
           onTap: () {
-            setState(() {
-              _selectedStopPos =
-                  isSelectedStop ? null : entry.rawPos;
-            });
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => RouteDetailScreen(
+                  route: r,
+                  userGpsLocation: widget.userGpsLocation,
+                  onPickPlaceForPlanner: widget.onPickPlaceForPlanner,
+                  initialStopId: entry.stop.stopId,
+                ),
+              ),
+            );
           },
           child: Container(
-            color: isSelectedStop
-                ? t.brand.withValues(alpha: 0.08)
-                : Colors.transparent,
+            color: Colors.transparent,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 52),
               child: IntrinsicHeight(
@@ -1517,16 +1517,14 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                             ),
                           ),
                           Container(
-                            width: (isNear || isSelectedStop) ? 16 : 12,
-                            height: (isNear || isSelectedStop) ? 16 : 12,
+                            width: isNear ? 16 : 12,
+                            height: isNear ? 16 : 12,
                             decoration: BoxDecoration(
                               color: t.surface,
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: (isNear || isSelectedStop)
-                                    ? t.brand
-                                    : opColor,
-                                width: (isNear || isSelectedStop) ? 4 : 3,
+                                color: isNear ? t.brand : opColor,
+                                width: isNear ? 4 : 3,
                               ),
                             ),
                           ),
@@ -1552,11 +1550,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize:
-                                    (isNear || isSelectedStop) ? 16 : 15,
-                                fontWeight: (isNear || isSelectedStop)
-                                    ? FontWeight.w900
-                                    : FontWeight.w500,
+                                fontSize: isNear ? 16 : 15,
+                                fontWeight:
+                                    isNear ? FontWeight.w900 : FontWeight.w500,
                                 color: t.ink,
                               ),
                             ),
