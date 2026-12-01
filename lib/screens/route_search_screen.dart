@@ -1289,12 +1289,11 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final opBg = _routeOperatorBg(r);
     final opFg = _routeOperatorFg(r);
     final isFav = AppPrefs.instance.isRouteFavorite(r);
-    final fullFare = r.fares.isNotEmpty ? r.fares.first : 0.0;
     final origDisp = PlaceNames.instance.display(r.origZh);
     final destDisp = PlaceNames.instance.display(r.destZh);
     final dirLabel = r.isCircular ? '循環線' : '往 $destDisp';
-    final farePart =
-        fullFare > 0 ? ' · 全程 \$${fullFare.toStringAsFixed(1)}' : '';
+    final nowHk = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final statusBanner = r.statusAndScheduleBanner(nowHk, db.holidays);
     final routeLabel =
         r.mode == TransportMode.mtr ? db.routeDisplayName(r) : r.routeNo;
 
@@ -1368,13 +1367,13 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                             TextSpan(text: destDisp),
                           ],
                         ),
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       )
                     else
                       Text(
                         '$origDisp → $destDisp',
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 16,
@@ -1384,12 +1383,24 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       ),
                     const SizedBox(height: 2),
                     Text(
-                      '${r.mode.label} · $dirLabel · ${displayStops.length} 站$farePart',
+                      '${r.mode.label} · $dirLabel',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13,
                         color: opFg.withValues(alpha: 0.85),
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      statusBanner.isNotEmpty
+                          ? '${displayStops.length} 站 · $statusBanner'
+                          : '${displayStops.length} 站',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: opFg.withValues(alpha: 0.8),
                       ),
                     ),
                   ],
