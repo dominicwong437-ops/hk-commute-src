@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Tests for tools/build_transit_db.py (determinism + kmbBbi remap)."""
+
+from __future__ import annotations
+
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+
+from build_transit_db import build_db, remap_kmb_bbi, write_deterministic_bin
+
+
+class BuildTransitDbTest(unittest.TestCase):
+    def _sample_inputs(self):
+        hb = {
+            'serviceDayMap': {
+                '287': ['0', '1', '1', '1', '1', '1', '0'],
+                '288': ['0', '0', '0', '0', '0', '0', '1'],
+            },
+            'stopList': {
+                'ST_A': {'location': {'lat': 22.30, 'lng': 114.17}, 'name': {'zh': '站A', 'en': 'Stop A'}},
+                'ST_B': {'location': {'lat': 22.31, 'lng': 114.18}, 'name': {'zh': '站B', 'en': 'Stop B'}},
+            },
+            'routeList': {
+                '1+1+A+B': {
+                    'co': ['kmb'],
+                    'route': '1',
+                    'bound': {'kmb': 'O'},
+                    'serviceType': '1',
+                    'orig': {'zh': '站A', 'en': 'Stop A'},
+                    'dest': {'zh': '站B', 'en': 'Stop B'},
+                    'jt': 15,
+                    'gtfsId': '1001',
+                    'stops': {'kmb': ['ST_A', 'ST_B']},
+                    'fares': ['5.8'],
+                    'freq': {'287': {'0600': ['2300', '900']}},
+                },
+                '2+1+B+A': {
+                    'co': ['kmb'],
+                    'route': '2',
+                    'bound': {'kmb': 'O'},
+                    'serviceType': '1',
+                    'orig': {'zh': '站B', 'en': 'Stop B'},
+                    'dest': {'zh': '站A', 'en': 'Stop A'},
+                    'jt': 20,
+                    'gtfsId': '1002',
+                    'stops': {'kmb': ['ST_B', 'ST_A']},
+                    'fares': ['6.2'],
+                    'freq': {'288': {'0700': ['2200', '1200']}},
+                },
+            },
+        }
+        base = {
+            'stops': [
+                ['ST_B', '站B', 'Stop B', 22.31, 114.18, 1],
+                ['ST_A', '站A', 'Stop A', 22.30, 114.17, 1],
+            ],
+            'routes': [
+                [0, '2', 'O', '1', '站B', '站A', 20, [0, 1], [6.2, 6.2], '1002', [[64, 420, 1320]]],
+                [0, '1', 'O', '1', '站A', '站B', 15, [1, 0], [5.8, 5.8], '1001', [[62, 360, 1380]]],
+            ],
+            'mtrFares': {'CEN|ADM': [4.9, 3.2, 2.0, 3.2]},
+            'kmbBbi': {'0': {'1': 'D4.2'}},
+            'holidays': ['20250101'],
+        }
+        return hb, base
+
+    def test_determinism_identical_sha256(self):
+        hb, base = self._sample_inputs()
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = Path(tmp) / 'a.bin'
+            p2 = Path(tmp) / 'b.bin'
+            d1, _ = build_db(hb, base)
+            d2, _ = build_db(hb, base)
+            b1 = write_deterministic_bin(d1, p1)
+            b2 = write_deterministic_bin(d2, p2)
+            self.assertEqual(
+                hashlib.sha256(b1).hexdigest(),
+                hashlib.sha256(b2).hexdigest(),
+            )
+
+    def test_kmb_bbi_remap_survives_route_reordering(self):
+        hb, base = self._sample_inputs()
+        out, stats = build_db(hb, base)
+        self.assertEqual(stats['unmapped_bbi_rules'], 0)
+        # In base: route '2' was idx 0 -> partner '1' idx 1.
+        # In sorted output: route '1' is idx 0 -> route '2' is idx 1.
+        self.assertEqual(out['routes'][0][1], '1')
+        self.assertEqual(out['routes'][1][1], '2')
+        self.assertEqual(out['kmbBbi'], {'1': {'0': 'D4.2'}})
+
+        # Unmapped partner is counted when missing from new routes
+        remapped, unmapped = remap_kmb_bbi(
+            {'0': {'1': 'D4.2', '99': 'F'}},
+            base['routes'],
+            out['routes'],
+        )
+        self.assertEqual(remapped, {'1': {'0': 'D4.2'}})
+        self.assertEqual(unmapped, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,427 @@
+#!/usr/bin/env python3
+"""Stage-1 deterministic builder for hk_transit_db.bin (no headway yet).
+
+Inputs:
+  - /tmp/routeFareList.min.json (downloaded from hkbus if missing)
+  - assets/hk_transit_db.bin (source for mtrFares, kmbBbi, holidays, tram/extra
+    ferry/non-hkbus routes, and jtMin fallback)
+
+Output:
+  - --out <path> (default: /tmp/hk_transit_db.new.bin; refuses assets/)
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+HKBUS_URL = 'https://hkbus.github.io/hk-bus-crawling/routeFareList.min.json'
+
+# Known LWB route prefixes/exact numbers when hkbus lists co=['kmb']
+LWB_EXACT = frozenset({'R8', 'S1', 'S64', 'S64C', 'S64P', 'S64X', 'S65', 'X33', 'X36', 'X40', 'X43', 'X47'})
+
+OP_STOP_MASK = {
+    0: 1,     # kmb
+    1: 2,     # ctb
+    2: 4,     # mtr
+    3: 8,     # lwb
+    4: 16,    # gmb
+    5: 3,     # kmbCtb -> kmb | ctb
+    6: 32,    # lrt
+    7: 64,    # mtrBus
+    8: 128,   # nlb
+    9: 256,   # starFerry
+    10: 512,  # ferry
+    11: 1024, # tram
+}
+
+
+def stable_route_key(r: list[Any]) -> tuple[int, str, str, str, str]:
+    """Stable identity key: (opCode, routeNo, bound, serviceType, gtfsId)."""
+    return (int(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[9] or ''))
+
+
+def _is_lwb_route(route_no: str, base_lwb_routes: set[str]) -> bool:
+    if route_no in base_lwb_routes:
+        return True
+    if route_no in LWB_EXACT:
+        return True
+    if route_no.startswith(('A3', 'A4', 'E3', 'E4', 'NA3', 'NA4')):
+        return True
+    return False
+
+
+def _map_co_to_opcode(co: list[str], route_no: str, base_lwb_routes: set[str]) -> int | None:
+    co_set = set(co)
+    if co_set == {'kmb', 'ctb'}:
+        return 5
+    if co_set == {'kmb'}:
+        return 3 if _is_lwb_route(route_no, base_lwb_routes) else 0
+    if co_set == {'ctb'}:
+        return 1
+    if co_set == {'mtr'}:
+        return 2
+    if co_set == {'gmb'}:
+        return 4
+    if co_set == {'lightRail'}:
+        return 6
+    if co_set == {'lrtfeeder'}:
+        return 7
+    if co_set == {'nlb'}:
+        return 8
+    if co_set <= {'sunferry', 'fortuneferry', 'hkkf'} and co_set:
+        return 10
+    return None
+
+
+def _parse_hhmm(hhmm: str) -> int | None:
+    s = str(hhmm).strip()
+    if len(s) != 4 or not s.isdigit():
+        return None
+    return int(s[:2]) * 60 + int(s[2:])
+
+
+def _day_mask_from_service(days: list[Any]) -> int:
+    mask = 0
+    for i, flag in enumerate(days[:7]):
+        if str(flag) == '1':
+            mask |= 1 << i
+    return mask
+
+
+def _schedules_from_freq(
+    freq: Any,
+    service_day_map: dict[str, list[Any]],
+) -> list[list[int]]:
+    if not isinstance(freq, dict):
+        return []
+    out: list[list[int]] = []
+    seen: set[tuple[int, int, int]] = set()
+    for svc_id in sorted(freq.keys(), key=str):
+        windows = freq[svc_id]
+        if not isinstance(windows, dict) or not windows:
+            continue
+        days = service_day_map.get(str(svc_id))
+        if not isinstance(days, list):
+            continue
+        day_mask = _day_mask_from_service(days)
+        if day_mask == 0:
+            continue
+        min_start = 99999
+        max_end = -1
+        for start_str, val in windows.items():
+            st = _parse_hhmm(start_str)
+            if st is None:
+                continue
+            if isinstance(val, list) and val:
+                en = _parse_hhmm(val[0])
+            else:
+                en = st
+            if en is None:
+                en = st
+            if st < min_start:
+                min_start = st
+            if en > max_end:
+                max_end = en
+        if max_end < 0 or min_start == 99999:
+            continue
+        tup = (day_mask, min_start, max_end)
+        if tup not in seen:
+            seen.add(tup)
+            out.append([day_mask, min_start, max_end])
+    out.sort()
+    return out
+
+
+def _normalize_fares(raw_fares: Any, stop_count: int) -> list[float]:
+    if stop_count <= 0:
+        return []
+    fares: list[float] = []
+    if isinstance(raw_fares, list):
+        for f in raw_fares:
+            try:
+                fares.append(round(float(f), 2))
+            except (TypeError, ValueError):
+                fares.append(0.0)
+    if not fares:
+        return [0.0] * stop_count
+    while len(fares) < stop_count:
+        fares.append(fares[-1])
+    return fares[:stop_count]
+
+
+def remap_kmb_bbi(
+    old_kmb_bbi: dict[str, dict[str, str]],
+    old_routes: list[list[Any]],
+    new_routes: list[list[Any]],
+) -> tuple[dict[str, dict[str, str]], int]:
+    """Remaps kmbBbi route indices via stable route keys. Returns (remapped, unmapped_count)."""
+    old_idx_to_key = {i: stable_route_key(r) for i, r in enumerate(old_routes)}
+    new_key_to_idx: dict[tuple[int, str, str, str, str], int] = {}
+    new_fallback_to_idx: dict[tuple[int, str, str, str], int] = {}
+    for i, r in enumerate(new_routes):
+        k = stable_route_key(r)
+        new_key_to_idx.setdefault(k, i)
+        new_fallback_to_idx.setdefault((k[0], k[1], k[2], k[3]), i)
+
+    def resolve_new_idx(old_idx_str: str) -> int | None:
+        try:
+            old_idx = int(old_idx_str)
+        except ValueError:
+            return None
+        key = old_idx_to_key.get(old_idx)
+        if key is None:
+            return None
+        if key in new_key_to_idx:
+            return new_key_to_idx[key]
+        return new_fallback_to_idx.get((key[0], key[1], key[2], key[3]))
+
+    remapped: dict[str, dict[str, str]] = {}
+    unmapped = 0
+    for old_r_str, partners in old_kmb_bbi.items():
+        new_r = resolve_new_idx(old_r_str)
+        if new_r is None:
+            unmapped += len(partners)
+            continue
+        new_partners: dict[str, str] = {}
+        for old_p_str, rule in partners.items():
+            new_p = resolve_new_idx(old_p_str)
+            if new_p is None:
+                unmapped += 1
+                continue
+            new_partners[str(new_p)] = rule
+        if new_partners:
+            remapped[str(new_r)] = new_partners
+    return remapped, unmapped
+
+
+def build_db(hb: dict[str, Any], base: dict[str, Any]) -> tuple[dict[str, Any], dict[str, int]]:
+    """Builds the deterministic hk_transit_db dict from hkbus JSON + base .bin."""
+    base_stops = base['stops']
+    base_routes = base['routes']
+    base_lwb_routes = {str(r[1]) for r in base_routes if int(r[0]) == 3}
+
+    base_by_key = {stable_route_key(r): r for r in base_routes}
+    base_by_4key = {(int(r[0]), str(r[1]), str(r[2]), str(r[3])): r for r in base_routes}
+
+    hb_stops = hb.get('stopList', {})
+    hb_sdm = hb.get('serviceDayMap', {})
+    hb_routes = hb.get('routeList', {})
+
+    # Collect raw route candidates from hkbus
+    built_routes_tmp: list[tuple[list[Any], list[str]]] = []
+    seen_keys: set[tuple[int, str, str, str, str]] = set()
+
+    for _, v in sorted(hb_routes.items(), key=lambda kv: kv[0]):
+        co = v.get('co') or []
+        if not co:
+            continue
+        route_no = str(v.get('route') or '')
+        op_code = _map_co_to_opcode(co, route_no, base_lwb_routes)
+        if op_code is None:
+            continue
+
+        primary_co = 'kmb' if op_code == 5 and 'kmb' in (v.get('stops') or {}) else co[0]
+        stop_ids = [str(s) for s in ((v.get('stops') or {}).get(primary_co) or []) if str(s) in hb_stops]
+        if not stop_ids:
+            continue
+
+        gtfs_id = str(v.get('gtfsId') or '')
+        # Bus/GMB/NLB routes without gtfsId are excluded in hk_transit_db.bin
+        if op_code in (0, 1, 3, 4, 5, 8) and not gtfs_id:
+            continue
+
+        bound_map = v.get('bound') or {}
+        bound = str(bound_map.get(primary_co) or bound_map.get(co[0]) or 'O')
+        service_type = str(v.get('serviceType') or '1')
+        skey = (op_code, route_no, bound, service_type, gtfs_id)
+        if skey in seen_keys:
+            continue
+        seen_keys.add(skey)
+
+        orig_zh = str((v.get('orig') or {}).get('zh') or '')
+        dest_zh = str((v.get('dest') or {}).get('zh') or '')
+        jt_val = v.get('jt')
+        base_match = base_by_key.get(skey) or base_by_4key.get((op_code, route_no, bound, service_type))
+        if isinstance(jt_val, (int, float)) and jt_val > 0:
+            jt_min = int(round(jt_val))
+        elif isinstance(jt_val, str) and jt_val.isdigit() and int(jt_val) > 0:
+            jt_min = int(jt_val)
+        elif base_match is not None:
+            jt_min = int(base_match[6])
+        else:
+            jt_min = 0
+
+        fares = _normalize_fares(v.get('fares'), len(stop_ids))
+        schedules = _schedules_from_freq(v.get('freq'), hb_sdm)
+        if not schedules and base_match is not None and len(base_match) > 10:
+            schedules = [list(iv[:3]) for iv in base_match[10]]
+
+        route_rec = [
+            op_code,
+            route_no,
+            bound,
+            service_type,
+            orig_zh,
+            dest_zh,
+            jt_min,
+            [],  # stopIndices filled after stop indexing
+            fares,
+            gtfs_id,
+            schedules,
+        ]
+        built_routes_tmp.append((route_rec, stop_ids))
+
+    # Preserve non-hkbus routes from base (tram, starFerry, extra ferry, unmatched NLB/LRT/etc.)
+    preserved_count = 0
+    for r in base_routes:
+        skey = stable_route_key(r)
+        if skey in seen_keys:
+            continue
+        seen_keys.add(skey)
+        stop_ids = [str(base_stops[idx][0]) for idx in r[7] if 0 <= idx < len(base_stops)]
+        if not stop_ids:
+            continue
+        preserved_count += 1
+        scheds = [list(iv[:3]) for iv in r[10]] if len(r) > 10 else []
+        route_rec = [
+            int(r[0]),
+            str(r[1]),
+            str(r[2]),
+            str(r[3]),
+            str(r[4]),
+            str(r[5]),
+            int(r[6]),
+            [],
+            [float(f) for f in r[8]],
+            str(r[9] or ''),
+            scheds,
+        ]
+        built_routes_tmp.append((route_rec, stop_ids))
+
+    # Deterministic route ordering
+    built_routes_tmp.sort(
+        key=lambda item: (
+            str(item[0][1]),
+            int(item[0][0]),
+            str(item[0][2]),
+            str(item[0][3]),
+            str(item[0][9]),
+            str(item[0][4]),
+            str(item[0][5]),
+        )
+    )
+
+    # Build stop table from referenced stops
+    base_stop_by_id = {str(s[0]): s for s in base_stops}
+    used_stop_ids: set[str] = set()
+    for _, sids in built_routes_tmp:
+        used_stop_ids.update(sids)
+
+    sorted_stop_ids = sorted(used_stop_ids)
+    stop_id_to_idx = {sid: idx for idx, sid in enumerate(sorted_stop_ids)}
+    stop_masks = [0] * len(sorted_stop_ids)
+
+    final_routes: list[list[Any]] = []
+    for route_rec, sids in built_routes_tmp:
+        indices = [stop_id_to_idx[sid] for sid in sids]
+        route_rec[7] = indices
+        bit = OP_STOP_MASK.get(int(route_rec[0]), 0)
+        for s_idx in indices:
+            stop_masks[s_idx] |= bit
+        final_routes.append(route_rec)
+
+    final_stops: list[list[Any]] = []
+    for idx, sid in enumerate(sorted_stop_ids):
+        if sid in hb_stops:
+            hs = hb_stops[sid]
+            loc = hs.get('location') or {}
+            name = hs.get('name') or {}
+            final_stops.append([
+                sid,
+                str(name.get('zh') or ''),
+                str(name.get('en') or ''),
+                float(loc.get('lat') or 0.0),
+                float(loc.get('lng') or 0.0),
+                stop_masks[idx],
+            ])
+        else:
+            bs = base_stop_by_id[sid]
+            final_stops.append([
+                sid,
+                str(bs[1]),
+                str(bs[2]),
+                float(bs[3]),
+                float(bs[4]),
+                stop_masks[idx] or int(bs[5]),
+            ])
+
+    remapped_bbi, unmapped_bbi = remap_kmb_bbi(
+        base.get('kmbBbi', {}),
+        base_routes,
+        final_routes,
+    )
+
+    out = {
+        'stops': final_stops,
+        'routes': final_routes,
+        'mtrFares': base.get('mtrFares', {}),
+        'kmbBbi': remapped_bbi,
+        'holidays': base.get('holidays', []),
+    }
+    stats = {
+        'stops': len(final_stops),
+        'routes': len(final_routes),
+        'preserved_routes': preserved_count,
+        'kmb_bbi_routes': len(remapped_bbi),
+        'unmapped_bbi_rules': unmapped_bbi,
+    }
+    return out, stats
+
+
+def write_deterministic_bin(data: dict[str, Any], out_path: Path) -> bytes:
+    raw = json.dumps(
+        data,
+        sort_keys=True,
+        separators=(',', ':'),
+        ensure_ascii=False,
+    ).encode('utf-8')
+    compressed = gzip.compress(raw, compresslevel=9, mtime=0)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(compressed)
+    return compressed
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description='Build hk_transit_db.bin (stage 1)')
+    parser.add_argument('--hb', default='/tmp/routeFareList.min.json', help='Path to routeFareList.min.json')
+    parser.add_argument('--base', default='assets/hk_transit_db.bin', help='Path to current hk_transit_db.bin')
+    parser.add_argument('--out', default='/tmp/hk_transit_db.new.bin', help='Output .bin path')
+    args = parser.parse_args()
+
+    out_path = Path(args.out).resolve()
+    if 'assets' in out_path.parts:
+        print(f'Refusing to write inside assets/: {out_path}', file=sys.stderr)
+        return 2
+
+    hb_path = Path(args.hb)
+    if not hb_path.exists():
+        print(f'Downloading {HKBUS_URL} -> {hb_path} ...')
+        urllib.request.urlretrieve(HKBUS_URL, hb_path)
+
+    hb = json.loads(hb_path.read_text(encoding='utf-8'))
+    base = json.loads(gzip.decompress(Path(args.base).read_bytes()))
+    out_data, stats = build_db(hb, base)
+    write_deterministic_bin(out_data, out_path)
+    print(f'Wrote {out_path}: {stats}')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
