@@ -159,6 +159,23 @@ String _shortRouteTerminus(String raw) {
   return s;
 }
 
+class _RouteSearchEntry {
+  final String key;
+  final DbRoute primary;
+  final DbRoute? opposite;
+  final String? variantLabel;
+
+  const _RouteSearchEntry({
+    required this.key,
+    required this.primary,
+    this.opposite,
+    this.variantLabel,
+  });
+
+  bool containsIdx(int idx) =>
+      primary.idx == idx || opposite?.idx == idx;
+}
+
 class RouteSearchTab extends StatefulWidget {
   final LatLng? userGpsLocation;
   final void Function(TransitPlace place, bool isOrigin) onPickPlaceForPlanner;
@@ -194,7 +211,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   final ScrollController _scrollCtrl = ScrollController();
   DbRoute? _selectedRoute;
   late RouteOperatorFilter _operatorFilter;
-  List<DbRoute> _results = [];
+  List<_RouteSearchEntry> _resultEntries = [];
+  final Map<String, String> _preferredBoundByKey = {};
 
   final Map<int, List<EtaEntry>> _stopEtas = {};
   final Set<int> _loadingEtaPos = {};
@@ -230,6 +248,53 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     if (mounted) {
       setState(() {});
     }
+  }
+
+  static bool _isOutboundBound(String bound) {
+    final b = bound.trim().toUpperCase();
+    return b == 'O' || b == 'UT' || b == 'UP';
+  }
+
+  DbRoute _resolveDirectionForEntry(_RouteSearchEntry entry) {
+    final saved = _preferredBoundByKey[entry.key];
+    if (saved != null) {
+      if (entry.opposite != null &&
+          entry.opposite!.bound.trim().toUpperCase() == saved) {
+        return entry.opposite!;
+      }
+      if (entry.primary.bound.trim().toUpperCase() == saved) {
+        return entry.primary;
+      }
+    }
+    return entry.primary;
+  }
+
+  void _openEntry(_RouteSearchEntry entry) {
+    _selectRoute(_resolveDirectionForEntry(entry));
+  }
+
+  void _toggleEntryDirection(_RouteSearchEntry entry) {
+    final cur = _selectedRoute;
+    if (cur == null) return;
+    final DbRoute? target;
+    if (entry.primary.idx == cur.idx) {
+      target = entry.opposite;
+    } else if (entry.opposite?.idx == cur.idx) {
+      target = entry.primary;
+    } else {
+      target = null;
+    }
+    if (target == null) return;
+    _preferredBoundByKey[entry.key] = target.bound.trim().toUpperCase();
+    _selectRoute(target);
+  }
+
+  _RouteSearchEntry? _entryForRoute(DbRoute? r) {
+    if (r == null) return null;
+    for (final e in _resultEntries) {
+      if (e.containsIdx(r.idx)) return e;
+    }
+    return null;
   }
 
   void _selectRoute(DbRoute r) {
@@ -327,6 +392,106 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     return scored.map((e) => e.$1).toList();
   }
 
+  static String _entryGroupKey(DbRoute r) {
+    final opGroup = switch (r.mode) {
+      TransportMode.kmb ||
+      TransportMode.ctb ||
+      TransportMode.kmbCtb =>
+        'BUS',
+      TransportMode.lwb => 'BUS_LWB',
+      TransportMode.gmb => 'GMB_${r.opCode}',
+      _ => 'OP_${r.opCode}',
+    };
+    final svc = r.serviceType.isEmpty ? '1' : r.serviceType;
+    final orig = DbRoute.normalizeTerminusStem(
+      PlaceNames.instance.display(r.origZh),
+    );
+    final dest = DbRoute.normalizeTerminusStem(
+      PlaceNames.instance.display(r.destZh),
+    );
+    if (r.isCircular) {
+      return '$opGroup|${r.routeNo.trim().toUpperCase()}|$svc|CIRC|$orig|$dest|${r.bound}';
+    }
+    final pair = [orig, dest]..sort();
+    return '$opGroup|${r.routeNo.trim().toUpperCase()}|$svc|${pair[0]}|${pair[1]}';
+  }
+
+  List<_RouteSearchEntry> _mergeDirectionEntries(
+    Iterable<DbRoute> raw,
+    TransitDatabase db,
+  ) {
+    final expanded = <DbRoute>[];
+    for (final d in TransitDatabase.dedupeRoutes(raw)) {
+      expanded.add(d.primary);
+      final pOrig = DbRoute.normalizeTerminusStem(
+        PlaceNames.instance.display(d.primary.origZh),
+      );
+      for (final v in d.variants) {
+        final vOrig = DbRoute.normalizeTerminusStem(
+          PlaceNames.instance.display(v.origZh),
+        );
+        if (v.serviceType != d.primary.serviceType || vOrig != pOrig) {
+          expanded.add(v);
+        }
+      }
+    }
+
+    final order = <String>[];
+    final grouped = <String, List<DbRoute>>{};
+    for (final r in expanded) {
+      final k = _entryGroupKey(r);
+      final list = grouped.putIfAbsent(k, () {
+        order.add(k);
+        return <DbRoute>[];
+      });
+      if (!list.any((e) => e.idx == r.idx)) {
+        list.add(r);
+      }
+    }
+
+    final entries = <_RouteSearchEntry>[];
+    for (final k in order) {
+      final group = grouped[k]!;
+      DbRoute primary = group.first;
+      DbRoute? opposite;
+      if (group.length > 1) {
+        final outIdx = group.indexWhere((r) => _isOutboundBound(r.bound));
+        if (outIdx >= 0) {
+          primary = group[outIdx];
+          opposite = group.firstWhere(
+            (r) => r.idx != primary.idx && r.bound != primary.bound,
+            orElse: () => group[outIdx == 0 ? 1 : 0],
+          );
+        } else {
+          opposite = group[1];
+        }
+      } else if (!primary.isCircular &&
+          widget.overrideRoutes == null &&
+          db.isLoaded) {
+        final opp = db.findOppositeRoute(primary);
+        if (opp != null && opp.serviceType == primary.serviceType) {
+          if (!_isOutboundBound(primary.bound) && _isOutboundBound(opp.bound)) {
+            opposite = primary;
+            primary = opp;
+          } else {
+            opposite = opp;
+          }
+        }
+      }
+
+      final svc = primary.serviceType;
+      final variantLabel = (svc.isNotEmpty && svc != '1') ? '特別班' : null;
+      entries.add(_RouteSearchEntry(
+        key: k,
+        primary: primary,
+        opposite: opposite,
+        variantLabel: variantLabel,
+      ));
+      if (entries.length >= 120) break;
+    }
+    return entries;
+  }
+
   void _search() {
     final overrideRoutes = widget.overrideRoutes;
     final db = TransitDatabase.instance;
@@ -348,16 +513,13 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
           .where((r) => _operatorFilter.matches(r.mode));
     }
 
-    final nextResults = TransitDatabase.dedupeRoutes(raw)
-        .map((e) => e.primary)
-        .take(120)
-        .toList();
-
-    final nextSelected =
-        nextResults.length == 1 ? nextResults.single : null;
+    final nextEntries = _mergeDirectionEntries(raw, db);
+    final nextSelected = nextEntries.length == 1
+        ? _resolveDirectionForEntry(nextEntries.single)
+        : null;
 
     setState(() {
-      _results = nextResults;
+      _resultEntries = nextEntries;
       if (_selectedRoute?.idx != nextSelected?.idx) {
         _selectedRoute = nextSelected;
         _bbiExpanded = false;
@@ -421,6 +583,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final db = TransitDatabase.instance;
     final t = AppTokens.of(context);
     final selected = _selectedRoute;
+    final selectedEntry = _entryForRoute(selected);
     final allStops = widget.overrideStops ?? db.stops;
     final displayStops = selected != null
         ? RouteDetailScreen.collapseConsecutiveStops(selected, allStops)
@@ -483,7 +646,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        '${_results.length} 條結果',
+                        '${_resultEntries.length} 條結果',
                         style: TextStyle(
                           fontSize: 13,
                           color: t.muted,
@@ -515,7 +678,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
               ],
             ),
           ),
-          if (selected == null && _results.isEmpty)
+          if (selected == null && _resultEntries.isEmpty)
             Expanded(
               child: Center(
                 child: Padding(
@@ -534,6 +697,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             )
           else ...[
             _buildSelectedRouteHeader(context, selected, displayStops, t),
+            if (selectedEntry != null && selectedEntry.opposite != null)
+              _buildDirectionToggleBar(selectedEntry, selected, t),
             if (bbiGroups.isNotEmpty) _buildBbiBar(bbiGroups, t),
             _buildEtaSubBar(selected, displayStops, t),
             Expanded(
@@ -730,11 +895,12 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final db = TransitDatabase.instance;
     return ListView.separated(
       padding: EdgeInsets.zero,
-      itemCount: _results.length,
+      itemCount: _resultEntries.length,
       separatorBuilder: (_, _) =>
           Divider(height: 1, thickness: 1, color: t.divider),
       itemBuilder: (context, i) {
-        final r = _results[i];
+        final entry = _resultEntries[i];
+        final r = entry.primary;
         final routeLabel =
             r.mode == TransportMode.mtr ? db.routeDisplayName(r) : r.routeNo;
         final origDisp = PlaceNames.instance.display(r.origZh);
@@ -742,7 +908,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         return Material(
           color: t.surface,
           child: InkWell(
-            onTap: () => _selectRoute(r),
+            onTap: () => _openEntry(entry),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
@@ -770,45 +936,73 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: r.isCircular
-                        ? Text.rich(
-                            TextSpan(
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: t.ink,
-                              ),
-                              children: [
-                                TextSpan(text: origDisp),
-                                WidgetSpan(
-                                  alignment: PlaceholderAlignment.middle,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                    ),
-                                    child: Icon(
-                                      Icons.loop,
-                                      size: 15,
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: r.isCircular
+                              ? Text.rich(
+                                  TextSpan(
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
                                       color: t.ink,
                                     ),
+                                    children: [
+                                      TextSpan(text: origDisp),
+                                      WidgetSpan(
+                                        alignment: PlaceholderAlignment.middle,
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                          ),
+                                          child: Icon(
+                                            Icons.loop,
+                                            size: 15,
+                                            color: t.ink,
+                                          ),
+                                        ),
+                                      ),
+                                      TextSpan(text: destDisp),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                )
+                              : Text(
+                                  '$origDisp → $destDisp',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: t.ink,
                                   ),
                                 ),
-                                TextSpan(text: destDisp),
-                              ],
+                        ),
+                        if (entry.variantLabel != null) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          )
-                        : Text(
-                            '$origDisp → $destDisp',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: t.ink,
+                            decoration: BoxDecoration(
+                              color: t.segmentBg,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: t.border, width: 1),
+                            ),
+                            child: Text(
+                              entry.variantLabel!,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: t.muted,
+                              ),
                             ),
                           ),
+                        ],
+                      ],
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -823,6 +1017,62 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildDirectionToggleBar(
+    _RouteSearchEntry entry,
+    DbRoute current,
+    AppPaletteTokens t,
+  ) {
+    final other = entry.primary.idx == current.idx
+        ? entry.opposite!
+        : entry.primary;
+    final currDest = _shortRouteTerminus(current.destZh);
+    final oppDest = _shortRouteTerminus(other.destZh);
+    return Container(
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(bottom: BorderSide(color: t.border, width: 1)),
+      ),
+      child: InkWell(
+        onTap: () => _toggleEntryDirection(entry),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Icon(Icons.swap_horiz, size: 18, color: t.brand),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '往$currDest',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: t.ink,
+                        ),
+                      ),
+                      TextSpan(
+                        text: ' / 往$oppDest',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: t.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -864,7 +1114,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
-              if (_results.length > 1) ...[
+              if (_resultEntries.length > 1) ...[
                 IconButton(
                   tooltip: '返回路線列表',
                   icon: Icon(Icons.arrow_back, size: 20, color: opFg),

@@ -367,4 +367,96 @@ void main() {
     expect(find.text('更新到站時間'), findsOneWidget);
     expect(find.text('安蔭總站'), findsOneWidget);
   });
+
+  testWidgets('Merged directions show one entry per route with toggle, keep special variants separate, and remember chosen direction', (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+    const stops = [
+      DbStop(idx: 0, stopId: 'S0', nameZh: '沙田市中心', nameEn: 'Sha Tin', lat: 22.38, lng: 114.19, mask: 1),
+      DbStop(idx: 1, stopId: 'S1', nameZh: '中環碼頭', nameEn: 'Central', lat: 22.28, lng: 114.15, mask: 1),
+      DbStop(idx: 2, stopId: 'S2', nameZh: '大埔墟', nameEn: 'Tai Po', lat: 22.44, lng: 114.17, mask: 1),
+    ];
+    const routes = [
+      DbRoute(
+        idx: 0,
+        opCode: 0,
+        mode: TransportMode.kmb,
+        routeNo: '680',
+        bound: 'I',
+        serviceType: '1',
+        origZh: '中環碼頭',
+        destZh: '沙田市中心',
+        jtMin: 40,
+        stopIndices: [1, 0],
+        fares: [20.0],
+        gtfsId: 'KMB_680_I',
+      ),
+      DbRoute(
+        idx: 1,
+        opCode: 0,
+        mode: TransportMode.kmb,
+        routeNo: '680',
+        bound: 'O',
+        serviceType: '1',
+        origZh: '沙田市中心',
+        destZh: '中環碼頭',
+        jtMin: 40,
+        stopIndices: [0, 1],
+        fares: [20.0],
+        gtfsId: 'KMB_680_O',
+      ),
+      DbRoute(
+        idx: 2,
+        opCode: 0,
+        mode: TransportMode.kmb,
+        routeNo: '680',
+        bound: 'O',
+        serviceType: '2',
+        origZh: '大埔墟',
+        destZh: '中環碼頭',
+        jtMin: 45,
+        stopIndices: [2, 1],
+        fares: [20.0],
+        gtfsId: 'KMB_680_SP',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: (_, _) {},
+            initialQuery: '680',
+            overrideRoutes: routes,
+            overrideStops: stops,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Outbound + Inbound merged into 1 entry + 1 special variant = 2 rows
+    expect(find.text('2 條結果'), findsOneWidget);
+    expect(find.text('特別班'), findsOneWidget);
+
+    // Open main 680 entry -> defaults to Outbound (沙田市中心 → 中環碼頭)
+    await tester.tap(find.text('沙田市中心 → 中環碼頭'));
+    await tester.pump();
+    expect(find.text('往中環 / 往沙田市中心', findRichText: true), findsOneWidget);
+
+    // Toggle direction -> switches to Inbound (往沙田市中心 / 往中環)
+    await tester.tap(find.byIcon(Icons.swap_horiz));
+    await tester.pump();
+    expect(find.text('往沙田市中心 / 往中環', findRichText: true), findsOneWidget);
+
+    // Return to list and reopen 680 -> remembers Inbound direction
+    await tester.tap(find.byTooltip('返回路線列表'));
+    await tester.pump();
+    await tester.tap(find.text('沙田市中心 → 中環碼頭'));
+    await tester.pump();
+    expect(find.text('往沙田市中心 / 往中環', findRichText: true), findsOneWidget);
+  });
 }
