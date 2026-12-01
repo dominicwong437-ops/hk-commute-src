@@ -113,6 +113,26 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(by_no['1'][8], [5.8, 4.2])
         self.assertEqual(by_no['2'][8], [12.2])
 
+    def test_schedules_none_split_and_overnight(self):
+        from build_transit_db import _schedules_from_freq
+
+        sdm = {'287': ['0', '1', '1', '1', '1', '1', '0']}
+        freq = {
+            '287': {
+                '0700': ['0930', '600'],
+                '1700': None,          # -> 1020..1040
+                '2100': ['0020', '900'], # end < start -> 1260..1460
+            },
+        }
+        self.assertEqual(
+            _schedules_from_freq(freq, sdm),
+            [
+                [62, 420, 570],
+                [62, 1020, 1040],
+                [62, 1260, 1460],
+            ],
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

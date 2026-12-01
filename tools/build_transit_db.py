@@ -103,6 +103,8 @@ def _day_mask_from_service(days: list[Any]) -> int:
 def _schedules_from_freq(
     freq: Any,
     service_day_map: dict[str, list[Any]],
+    *,
+    merge_gap_min: int = 45,
 ) -> list[list[int]]:
     if not isinstance(freq, dict):
         return []
@@ -118,28 +120,35 @@ def _schedules_from_freq(
         day_mask = _day_mask_from_service(days)
         if day_mask == 0:
             continue
-        min_start = 99999
-        max_end = -1
+        segs: list[tuple[int, int]] = []
         for start_str, val in windows.items():
             st = _parse_hhmm(start_str)
             if st is None:
                 continue
             if isinstance(val, list) and val:
                 en = _parse_hhmm(val[0])
+                if en is None:
+                    en = st + 20
+                elif en < st:
+                    en += 1440
             else:
-                en = st
-            if en is None:
-                en = st
-            if st < min_start:
-                min_start = st
-            if en > max_end:
-                max_end = en
-        if max_end < 0 or min_start == 99999:
+                en = st + 20
+            segs.append((st, en))
+        if not segs:
             continue
-        tup = (day_mask, min_start, max_end)
-        if tup not in seen:
-            seen.add(tup)
-            out.append([day_mask, min_start, max_end])
+        segs.sort()
+        merged: list[list[int]] = []
+        for st, en in segs:
+            if merged and st <= merged[-1][1] + merge_gap_min:
+                if en > merged[-1][1]:
+                    merged[-1][1] = en
+            else:
+                merged.append([st, en])
+        for st, en in merged:
+            tup = (day_mask, st, en)
+            if tup not in seen:
+                seen.add(tup)
+                out.append([day_mask, st, en])
     out.sort()
     return out
 
