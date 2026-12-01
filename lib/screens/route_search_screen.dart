@@ -731,7 +731,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             _buildSelectedRouteHeader(context, selected, displayStops, t),
             if (selectedEntry != null && selectedEntry.opposite != null)
               _buildDirectionToggleBar(selectedEntry, selected, t),
-            if (bbiGroups.isNotEmpty) _buildBbiBar(bbiGroups, t),
+            if (bbiGroups.isNotEmpty)
+              _buildBbiBar(context, selected, bbiGroups, t),
             _buildEtaSubBar(selected, displayStops, t),
             Expanded(
               child: _buildStopList(
@@ -778,7 +779,26 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     }
   }
 
-  Widget _buildBbiBar(List<RouteBbiGroup> groups, AppPaletteTokens t) {
+  void _openRouteDetailBbi(BuildContext context, DbRoute r) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RouteDetailScreen(
+          route: r,
+          userGpsLocation: widget.userGpsLocation,
+          onPickPlaceForPlanner: widget.onPickPlaceForPlanner,
+          initialExpandBbi: true,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBbiBar(
+    BuildContext context,
+    DbRoute r,
+    List<RouteBbiGroup> groups,
+    AppPaletteTokens t,
+  ) {
     final totalCount = countDistinctBbiRoutes(groups);
     return Container(
       decoration: BoxDecoration(
@@ -821,14 +841,28 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    _bbiExpanded ? '收起' : '查看',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: t.positive,
+                  if (_bbiExpanded)
+                    Text(
+                      '收起',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: t.positive,
+                      ),
+                    )
+                  else
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: () => _openRouteDetailBbi(context, r),
+                      child: Text(
+                        '查看',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: t.positive,
+                        ),
+                      ),
                     ),
-                  ),
                   Icon(
                     _bbiExpanded ? Icons.expand_less : Icons.expand_more,
                     size: 18,
@@ -890,16 +924,21 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                               },
                             ),
                           if (groups[gi].targets.length > 8)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 3,
-                              ),
-                              child: Text(
-                                '等 ${groups[gi].targets.length - 8} 條',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: t.positive,
+                            InkWell(
+                              borderRadius: BorderRadius.circular(4),
+                              onTap: () => _openRouteDetailBbi(context, r),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 3,
+                                ),
+                                child: Text(
+                                  '等 ${groups[gi].targets.length - 8} 條',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: t.positive,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ),

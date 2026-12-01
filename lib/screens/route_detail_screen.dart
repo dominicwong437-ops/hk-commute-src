@@ -23,6 +23,7 @@ class RouteDetailScreen extends StatefulWidget {
   final String? alightingStopId;
   final String? boardingStopName;
   final String? alightingStopName;
+  final bool initialExpandBbi;
 
   const RouteDetailScreen({
     super.key,
@@ -34,6 +35,7 @@ class RouteDetailScreen extends StatefulWidget {
     this.alightingStopId,
     this.boardingStopName,
     this.alightingStopName,
+    this.initialExpandBbi = false,
   });
 
   static ({LatLng center, double zoom}) resolveInitialMapView(
@@ -121,6 +123,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _locating = false;
   List<LatLng>? _routeGeometry;
   final GlobalKey _boardingStopKey = GlobalKey();
+  final GlobalKey _bbiSectionKey = GlobalKey();
 
   void _loadRouteGeometry() {
     RouteGeometryService.instance.ensureLoaded().then((_) {
@@ -192,8 +195,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     AppPrefs.instance.addListener(_onPrefsChanged);
     _startForegroundPolling();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.initialExpandBbi) {
+        final bbiCtx = _bbiSectionKey.currentContext;
+        if (bbiCtx != null) {
+          Scrollable.ensureVisible(
+            bbiCtx,
+            alignment: 0.0,
+            duration: Duration.zero,
+          );
+          return;
+        }
+      }
       final ctx = _boardingStopKey.currentContext;
-      if (mounted && ctx != null) {
+      if (ctx != null) {
         Scrollable.ensureVisible(ctx, alignment: 0.0, duration: Duration.zero);
       }
     });
@@ -1065,14 +1080,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ),
           ),
 
-          if (bbiItems.isNotEmpty)
-            _buildBbiExpansionSection(context, db, bbiItems),
           const Divider(height: 1),
           Expanded(
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (bbiItems.isNotEmpty) ...[
+                    _buildBbiExpansionSection(context, db, bbiItems),
+                    const Divider(height: 1),
+                  ],
                   for (int i = 0; i < stops.length; i++) ...[
                     if (sectionStartPositions.containsKey(i))
                       Container(
@@ -1141,6 +1158,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         : '點擊展開查閱可轉乘路線、第二程車資及轉車站';
 
     return ExpansionTile(
+      key: _bbiSectionKey,
+      initiallyExpanded: widget.initialExpandBbi,
       dense: true,
       leading: const Icon(
         Icons.swap_horizontal_circle,

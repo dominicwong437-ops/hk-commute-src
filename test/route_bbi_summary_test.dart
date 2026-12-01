@@ -4,10 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/screens/route_detail_screen.dart';
 import 'package:hk_transit_app/screens/route_search_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/bbi_rule_engine.dart';
 import 'package:hk_transit_app/services/hk_gov_api.dart';
 import 'package:hk_transit_app/services/route_bbi_summary.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 DbRoute _fakeRoute(int idx, TransportMode mode, String routeNo, {String bound = 'O'}) {
@@ -517,5 +520,76 @@ void main() {
     expect(tf.focusNode?.hasFocus, isTrue);
     expect(find.text('0 條結果'), findsOneWidget);
     expect(find.byTooltip('清除搜尋'), findsNothing);
+  });
+
+  testWidgets('Tapping 查看 or 等N條 on BBI bar opens RouteDetailScreen with BBI section expanded', (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+      await TransitDatabase.instance.ensureLoaded();
+      await BbiRuleEngine.instance.ensureLoaded();
+    });
+    addTearDown(() async {
+      await tester.runAsync(() => AppPrefs.instance.setEcoDataSaver(false));
+    });
+
+    final db = TransitDatabase.instance;
+    final bbiMap = db.kmbBbi;
+    // Find a KMB route with >8 BBI targets in one group so 等N條 appears too.
+    late DbRoute targetRoute;
+    for (final r in db.routes) {
+      if (r.mode != TransportMode.kmb || r.serviceType != '1') continue;
+      final groups = groupKmbBbiTargets(r.idx, bbiMap, db.routes);
+      if (groups.any((g) => g.targets.length > 8)) {
+        targetRoute = r;
+        break;
+      }
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: (_, _) {},
+            initialQuery: targetRoute.routeNo,
+            initialOperatorFilter: RouteOperatorFilter.kmb,
+            overrideRoutes: db.routes,
+            overrideStops: db.stops,
+            overrideKmbBbi: bbiMap,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    if (find.text('查看').evaluate().isEmpty) {
+      await tester.tap(find.text(targetRoute.routeNo).last);
+      await tester.pump();
+    }
+
+    // 1. Tap 「查看」 directly -> pushes RouteDetailScreen with BBI section expanded
+    expect(find.text('查看'), findsOneWidget);
+    await tester.tap(find.text('查看'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RouteDetailScreen), findsOneWidget);
+    final detail1 = tester.widget<RouteDetailScreen>(find.byType(RouteDetailScreen));
+    expect(detail1.initialExpandBbi, isTrue);
+    expect(find.textContaining('搜尋可轉乘路線'), findsOneWidget);
+
+    // Pop back
+    Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
+    await tester.pumpAndSettle();
+
+    // 2. Tap left side of BBI bar to expand inline, then tap 「等 N 條」 -> pushes RouteDetailScreen with BBI expanded
+    await tester.tap(find.textContaining('轉乘優惠'));
+    await tester.pump();
+    final moreFinder = find.textContaining(RegExp(r'^等 \d+ 條$'));
+    expect(moreFinder, findsWidgets);
+    await tester.tap(moreFinder.first);
+    await tester.pumpAndSettle();
+    expect(find.byType(RouteDetailScreen), findsOneWidget);
+    final detail2 = tester.widget<RouteDetailScreen>(find.byType(RouteDetailScreen));
+    expect(detail2.initialExpandBbi, isTrue);
+    expect(find.textContaining('搜尋可轉乘路線'), findsOneWidget);
   });
 }
