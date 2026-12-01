@@ -783,59 +783,63 @@ class RouteLegTimeline extends StatelessWidget {
     if (catchableEtas.isNotEmpty) {
       final first = catchableEtas.first;
       final rest = catchableEtas.skip(1).toList();
-      final catchLabel = hasLiveWait
-          ? (legMatchedEta == 0
-              ? '趕上即將到站班次'
-              : '趕上 $legMatchedEta 分鐘後班次')
+      final target = legMatchedEta == 0
+          ? '趕上即將到站班次'
+          : '趕上 $legMatchedEta 分鐘後班次';
+      final tightStr = isLegTight ? ' · 時間緊迫' : '';
+      final waitLabel = hasLiveWait
+          ? '實際候車：約 $legLiveWait 分鐘（$target$tightStr）'
           : null;
-      content = Row(
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '即時',
-            style: TextStyle(fontSize: 12, color: tokens.muted),
+          Row(
+            children: [
+              Text(
+                '即時',
+                style: TextStyle(fontSize: 12, color: tokens.muted),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '${first.minutes}',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: tokens.positive,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 2),
+              Text(
+                '分',
+                style: TextStyle(fontSize: 13, color: tokens.muted),
+              ),
+              for (final e in rest) ...[
+                const SizedBox(width: 10),
+                Text(
+                  '${e.minutes}',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
           ),
-          const SizedBox(width: 10),
-          Text(
-            '${first.minutes}',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-              color: tokens.positive,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(width: 2),
-          Text(
-            '分',
-            style: TextStyle(fontSize: 13, color: tokens.muted),
-          ),
-          for (final e in rest) ...[
-            const SizedBox(width: 10),
+          if (waitLabel != null) ...[
+            const SizedBox(height: 4),
             Text(
-              '${e.minutes}',
+              waitLabel,
               style: TextStyle(
-                fontSize: 15,
+                fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: tokens.muted,
+                color: isLegTight ? tokens.warnInk : tokens.positive,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],
-          const Spacer(),
-          if (catchLabel != null)
-            Flexible(
-              child: Text(
-                catchLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: isLegTight ? tokens.warnInk : tokens.positive,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
         ],
       );
     } else {
@@ -851,9 +855,7 @@ class RouteLegTimeline extends StatelessWidget {
             legEstWait ?? RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
         fallback = '即時班次：暫無資料 · 預計候車約 $estWait 分鐘';
       } else {
-        final estWait =
-            legEstWait ?? RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
-        fallback = '預計候車約 $estWait 分鐘（按班次估算）';
+        fallback = '即時班次：尚未載入（按上方「更新即時班次」查詢）';
       }
       content = Text(
         fallback,
