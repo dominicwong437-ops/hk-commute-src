@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_strings.dart';
-import '../models/transit_models.dart';
 import '../services/mtr_status_service.dart';
 import '../services/traffic_news_service.dart';
 import '../theme/app_tokens.dart';
