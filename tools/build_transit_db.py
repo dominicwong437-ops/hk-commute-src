@@ -284,10 +284,27 @@ def _normalize_fares(
     return fares, warning_reason
 
 
+def _norm_route_no(route_no: str) -> str:
+    return str(route_no).strip().rstrip('*')
+
+
+def _norm_stop_id_for_overlap(op_code: int, stop_id: str) -> str:
+    s = str(stop_id)
+    if op_code == 8 and s.startswith('NLB_'):
+        return s[4:]
+    if op_code == 10 and s.startswith('FERRY_'):
+        return s[6:]
+    if op_code == 6 and s.startswith('LR') and s[2:].isdigit():
+        return f'LR{int(s[2:])}'
+    return s
+
+
 def remap_kmb_bbi(
     old_kmb_bbi: dict[str, dict[str, str]],
     old_routes: list[list[Any]],
     new_routes: list[list[Any]],
+    *,
+    in_place_indices: set[int] | None = None,
 ) -> tuple[dict[str, dict[str, str]], int]:
     """Remaps kmbBbi route indices via stable route keys. Returns (remapped, unmapped_count)."""
     old_idx_to_key = {i: stable_route_key(r) for i, r in enumerate(old_routes)}
@@ -303,6 +320,8 @@ def remap_kmb_bbi(
             old_idx = int(old_idx_str)
         except ValueError:
             return None
+        if in_place_indices is not None and old_idx in in_place_indices and 0 <= old_idx < len(new_routes):
+            return old_idx
         key = old_idx_to_key.get(old_idx)
         if key is None:
             return None
@@ -329,8 +348,12 @@ def remap_kmb_bbi(
     return remapped, unmapped
 
 
-def verify_prefix_identity(base: dict[str, Any], out: dict[str, Any]) -> None:
-    """Fails if any base stop or route index maps to a different stable key in out."""
+def verify_prefix_identity(
+    base: dict[str, Any],
+    out: dict[str, Any],
+    fallback_key_map: dict[int, tuple[tuple[int, str, str, str, str], tuple[int, str, str, str, str]]] | None = None,
+) -> None:
+    """Fails if any base stop or route index maps to an unexpected/reordered key in out."""
     base_stops = base.get('stops') or []
     out_stops = out.get('stops') or []
     if len(out_stops) < len(base_stops):
@@ -355,11 +378,21 @@ def verify_prefix_identity(base: dict[str, Any], out: dict[str, Any]) -> None:
     for idx, br in enumerate(base_routes):
         out_key = stable_route_key(out_routes[idx])
         base_key = stable_route_key(br)
-        if out_key != base_key:
-            raise ValueError(
-                f'Route prefix identity mismatch at idx {idx}: '
-                f'base={base_key!r} != out={out_key!r}',
-            )
+        if out_key == base_key:
+            continue
+        if fallback_key_map is not None and idx in fallback_key_map:
+            fb_old_key, fb_new_key = fallback_key_map[idx]
+            if (
+                fb_old_key == base_key
+                and fb_new_key == out_key
+                and fb_old_key[0] == fb_new_key[0]
+                and _norm_route_no(fb_old_key[1]) == _norm_route_no(fb_new_key[1])
+            ):
+                continue
+        raise ValueError(
+            f'Route prefix identity mismatch at idx {idx}: '
+            f'base={base_key!r} != out={out_key!r}',
+        )
 
 
 def build_db(
@@ -367,7 +400,7 @@ def build_db(
     base: dict[str, Any],
     *,
     include_headway: bool = True,
-) -> tuple[dict[str, Any], dict[str, int]]:
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Builds the index-stable hk_transit_db dict from hkbus JSON + base .bin."""
     base_stops = base['stops']
     base_routes = base['routes']
@@ -375,21 +408,24 @@ def build_db(
 
     base_indices_by_key: dict[tuple[int, str, str, str, str], list[int]] = {}
     base_by_4key: dict[tuple[int, str, str, str], list[Any]] = {}
+    base_norm_stop_sets: list[set[str]] = []
     for idx, r in enumerate(base_routes):
         base_indices_by_key.setdefault(stable_route_key(r), []).append(idx)
         base_by_4key.setdefault((int(r[0]), str(r[1]), str(r[2]), str(r[3])), r)
+        op_i = int(r[0])
+        base_norm_stop_sets.append({
+            _norm_stop_id_for_overlap(op_i, str(base_stops[s_idx][0]))
+            for s_idx in r[7]
+            if 0 <= s_idx < len(base_stops)
+        })
 
     hb_stops = hb.get('stopList', {})
     hb_sdm = hb.get('serviceDayMap', {})
     hb_routes = hb.get('routeList', {})
 
-    # Collect route updates for base indices and brand-new route candidates
-    matched_base_slots: dict[int, tuple[list[Any], list[str]]] = {}
-    new_routes_tmp: list[tuple[list[Any], list[str]]] = []
+    # Collect valid deterministic candidate entries from hkbus
+    hb_candidates: list[dict[str, Any]] = []
     seen_keys: set[tuple[int, str, str, str, str]] = set()
-    fare_warnings: list[tuple[tuple[int, str, str, str, str], str]] = []
-    new_routes_no_base_no_data = 0
-
     for _, v in sorted(hb_routes.items(), key=lambda kv: kv[0]):
         co = v.get('co') or []
         if not co:
@@ -417,30 +453,144 @@ def build_db(
             continue
         seen_keys.add(skey)
 
-        orig_zh = str((v.get('orig') or {}).get('zh') or '')
-        dest_zh = str((v.get('dest') or {}).get('zh') or '')
+        hb_candidates.append({
+            'skey': skey,
+            'op_code': op_code,
+            'route_no': route_no,
+            'norm_route_no': _norm_route_no(route_no),
+            'bound': bound,
+            'service_type': service_type,
+            'gtfs_id': gtfs_id,
+            'orig_zh': str((v.get('orig') or {}).get('zh') or ''),
+            'dest_zh': str((v.get('dest') or {}).get('zh') or ''),
+            'stop_ids': stop_ids,
+            'norm_stop_set': {_norm_stop_id_for_overlap(op_code, sid) for sid in stop_ids},
+            'raw': v,
+        })
 
-        candidate_slots = [
-            idx for idx in base_indices_by_key.get(skey, ())
-            if idx not in matched_base_slots
+    # Ordered one-to-one matching:
+    #   Pass 1: primary stable key (op, routeNo, bound, serviceType, gtfsId)
+    #   Pass 2 (rule a): op + routeNo(normalized '*') + bound + origZh + destZh
+    #   Pass 3 (rule b): op + routeNo(normalized '*') + stop-id overlap >= 70%
+    base_to_hb: dict[int, int] = {}
+    matched_hb: set[int] = set()
+    fallback_key_map: dict[int, tuple[tuple[int, str, str, str, str], tuple[int, str, str, str, str]]] = {}
+    fallback_a_by_op: dict[int, int] = {}
+    fallback_b_by_op: dict[int, int] = {}
+
+    for hi, cand in enumerate(hb_candidates):
+        c_slots = [
+            idx for idx in base_indices_by_key.get(cand['skey'], ())
+            if idx not in base_to_hb
         ]
-        chosen_slot: int | None = None
-        if candidate_slots:
-            if len(candidate_slots) == 1:
-                chosen_slot = candidate_slots[0]
-            else:
-                for idx in candidate_slots:
-                    br = base_routes[idx]
-                    if str(br[4]) == orig_zh and str(br[5]) == dest_zh:
-                        chosen_slot = idx
+        if not c_slots:
+            continue
+        chosen: int | None = None
+        if len(c_slots) == 1:
+            chosen = c_slots[0]
+        else:
+            for idx in c_slots:
+                br = base_routes[idx]
+                if str(br[4]) == cand['orig_zh'] and str(br[5]) == cand['dest_zh']:
+                    chosen = idx
+                    break
+            if chosen is None:
+                for idx in c_slots:
+                    if len(base_routes[idx][7]) == len(cand['stop_ids']):
+                        chosen = idx
                         break
-                if chosen_slot is None:
-                    for idx in candidate_slots:
-                        if len(base_routes[idx][7]) == len(stop_ids):
-                            chosen_slot = idx
-                            break
-                if chosen_slot is None:
-                    chosen_slot = candidate_slots[0]
+            if chosen is None:
+                chosen = c_slots[0]
+        base_to_hb[chosen] = hi
+        matched_hb.add(hi)
+
+    # Index unmatched base routes by (op, norm_route_no, bound, orig_zh, dest_zh) and (op, norm_route_no)
+    unmatched_by_a_key: dict[tuple[int, str, str, str, str], list[int]] = {}
+    unmatched_by_op_rno: dict[tuple[int, str], list[int]] = {}
+    for idx, br in enumerate(base_routes):
+        if idx in base_to_hb:
+            continue
+        op_i = int(br[0])
+        nrno_i = _norm_route_no(str(br[1]))
+        unmatched_by_a_key.setdefault(
+            (op_i, nrno_i, str(br[2]), str(br[4]), str(br[5])),
+            [],
+        ).append(idx)
+        unmatched_by_op_rno.setdefault((op_i, nrno_i), []).append(idx)
+
+    # Pass 2: Fallback (a) op + norm(routeNo) + bound + orig/dest names
+    for hi, cand in enumerate(hb_candidates):
+        if hi in matched_hb:
+            continue
+        a_key = (
+            cand['op_code'],
+            cand['norm_route_no'],
+            cand['bound'],
+            cand['orig_zh'],
+            cand['dest_zh'],
+        )
+        c_slots = [idx for idx in unmatched_by_a_key.get(a_key, ()) if idx not in base_to_hb]
+        if not c_slots:
+            continue
+        # Prefer exact routeNo, then matching stop count, then lowest base index
+        c_slots.sort(
+            key=lambda idx: (
+                0 if str(base_routes[idx][1]) == cand['route_no'] else 1,
+                0 if len(base_routes[idx][7]) == len(cand['stop_ids']) else 1,
+                idx,
+            )
+        )
+        chosen = c_slots[0]
+        base_to_hb[chosen] = hi
+        matched_hb.add(hi)
+        fallback_key_map[chosen] = (stable_route_key(base_routes[chosen]), cand['skey'])
+        fallback_a_by_op[cand['op_code']] = fallback_a_by_op.get(cand['op_code'], 0) + 1
+
+    # Pass 3: Fallback (b) op + norm(routeNo) + stop-id overlap >= 70%
+    for hi, cand in enumerate(hb_candidates):
+        if hi in matched_hb:
+            continue
+        nset = cand['norm_stop_set']
+        if not nset:
+            continue
+        best: tuple[tuple[float, int, int, int], int] | None = None
+        for idx in unmatched_by_op_rno.get((cand['op_code'], cand['norm_route_no']), ()):
+            if idx in base_to_hb:
+                continue
+            bset = base_norm_stop_sets[idx]
+            if not bset:
+                continue
+            ov = len(nset & bset) / max(len(nset), len(bset))
+            if ov >= 0.70:
+                score = (
+                    ov,
+                    1 if str(base_routes[idx][2]) == cand['bound'] else 0,
+                    1 if str(base_routes[idx][1]) == cand['route_no'] else 0,
+                    -idx,
+                )
+                if best is None or score > best[0]:
+                    best = (score, idx)
+        if best is None:
+            continue
+        chosen = best[1]
+        base_to_hb[chosen] = hi
+        matched_hb.add(hi)
+        fallback_key_map[chosen] = (stable_route_key(base_routes[chosen]), cand['skey'])
+        fallback_b_by_op[cand['op_code']] = fallback_b_by_op.get(cand['op_code'], 0) + 1
+
+    fare_warnings: list[tuple[tuple[int, str, str, str, str], str]] = []
+    new_routes_no_base_no_data = 0
+
+    def _build_route_rec(cand: dict[str, Any], chosen_slot: int | None) -> tuple[list[Any], list[str]]:
+        nonlocal new_routes_no_base_no_data
+        v = cand['raw']
+        op_code = cand['op_code']
+        route_no = cand['route_no']
+        bound = cand['bound']
+        service_type = cand['service_type']
+        gtfs_id = cand['gtfs_id']
+        stop_ids = cand['stop_ids']
+        skey = cand['skey']
 
         base_skey_match = base_routes[chosen_slot] if chosen_slot is not None else None
         base_match = base_skey_match or base_by_4key.get((op_code, route_no, bound, service_type))
@@ -479,25 +629,22 @@ def build_db(
             route_no,
             bound,
             service_type,
-            orig_zh,
-            dest_zh,
+            cand['orig_zh'],
+            cand['dest_zh'],
             jt_min,
             [],  # stopIndices filled after stop indexing
             fares,
             gtfs_id,
             schedules,
         ]
-        if chosen_slot is not None:
-            matched_base_slots[chosen_slot] = (route_rec, stop_ids)
-        else:
-            new_routes_tmp.append((route_rec, stop_ids))
+        return route_rec, stop_ids
 
     # Keep all base routes at exact original indices; absent/stale routes stay in place
     ordered_routes_tmp: list[tuple[list[Any], list[str]]] = []
     stale_routes_count = 0
     for idx, r in enumerate(base_routes):
-        if idx in matched_base_slots:
-            ordered_routes_tmp.append(matched_base_slots[idx])
+        if idx in base_to_hb:
+            ordered_routes_tmp.append(_build_route_rec(hb_candidates[base_to_hb[idx]], idx))
             continue
         stale_routes_count += 1
         stop_ids = [str(base_stops[s_idx][0]) for s_idx in r[7] if 0 <= s_idx < len(base_stops)]
@@ -518,6 +665,11 @@ def build_db(
         ordered_routes_tmp.append((route_rec, stop_ids))
 
     # Append brand-new routes in deterministic order after the base prefix
+    new_routes_tmp = [
+        _build_route_rec(cand, None)
+        for hi, cand in enumerate(hb_candidates)
+        if hi not in matched_hb
+    ]
     new_routes_tmp.sort(
         key=lambda item: (
             str(item[0][1]),
@@ -586,6 +738,7 @@ def build_db(
         base.get('kmbBbi', {}),
         base_routes,
         final_routes,
+        in_place_indices=set(range(len(base_routes))),
     )
 
     out = {
@@ -595,7 +748,7 @@ def build_db(
         'kmbBbi': remapped_bbi,
         'holidays': base.get('holidays', []),
     }
-    verify_prefix_identity(base, out)
+    verify_prefix_identity(base, out, fallback_key_map=fallback_key_map)
 
     disallowed_zero_fares = find_disallowed_zero_fare_routes(final_routes)
     stats = {
@@ -605,6 +758,10 @@ def build_db(
         'stale_stops': stale_stops_count,
         'new_routes': len(new_routes_tmp),
         'new_stops': len(new_stop_ids),
+        'fallback_a_count': sum(fallback_a_by_op.values()),
+        'fallback_b_count': sum(fallback_b_by_op.values()),
+        'fallback_a_by_op': dict(sorted(fallback_a_by_op.items())),
+        'fallback_b_by_op': dict(sorted(fallback_b_by_op.items())),
         'preserved_routes': stale_routes_count,
         'kmb_bbi_routes': len(remapped_bbi),
         'unmapped_bbi_rules': unmapped_bbi,

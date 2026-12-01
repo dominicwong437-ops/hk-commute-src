@@ -148,6 +148,79 @@ class BuildTransitDbTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_prefix_identity(base, bad_routes)
 
+    def test_fallback_a_in_place_star_suffix_and_gtfs_refresh(self):
+        hb, base = self._sample_inputs()
+        # Base slot 2: LRT 506P with empty gtfsId and real fare 5.0
+        # Base slot 3: NLB 1 with internal gtfsId '1' and serviceType '1'
+        base['stops'].extend([
+            ['NLB_1', '梅窩', 'Mui Wo', 22.26, 114.00, 128],
+            ['NLB_2', '大澳', 'Tai O', 22.25, 113.86, 128],
+        ])
+        base['routes'].extend([
+            [6, '506P', 'O', '1', '站A', '站B', 15, [1, 0], [5.0], '', []],
+            [8, '1', 'O', '1', '梅窩', '大澳', 45, [2, 3], [11.0], '1', []],
+        ])
+        hb['stopList']['1'] = {'location': {'lat': 22.26, 'lng': 114.00}, 'name': {'zh': '梅窩', 'en': 'Mui Wo'}}
+        hb['stopList']['2'] = {'location': {'lat': 22.25, 'lng': 113.86}, 'name': {'zh': '大澳', 'en': 'Tai O'}}
+        hb['routeList']['506P'] = {
+            'co': ['lightRail'], 'route': '506P*', 'bound': {'lightRail': 'O'}, 'serviceType': '1',
+            'orig': {'zh': '站A', 'en': 'A'}, 'dest': {'zh': '站B', 'en': 'B'},
+            'jt': 15, 'gtfsId': None, 'stops': {'lightRail': ['ST_A', 'ST_B']},
+            'fares': [], 'freq': {},
+        }
+        hb['routeList']['NLB1'] = {
+            'co': ['nlb'], 'route': '1', 'bound': {'nlb': 'O'}, 'serviceType': '2',
+            'orig': {'zh': '梅窩', 'en': 'Mui Wo'}, 'dest': {'zh': '大澳', 'en': 'Tai O'},
+            'jt': 45, 'gtfsId': '1723', 'stops': {'nlb': ['1', '2']},
+            'fares': ['11.8'], 'freq': {},
+        }
+        out, stats = build_db(hb, base)
+        self.assertEqual(len(out['routes']), 4)  # updated in-place, nothing appended
+        self.assertEqual(stats['stale_routes'], 0)
+        self.assertEqual(stats['new_routes'], 0)
+        self.assertEqual(stats['fallback_a_count'], 2)
+        self.assertEqual(stats['fallback_a_by_op'], {6: 1, 8: 1})
+        self.assertEqual(out['routes'][2][1], '506P*')
+        self.assertEqual(out['routes'][2][8], [5.0])  # base fare repaired into in-place slot
+        self.assertEqual(out['routes'][3][3], '2')
+        self.assertEqual(out['routes'][3][9], '1723')  # gtfsId refreshed in place
+
+    def test_fallback_b_stop_overlap_and_reorder_guard(self):
+        from build_transit_db import stable_route_key, verify_prefix_identity
+
+        hb, base = self._sample_inputs()
+        base['stops'].extend([
+            ['NLB_10', '站10', 'S10', 22.26, 114.00, 128],
+            ['NLB_11', '站11', 'S11', 22.25, 113.95, 128],
+            ['NLB_12', '站12', 'S12', 22.25, 113.90, 128],
+            ['NLB_13', '站13', 'S13', 22.25, 113.86, 128],
+        ])
+        base['routes'].append(
+            [8, '3M', 'O', '1', '舊起點', '舊終點', 40, [2, 3, 4, 5], [10.0], '7', []],
+        )
+        for sid in ('10', '11', '12', '13', '14'):
+            hb['stopList'][sid] = {'location': {'lat': 22.25, 'lng': 113.9}, 'name': {'zh': sid, 'en': sid}}
+        # Different bound ('I' vs 'O') and changed orig/dest -> (a) skips, (b) matches with 4/5 = 80% overlap
+        hb['routeList']['NLB3M'] = {
+            'co': ['nlb'], 'route': '3M', 'bound': {'nlb': 'I'}, 'serviceType': '2',
+            'orig': {'zh': '新起點', 'en': 'NewOrig'}, 'dest': {'zh': '新終點', 'en': 'NewDest'},
+            'jt': 40, 'gtfsId': '1732', 'stops': {'nlb': ['10', '11', '12', '13', '14']},
+            'fares': ['12.0'], 'freq': {},
+        }
+        out, stats = build_db(hb, base)
+        self.assertEqual(len(out['routes']), 3)
+        self.assertEqual(stats['fallback_a_count'], 0)
+        self.assertEqual(stats['fallback_b_count'], 1)
+        self.assertEqual(stats['fallback_b_by_op'], {8: 1})
+        self.assertEqual(out['routes'][2][9], '1732')
+
+        # Even with fallback_key_map allowing idx 2's refresh, swapping idx 0 and idx 2 must still fail
+        fb_map = {2: (stable_route_key(base['routes'][2]), stable_route_key(out['routes'][2]))}
+        verify_prefix_identity(base, out, fallback_key_map=fb_map)
+        swapped = {**out, 'routes': [out['routes'][2], out['routes'][1], out['routes'][0]]}
+        with self.assertRaises(ValueError):
+            verify_prefix_identity(base, swapped, fallback_key_map=fb_map)
+
     def test_fare_compaction_and_fare_fixes(self):
         hb, base = self._sample_inputs()
         # Non-uniform stays full length; uniform compacts to [fare]; FARE_UPDATES overrides stale fare
