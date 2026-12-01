@@ -176,17 +176,58 @@ def _schedules_from_freq(
     return out
 
 
+ZERO_FARE_ALLOWLIST = frozenset({
+    # Free cemetery / mall shuttle routes
+    (8, '34S', 'O', '5', '71'),
+    (8, '7S', 'O', '5', '70'),
+    (8, '7S', 'O', '5', '72'),
+    (4, '15A', 'O', '2', '2006612'),
+    (4, '15A', 'I', '3', '2006612'),
+    # Unpriced hkbus-only special variants with no base .bin match
+    (6, '506P*', 'O', '1', ''),
+    (6, '507P*', 'O', '1', ''),
+    (6, '610P*', 'O', '1', ''),
+    (6, '720*', 'O', '1', ''),
+    (6, '751*', 'O', '1', ''),
+    (10, 'KF4', 'O', '1', ''),
+    (10, 'KF4', 'I', '1', ''),
+})
+
+
+def find_disallowed_zero_fare_routes(routes: list[list[Any]]) -> list[tuple[int, str, str, str, str]]:
+    """Returns stable keys of routes ending with all-zero/empty fares not in allowlist."""
+    bad: list[tuple[int, str, str, str, str]] = []
+    for r in routes:
+        op_code = int(r[0])
+        if op_code == 2:
+            # MTR uses mtrFares OD matrix; r[8] is intentionally [].
+            continue
+        fares = r[8]
+        if not fares or all(float(x) == 0.0 for x in fares):
+            key = stable_route_key(r)
+            if key not in ZERO_FARE_ALLOWLIST:
+                bad.append(key)
+    return bad
+
+
 def _normalize_fares(
     raw_fares: Any,
     stop_count: int,
     *,
+    op_code: int = 0,
     gtfs_id: str = '',
     bound: str = '',
-) -> list[float]:
+    base_route: list[Any] | None = None,
+) -> tuple[list[float], str | None]:
     if stop_count <= 0:
-        return []
+        return [], None
+    has_raw = isinstance(raw_fares, list) and len(raw_fares) > 0
+    if op_code == 2 and not has_raw:
+        # MTR routes store fares in mtrFares OD table, keeping r[8] = [].
+        return [], None
+
     fares: list[float] = []
-    if isinstance(raw_fares, list):
+    if has_raw:
         for f in raw_fares:
             try:
                 fares.append(round(float(f), 2))
@@ -197,6 +238,30 @@ def _normalize_fares(
     while len(fares) < stop_count:
         fares.append(fares[-1])
     fares = fares[:stop_count]
+
+    # Repair step: ONLY when a value is 0.0 / empty
+    if any(f == 0.0 for f in fares):
+        # Priority 1: base .bin fare for the same stable route key (same stop count)
+        if base_route is not None and len(base_route[7]) == stop_count:
+            base_fares = base_route[8] or []
+            if len(base_fares) == stop_count:
+                for i, f in enumerate(fares):
+                    if f == 0.0 and float(base_fares[i]) > 0.0:
+                        fares[i] = round(float(base_fares[i]), 2)
+            elif len(base_fares) == 1 and float(base_fares[0]) > 0.0:
+                bf = round(float(base_fares[0]), 2)
+                for i, f in enumerate(fares):
+                    if f == 0.0:
+                        fares[i] = bf
+
+        # Priority 2: forward-fill non-zero fare within route
+        last_nz = 0.0
+        for i, f in enumerate(fares):
+            if f > 0.0:
+                last_nz = f
+            elif last_nz > 0.0:
+                fares[i] = last_nz
+
     fixed = FARE_UPDATES.get((gtfs_id, bound))
     if fixed is not None:
         cur_max = max(fares)
@@ -204,9 +269,19 @@ def _normalize_fares(
             fares = [fixed if abs(x - cur_max) < 0.001 else x for x in fares]
             if max(fares) < fixed:
                 fares[0] = fixed
+
+    warning_reason: str | None = None
+    if any(f == 0.0 for f in fares):
+        if base_route is None and not has_raw:
+            warning_reason = 'new_route_no_base_no_data'
+        elif base_route is None:
+            warning_reason = 'new_route_zero_fare'
+        else:
+            warning_reason = 'unresolved_zero_fare'
+
     if len(set(fares)) == 1:
-        return [fares[0]]
-    return fares
+        return [fares[0]], warning_reason
+    return fares, warning_reason
 
 
 def remap_kmb_bbi(
@@ -275,6 +350,8 @@ def build_db(
     # Collect raw route candidates from hkbus
     built_routes_tmp: list[tuple[list[Any], list[str]]] = []
     seen_keys: set[tuple[int, str, str, str, str]] = set()
+    fare_warnings: list[tuple[tuple[int, str, str, str, str], str]] = []
+    new_routes_no_base_no_data = 0
 
     for _, v in sorted(hb_routes.items(), key=lambda kv: kv[0]):
         co = v.get('co') or []
@@ -306,7 +383,8 @@ def build_db(
         orig_zh = str((v.get('orig') or {}).get('zh') or '')
         dest_zh = str((v.get('dest') or {}).get('zh') or '')
         jt_val = v.get('jt')
-        base_match = base_by_key.get(skey) or base_by_4key.get((op_code, route_no, bound, service_type))
+        base_skey_match = base_by_key.get(skey)
+        base_match = base_skey_match or base_by_4key.get((op_code, route_no, bound, service_type))
         if isinstance(jt_val, (int, float)) and jt_val > 0:
             jt_min = int(round(jt_val))
         elif isinstance(jt_val, str) and jt_val.isdigit() and int(jt_val) > 0:
@@ -316,12 +394,18 @@ def build_db(
         else:
             jt_min = 0
 
-        fares = _normalize_fares(
+        fares, fare_warn = _normalize_fares(
             v.get('fares'),
             len(stop_ids),
+            op_code=op_code,
             gtfs_id=gtfs_id,
             bound=bound,
+            base_route=base_skey_match,
         )
+        if fare_warn is not None:
+            fare_warnings.append((skey, fare_warn))
+            if fare_warn == 'new_route_no_base_no_data':
+                new_routes_no_base_no_data += 1
         schedules = _schedules_from_freq(
             v.get('freq'),
             hb_sdm,
@@ -442,12 +526,17 @@ def build_db(
         'kmbBbi': remapped_bbi,
         'holidays': base.get('holidays', []),
     }
+    disallowed_zero_fares = find_disallowed_zero_fare_routes(final_routes)
     stats = {
         'stops': len(final_stops),
         'routes': len(final_routes),
         'preserved_routes': preserved_count,
         'kmb_bbi_routes': len(remapped_bbi),
         'unmapped_bbi_rules': unmapped_bbi,
+        'fare_warnings_count': len(fare_warnings),
+        'new_routes_no_base_no_data': new_routes_no_base_no_data,
+        'fare_warnings': fare_warnings,
+        'disallowed_zero_fares': disallowed_zero_fares,
     }
     return out, stats
 
@@ -486,8 +575,22 @@ def main() -> int:
     hb = json.loads(hb_path.read_text(encoding='utf-8'))
     base = json.loads(gzip.decompress(Path(args.base).read_bytes()))
     out_data, stats = build_db(hb, base, include_headway=not args.no_headway)
+    if stats['fare_warnings']:
+        print(
+            f"Fare warnings ({stats['fare_warnings_count']}, "
+            f"new_no_base_no_data={stats['new_routes_no_base_no_data']}):",
+        )
+        for wk, reason in stats['fare_warnings']:
+            print(f'  WARN {wk}: {reason}')
+    if stats['disallowed_zero_fares']:
+        print('ERROR: routes with all-zero fares not in ZERO_FARE_ALLOWLIST:', file=sys.stderr)
+        for dk in stats['disallowed_zero_fares']:
+            print(f'  {dk}', file=sys.stderr)
+        return 3
+
     write_deterministic_bin(out_data, out_path)
-    print(f'Wrote {out_path}: {stats}')
+    summary = {k: v for k, v in stats.items() if k != 'fare_warnings'}
+    print(f'Wrote {out_path}: {summary}')
     return 0
 
 

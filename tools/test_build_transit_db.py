@@ -169,6 +169,66 @@ class BuildTransitDbTest(unittest.TestCase):
             ],
         )
 
+    def test_fare_repair_priority_warnings_and_guard(self):
+        import json
+        import subprocess
+        import sys
+
+        from build_transit_db import find_disallowed_zero_fare_routes
+
+        hb, base = self._sample_inputs()
+        # Route '1' matches base route (0,'1','O','1','1001'): base fares [5.8, 5.8], hb has trailing 0 -> base repairs it
+        hb['routeList']['1+1+A+B']['fares'] = ['0', '0']
+        # Route '2' matches base (0,'2','O','1','1002') with base [6.2, 6.2], test forward-fill on a new route '3'
+        hb['routeList']['3+1+A+B'] = {
+            'co': ['kmb'],
+            'route': '3',
+            'bound': {'kmb': 'O'},
+            'serviceType': '1',
+            'orig': {'zh': '站A', 'en': 'A'},
+            'dest': {'zh': '站B', 'en': 'B'},
+            'gtfsId': '1003',
+            'stops': {'kmb': ['ST_A', 'ST_B']},
+            'fares': ['7.5', '0'],
+            'freq': {},
+        }
+        # New route '4' with no base and empty fares -> warning + guard flags it
+        hb['routeList']['4+1+A+B'] = {
+            'co': ['kmb'],
+            'route': '4',
+            'bound': {'kmb': 'O'},
+            'serviceType': '1',
+            'orig': {'zh': '站A', 'en': 'A'},
+            'dest': {'zh': '站B', 'en': 'B'},
+            'gtfsId': '1004',
+            'stops': {'kmb': ['ST_A', 'ST_B']},
+            'fares': [],
+            'freq': {},
+        }
+        out, stats = build_db(hb, base)
+        by_no = {r[1]: r for r in out['routes']}
+        self.assertEqual(by_no['1'][8], [5.8])  # repaired from base & compacted
+        self.assertEqual(by_no['3'][8], [7.5])  # forward-filled & compacted
+        self.assertEqual(stats['new_routes_no_base_no_data'], 1)
+        self.assertEqual(len(stats['fare_warnings']), 1)
+        self.assertEqual(find_disallowed_zero_fare_routes(out['routes']), [(0, '4', 'O', '1', '1004')])
+
+        # CLI exits non-zero when disallowed all-zero fare route exists
+        import gzip
+        with tempfile.TemporaryDirectory() as tmp:
+            hb_p = Path(tmp) / 'hb.json'
+            base_p = Path(tmp) / 'base.bin'
+            out_p = Path(tmp) / 'out.bin'
+            hb_p.write_text(json.dumps(hb), encoding='utf-8')
+            base_p.write_bytes(gzip.compress(json.dumps(base).encode('utf-8')))
+            proc = subprocess.run(
+                [sys.executable, 'tools/build_transit_db.py', '--hb', str(hb_p), '--base', str(base_p), '--out', str(out_p)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertFalse(out_p.exists())
+
 
 if __name__ == '__main__':
     unittest.main()
