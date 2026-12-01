@@ -721,7 +721,7 @@ class DbRoute {
     final running = isOperatingAt(hkTime, holidays);
     final range = serviceHoursRange;
     if (running) {
-      return '服務中 · $range · ${estimatedHeadway(hkTime)}';
+      return '服務中 · $range · ${estimatedHeadway(hkTime)}（估算）';
     }
     return '現已收車 · 頭班車 $firstDepartureStr（$range）';
   }
