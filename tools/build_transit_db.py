@@ -552,26 +552,44 @@ def build_db(
         fallback_key_map[chosen] = (stable_route_key(base_routes[chosen]), cand['skey'])
         fallback_a_by_op[cand['op_code']] = fallback_a_by_op.get(cand['op_code'], 0) + 1
 
-    # Pass 3: Fallback (c) op + non-empty gtfsId + normalized stop-id overlap >= 70%, ignoring routeNo
+    # Pass 3: Fallback (c) op + non-empty gtfsId + bound + normalized stop-id overlap >= 70%, ignoring routeNo
     for hi, cand in enumerate(hb_candidates):
         if hi in matched_hb or not cand['gtfs_id']:
             continue
         nset = cand['norm_stop_set']
-        if not nset:
+        src_sids = cand['stop_ids']
+        if not nset or not src_sids:
             continue
-        best: tuple[tuple[int, float, int, int], int] | None = None
-        for idx in unmatched_by_op_gtfs.get((cand['op_code'], cand['gtfs_id']), ()):
+        op_c = cand['op_code']
+        c_bound = cand['bound']
+        src_norm_seq = [_norm_stop_id_for_overlap(op_c, s) for s in src_sids]
+        q_len = max(1, (len(src_norm_seq) + 3) // 4)
+        src_head = set(src_norm_seq[:q_len])
+        src_tail = set(src_norm_seq[-q_len:])
+        best: tuple[tuple[float, int, int], int] | None = None
+        for idx in unmatched_by_op_gtfs.get((op_c, cand['gtfs_id']), ()):
             if idx in base_to_hb:
                 continue
+            br = base_routes[idx]
+            b_bound = str(br[2])
+            if b_bound != c_bound:
+                continue
+            b_stop_indices = [si for si in br[7] if 0 <= si < len(base_stops)]
+            if not b_stop_indices:
+                continue
+            if b_bound in ('', 'O') and c_bound in ('', 'O'):
+                b_first = _norm_stop_id_for_overlap(op_c, str(base_stops[b_stop_indices[0]][0]))
+                b_last = _norm_stop_id_for_overlap(op_c, str(base_stops[b_stop_indices[-1]][0]))
+                if b_first not in src_head or b_last not in src_tail:
+                    continue
             bset = base_norm_stop_sets[idx]
             if not bset:
                 continue
             ov = len(nset & bset) / max(len(nset), len(bset))
             if ov >= 0.70:
                 score = (
-                    1 if str(base_routes[idx][2]) == cand['bound'] else 0,
                     ov,
-                    1 if str(base_routes[idx][4]) == cand['orig_zh'] else 0,
+                    1 if str(br[4]) == cand['orig_zh'] else 0,
                     -idx,
                 )
                 if best is None or score > best[0]:
@@ -582,7 +600,7 @@ def build_db(
         base_to_hb[chosen] = hi
         matched_hb.add(hi)
         fallback_key_map[chosen] = (stable_route_key(base_routes[chosen]), cand['skey'])
-        fallback_c_by_op[cand['op_code']] = fallback_c_by_op.get(cand['op_code'], 0) + 1
+        fallback_c_by_op[op_c] = fallback_c_by_op.get(op_c, 0) + 1
 
     # Pass 4: Fallback (b) op + norm(routeNo) + stop-id overlap >= 70%
     for hi, cand in enumerate(hb_candidates):

@@ -262,6 +262,51 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(out['routes'][3][1], '新興海傍街長-民光街中環五')
         self.assertEqual(out['routes'][3][2], 'I')
 
+    def test_fallback_c_bound_and_direction_guard_7000010(self):
+        hb, base = self._sample_inputs()
+        base['stops'].extend([
+            ['FERRY_101109', '坪洲碼頭', 'Peng Chau', 22.285, 114.039, 512],
+            ['FERRY_101107', '梅窩碼頭', 'Mui Wo', 22.265, 114.001, 512],
+            ['FERRY_101101', '長洲碼頭', 'Cheung Chau', 22.208, 114.027, 512],
+        ])
+        # Base has only O-bound 7000010 (Peng Chau -> Mui Wo) and O-bound 7000099 (Mui Wo -> Cheung Chau)
+        base['routes'].extend([
+            [10, '露坪街坪洲-大嶼山梅窩路', 'O', '1', '坪洲', '梅窩', 20, [2, 3], [14.0], '7000010', []],
+            [10, '梅窩-長洲', 'O', '1', '梅窩', '長洲', 30, [3, 4], [14.0], '7000099', []],
+        ])
+        hb['stopList']['101109'] = {'location': {'lat': 22.285, 'lng': 114.039}, 'name': {'zh': '坪洲', 'en': 'Peng Chau'}}
+        hb['stopList']['101107'] = {'location': {'lat': 22.265, 'lng': 114.001}, 'name': {'zh': '梅窩', 'en': 'Mui Wo'}}
+        hb['stopList']['101101'] = {'location': {'lat': 22.208, 'lng': 114.027}, 'name': {'zh': '長洲', 'en': 'Cheung Chau'}}
+        # IIMUWPEC (I) sorts before IIPECMUW (O), but must NOT steal O-bound base idx 2.
+        # IIPECMUW (O) matches idx 2; IIMUWPEC (I) becomes a new appended route.
+        hb['routeList']['IIMUWPEC'] = {
+            'co': ['sunferry'], 'route': 'IIMUWPEC', 'bound': {'sunferry': 'I'}, 'serviceType': '1',
+            'orig': {'zh': '梅窩', 'en': 'Mui Wo'}, 'dest': {'zh': '坪洲', 'en': 'Peng Chau'},
+            'jt': 20, 'gtfsId': '7000010', 'stops': {'sunferry': ['101107', '101109']},
+            'fares': ['14.0'], 'freq': {},
+        }
+        hb['routeList']['IIPECMUW'] = {
+            'co': ['sunferry'], 'route': 'IIPECMUW', 'bound': {'sunferry': 'O'}, 'serviceType': '1',
+            'orig': {'zh': '坪洲', 'en': 'Peng Chau'}, 'dest': {'zh': '梅窩', 'en': 'Mui Wo'},
+            'jt': 20, 'gtfsId': '7000010', 'stops': {'sunferry': ['101109', '101107']},
+            'fares': ['14.0'], 'freq': {},
+        }
+        # Both O-bound, but reversed stops (Cheung Chau -> Mui Wo vs Mui Wo -> Cheung Chau) -> must NOT match idx 3
+        hb['routeList']['REV_O'] = {
+            'co': ['sunferry'], 'route': 'REV_O', 'bound': {'sunferry': 'O'}, 'serviceType': '1',
+            'orig': {'zh': '長洲', 'en': 'Cheung Chau'}, 'dest': {'zh': '梅窩', 'en': 'Mui Wo'},
+            'jt': 30, 'gtfsId': '7000099', 'stops': {'sunferry': ['101101', '101107']},
+            'fares': ['14.0'], 'freq': {},
+        }
+        out, stats = build_db(hb, base)
+        self.assertEqual(stats['fallback_c_count'], 1)
+        self.assertEqual(stats['fallback_c_by_op'], {10: 1})
+        # idx 2 refreshed by IIPECMUW (O), stops stay Peng Chau -> Mui Wo
+        self.assertEqual(out['routes'][2][1], '露坪街坪洲-大嶼山梅窩路')
+        self.assertEqual([out['stops'][si][0] for si in out['routes'][2][7]], ['101109', '101107'])
+        # IIMUWPEC and REV_O become new routes rather than overwriting wrong direction
+        self.assertEqual([r[1] for r in out['routes'][4:]], ['IIMUWPEC', 'REV_O'])
+
     def test_fare_compaction_and_fare_fixes(self):
         hb, base = self._sample_inputs()
         # Non-uniform stays full length; uniform compacts to [fare]; FARE_UPDATES overrides stale fare
