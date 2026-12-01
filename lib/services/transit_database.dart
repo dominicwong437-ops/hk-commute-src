@@ -1064,6 +1064,30 @@ class TransitDatabase {
       }
     }
 
+    // 2b. Ferries: match by swapped origZh <-> destZh even when routeNo differs (A-B vs B-A)
+    if (r.mode == TransportMode.ferry || r.mode == TransportMode.starFerry) {
+      DbRoute? sameServiceFallback;
+      DbRoute? anyFallback;
+      for (final cand in routes) {
+        if (cand.idx == r.idx) continue;
+        if (cand.opCode == r.opCode &&
+            cand.mode == r.mode &&
+            cand.origZh == r.destZh &&
+            cand.destZh == r.origZh) {
+          if (cand.serviceType == r.serviceType &&
+              cand.stopIndices.length == r.stopIndices.length) {
+            return cand;
+          }
+          if (cand.serviceType == r.serviceType) {
+            sameServiceFallback ??= cand;
+          }
+          anyFallback ??= cand;
+        }
+      }
+      if (sameServiceFallback != null) return sameServiceFallback;
+      if (anyFallback != null) return anyFallback;
+    }
+
     // 3. Unique opposite bound within same opCode + routeNo + serviceType
     final boundMatches = routes
         .where((cand) =>
@@ -1074,6 +1098,16 @@ class TransitDatabase {
             cand.bound != r.bound)
         .toList();
     if (boundMatches.length == 1) return boundMatches.first;
+
+    // 4. Fallback: same routeNo + operator, opposite bound, when gtfsId differs (only if unique)
+    final crossGtfsMatches = routes
+        .where((cand) =>
+            cand.idx != r.idx &&
+            cand.opCode == r.opCode &&
+            cand.routeNo == r.routeNo &&
+            cand.bound != r.bound)
+        .toList();
+    if (crossGtfsMatches.length == 1) return crossGtfsMatches.first;
 
     return null;
   }

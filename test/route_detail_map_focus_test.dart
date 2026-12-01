@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/route_detail_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
@@ -103,5 +104,49 @@ void main() {
     expect(map.options.initialZoom, 15.8);
     expect(find.text('上車'), findsNothing);
     expect(find.text(focusStop.nameZh), findsWidgets);
+  });
+
+  test('findOppositeRoute resolves ferries (swapped termini) and unique cross-gtfsId KMB/CTB variants', () async {
+    await TransitDatabase.instance.ensureLoaded();
+    final db = TransitDatabase.instance;
+
+    int nonCirc = 0;
+    int noOppAfter = 0;
+    for (final r in db.routes) {
+      if (r.isCircular) continue;
+      nonCirc++;
+      if (db.findOppositeRoute(r) == null) {
+        noOppAfter++;
+      }
+    }
+    // ignore: avoid_print
+    print('findOppositeRoute: nonCircular=$nonCirc nullAfter=$noOppAfter');
+    // Baseline before fix was 581/3132; ferry + unique fallback reduces nulls strictly.
+    expect(noOppAfter, lessThan(581));
+
+    // Ferry example: Central Pier 5 -> Cheung Chau matches Cheung Chau -> Central Pier 5
+    final ccOut = db.routes.firstWhere(
+      (r) =>
+          r.mode == TransportMode.ferry &&
+          r.origZh.contains('中環五') &&
+          r.destZh.contains('長洲'),
+    );
+    final ccOpp = db.findOppositeRoute(ccOut);
+    expect(ccOpp, isNotNull);
+    expect(ccOpp!.origZh, ccOut.destZh);
+    expect(ccOpp.destZh, ccOut.origZh);
+
+    // KMB/CTB joint example where gtfsId differs across unique opposite bound
+    final jointCandidates = db.routes.where((r) =>
+        !r.isCircular &&
+        r.mode == TransportMode.kmbCtb &&
+        db.findOppositeRoute(r) != null &&
+        db.findOppositeRoute(r)!.gtfsId != r.gtfsId);
+    expect(jointCandidates, isNotEmpty);
+    final jointSample = jointCandidates.first;
+    final jointOpp = db.findOppositeRoute(jointSample)!;
+    expect(jointOpp.opCode, jointSample.opCode);
+    expect(jointOpp.routeNo, jointSample.routeNo);
+    expect(jointOpp.bound, isNot(jointSample.bound));
   });
 }
