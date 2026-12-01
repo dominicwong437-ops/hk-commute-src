@@ -1,12 +1,12 @@
-import '../l10n/app_strings.dart';
-import '../services/auto_environment_service.dart';
-import '../services/error_diagnostics_service.dart';
-import '../services/hk_location_search_service.dart';
-import '../services/local_place_index.dart';
+import 'dart:ui' show PathMetric;
 import 'package:flutter/material.dart';
 import '../controllers/planner_controller.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/error_diagnostics_service.dart';
+import '../services/hk_location_search_service.dart';
+import '../services/local_place_index.dart';
+import '../theme/app_tokens.dart';
 
 enum _ActiveSearchField { none, origin, dest }
 
@@ -57,6 +57,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
   Map<String, String> _geoTypeById = const {};
   bool _isSearchingGeo = false;
   bool _offlineLocalOnlyHint = false;
+  bool _showRadiusSlider = false;
 
   @override
   void dispose() {
@@ -392,6 +393,8 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final prefs = AppPrefs.instance;
     final origin = controller.origin;
     final dest = controller.dest;
@@ -399,9 +402,8 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       final err = controller.dbError;
       return Container(
         decoration: BoxDecoration(
-          color: colorScheme.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colorScheme.outlineVariant, width: 0.8),
+          color: tokens.surface,
+          border: Border(bottom: BorderSide(color: tokens.border, width: 1)),
         ),
         padding: const EdgeInsets.all(16),
         child: err != null
@@ -409,7 +411,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(err, style: TextStyle(color: colorScheme.error)),
+                  Text(err, style: TextStyle(color: tokens.danger)),
                   const SizedBox(height: 8),
                   ElevatedButton(
                     onPressed: () => controller.initDatabase(),
@@ -437,97 +439,67 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
 
     return Container(
       decoration: BoxDecoration(
-        color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colorScheme.outlineVariant, width: 0.8),
+        color: tokens.surface,
+        border: Border(
+          bottom: BorderSide(color: tokens.border, width: 1),
+        ),
       ),
-      padding: const EdgeInsets.fromLTRB(12, 10, 10, 12),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // Vertical transit route track connecting origin to destination
-              SizedBox(
-                width: 16,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 9,
-                      height: 9,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0xFF059669),
-                          width: 2.2,
-                        ),
-                      ),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: tokens.borderStrong, width: 1),
                     ),
-                    Container(
-                      width: 1.5,
-                      height: 36,
-                      margin: const EdgeInsets.symmetric(vertical: 3),
-                      color: colorScheme.outlineVariant,
-                    ),
-                    Container(
-                      width: 9,
-                      height: 9,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFDC2626),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  children: [
-                    // Origin row — turns into inline input box when searching origin
-                    SizedBox(
-                      height: 44,
-                      child: editingOrigin
-                          ? _buildInlineFieldInput(context, isOrigin: true)
-                          : Row(
-                              children: [
-                                Expanded(
-                                  child: PlannerPlaceTile(
-                                    label: origin.isGps ? '起點 · 目前位置' : '起點',
-                                    place: origin,
-                                    onTap: () => _openInlineSearch(
-                                        _ActiveSearchField.origin),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Origin row
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 12,
+                                height: 12,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: tokens.ink,
+                                    width: 3,
                                   ),
                                 ),
-                                if (!origin.isGps)
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 30,
-                                      minHeight: 30,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                    tooltip:
-                                        originFav ? '取消收藏起點' : '收藏此起點',
-                                    icon: Icon(
-                                      originFav
-                                          ? Icons.star
-                                          : Icons.star_border,
-                                      size: 17,
-                                      color: originFav
-                                          ? Colors.amber.shade700
-                                          : colorScheme.onSurfaceVariant,
-                                    ),
-                                    onPressed: () =>
-                                        prefs.toggleFavoritePlace(origin),
-                                  ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(minHeight: 40),
+                                  child: editingOrigin
+                                      ? _buildInlineFieldInput(context,
+                                          isOrigin: true)
+                                      : PlannerPlaceTile(
+                                          label: origin.isGps
+                                              ? '起點 · 目前位置'
+                                              : '起點',
+                                          place: origin,
+                                          onTap: () => _openInlineSearch(
+                                              _ActiveSearchField.origin),
+                                        ),
+                                ),
+                              ),
+                              if (!editingOrigin) ...[
                                 IconButton(
-                                  visualDensity: VisualDensity.compact,
                                   constraints: const BoxConstraints(
-                                    minWidth: 32,
-                                    minHeight: 32,
+                                    minWidth: 40,
+                                    minHeight: 40,
                                   ),
                                   padding: EdgeInsets.zero,
                                   tooltip: '使用目前 GPS 位置',
@@ -535,117 +507,160 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                                       ? null
                                       : widget.onUseGps,
                                   icon: controller.isLocatingGps
-                                      ? const SizedBox(
-                                          width: 15,
-                                          height: 15,
+                                      ? SizedBox(
+                                          width: 16,
+                                          height: 16,
                                           child: CircularProgressIndicator(
                                             strokeWidth: 2,
+                                            color: tokens.brand,
                                           ),
                                         )
                                       : Icon(
                                           Icons.my_location,
-                                          size: 17,
-                                          color: colorScheme.primary,
+                                          size: 20,
+                                          color: tokens.brand,
                                         ),
                                 ),
-                              ],
-                            ),
-                    ),
-                    const Divider(height: 6),
-                    // Destination row — turns into inline input box when searching destination
-                    SizedBox(
-                      height: 44,
-                      child: editingDest
-                          ? _buildInlineFieldInput(context, isOrigin: false)
-                          : Row(
-                              children: [
-                                Expanded(
-                                  child: PlannerPlaceTile(
-                                    label: '目的地',
-                                    place: dest,
-                                    onTap: () => _openInlineSearch(
-                                        _ActiveSearchField.dest),
+                                if (!origin.isGps)
+                                  IconButton(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 40,
+                                      minHeight: 40,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    tooltip:
+                                        originFav ? '取消收藏起點' : '收藏此起點',
+                                    icon: Icon(
+                                      originFav ? Icons.star : Icons.star_border,
+                                      size: 20,
+                                      color: originFav
+                                          ? tokens.starActive
+                                          : tokens.subtle,
+                                    ),
+                                    onPressed: () =>
+                                        prefs.toggleFavoritePlace(origin),
                                   ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: tokens.divider,
+                        ),
+                        // Destination row
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 12,
+                                height: 12,
+                                decoration: BoxDecoration(
+                                  color: tokens.ink,
+                                  shape: BoxShape.circle,
                                 ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(minHeight: 40),
+                                  child: editingDest
+                                      ? _buildInlineFieldInput(context,
+                                          isOrigin: false)
+                                      : PlannerPlaceTile(
+                                          label: '目的地',
+                                          place: dest,
+                                          onTap: () => _openInlineSearch(
+                                              _ActiveSearchField.dest),
+                                        ),
+                                ),
+                              ),
+                              if (!editingDest)
                                 IconButton(
-                                  visualDensity: VisualDensity.compact,
                                   constraints: const BoxConstraints(
-                                    minWidth: 30,
-                                    minHeight: 30,
+                                    minWidth: 40,
+                                    minHeight: 40,
                                   ),
                                   padding: EdgeInsets.zero,
                                   tooltip:
                                       destFav ? '取消收藏目的地' : '收藏此目的地',
                                   icon: Icon(
                                     destFav ? Icons.star : Icons.star_border,
-                                    size: 17,
+                                    size: 20,
                                     color: destFav
-                                        ? Colors.amber.shade700
-                                        : colorScheme.onSurfaceVariant,
+                                        ? tokens.starActive
+                                        : tokens.subtle,
                                   ),
                                   onPressed: () =>
                                       prefs.toggleFavoritePlace(dest),
                                 ),
-                              ],
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-              if (_activeField == _ActiveSearchField.none) ...[
-                const SizedBox(width: 4),
-                IconButton(
-                  onPressed: widget.onSwapPlaces ?? controller.swapPlaces,
-                  tooltip: '互換起點與目的地',
-                  style: IconButton.styleFrom(
-                    backgroundColor: colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.7),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  icon: const Icon(Icons.swap_vert, size: 19),
                 ),
+                if (_activeField == _ActiveSearchField.none) ...[
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 44,
+                    child: Semantics(
+                      label: '互換起點與目的地',
+                      button: true,
+                      child: Tooltip(
+                        message: '互換起點與目的地',
+                        child: Material(
+                          color: tokens.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: tokens.borderStrong,
+                              width: 1,
+                            ),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap:
+                                widget.onSwapPlaces ?? controller.swapPlaces,
+                            child: Center(
+                              child: Icon(
+                                Icons.swap_vert,
+                                size: 20,
+                                color: tokens.ink,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
 
-          // Autocomplete suggestions dropdown (directly below the active origin/dest field)
+          // Autocomplete suggestions dropdown
           if (_activeField != _ActiveSearchField.none)
             _buildInlineSuggestionsList(context, colorScheme),
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
-          // Uniform compact control bar (time · payment · passenger)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _compactControlPill(
+          // Three equal-width dropdown pills (time · passenger · payment)
+          Row(
+            children: [
+              Expanded(
+                child: _compactControlPill(
                   context,
-                  icon: Icons.schedule,
                   label: controller.formatDepartureLabel(),
                   onTap: widget.onPickDepartureTime,
                 ),
-                const SizedBox(width: 6),
-                _compactDropdownPill<PaymentMethod>(
-                  context,
-                  value: controller.paymentMethod,
-                  items: PaymentMethod.values
-                      .map((p) => DropdownMenuItem(
-                            value: p,
-                            child: Text(
-                              p.shortLabel,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) controller.setPaymentMethod(v);
-                  },
-                ),
-                const SizedBox(width: 6),
-                _compactDropdownPill<PassengerType>(
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _compactDropdownPill<PassengerType>(
                   context,
                   value: controller.passengerType,
                   items: PassengerType.values
@@ -653,7 +668,13 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                             value: t,
                             child: Text(
                               t.label,
-                              style: const TextStyle(fontSize: 12),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: tokens.ink,
+                              ),
                             ),
                           ))
                       .toList(),
@@ -661,249 +682,320 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                     if (v != null) controller.setPassengerType(v);
                   },
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _compactDropdownPill<PaymentMethod>(
+                  context,
+                  value: controller.paymentMethod,
+                  items: PaymentMethod.values
+                      .map((p) => DropdownMenuItem(
+                            value: p,
+                            child: Text(
+                              p.shortLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: tokens.ink,
+                              ),
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) controller.setPaymentMethod(v);
+                  },
+                ),
+              ),
+            ],
           ),
-          if (controller.passengerType == PassengerType.elderly &&
-              controller.paymentMethod != PaymentMethod.octopus)
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
+
+          const SizedBox(height: 12),
+
+          // Transport filter (always visible) + expandable radius slider
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '交通工具',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.muted,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () =>
+                    setState(() => _showRadiusSlider = !_showRadiusSlider),
+                style: TextButton.styleFrom(
+                  foregroundColor: tokens.brand,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(44, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  '半徑 ${controller.searchRadiusMeters.round()}m ${_showRadiusSlider ? "▴" : "▾"}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.brand,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_showRadiusSlider)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 4),
               child: Row(
                 children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: 13,
-                    color: Color(0xFFB45309),
-                  ),
-                  SizedBox(width: 5),
+                  Icon(Icons.directions_walk, size: 16, color: tokens.brand),
+                  const SizedBox(width: 6),
                   Expanded(
-                    child: Text(
-                      '兩蚊兩折只適用於樂悠咭/殘疾人士八達通',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFFB45309),
-                      ),
+                    child: Slider(
+                      value: controller.searchRadiusMeters.clamp(150, 1000),
+                      min: 150,
+                      max: 1000,
+                      divisions: 17,
+                      label: '${controller.searchRadiusMeters.round()}m',
+                      onChanged: controller.setSearchRadius,
                     ),
                   ),
                 ],
               ),
             ),
           const SizedBox(height: 8),
-
-          // Collapsible Advanced Filters toggle
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: controller.toggleAdvancedFilters,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: controller.showAdvancedFilters
-                    ? colorScheme.primary.withValues(alpha: 0.1)
-                    : colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: controller.showAdvancedFilters
-                      ? colorScheme.primary.withValues(alpha: 0.4)
-                      : colorScheme.outlineVariant,
-                  width: 0.8,
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _buildAllModeChip(
+                tokens: tokens,
+                isDark: isDark,
+                selected: controller.allModesEnabled,
+                onTap: () {
+                  if (widget.onToggleAllModes != null) {
+                    widget.onToggleAllModes!();
+                  } else {
+                    controller.toggleAllModes();
+                  }
+                },
+              ),
+              _buildGroupModeChip(
+                tokens: tokens,
+                label: '巴士',
+                dotColor: OperatorColors.kmb,
+                selected: controller.busModesEnabled,
+                onTap: () {
+                  final next = !controller.busModesEnabled;
+                  if (widget.onToggleBusModes != null) {
+                    widget.onToggleBusModes!(next);
+                  } else {
+                    controller.toggleBusModes(next);
+                  }
+                },
+              ),
+              _buildGroupModeChip(
+                tokens: tokens,
+                label: '港鐵',
+                dotColor: OperatorColors.mtrBrand,
+                selected: controller.mtrModesEnabled,
+                onTap: () {
+                  final next = !controller.mtrModesEnabled;
+                  if (widget.onToggleMtrModes != null) {
+                    widget.onToggleMtrModes!(next);
+                  } else {
+                    controller.toggleMtrModes(next);
+                  }
+                },
+              ),
+              _buildGroupModeChip(
+                tokens: tokens,
+                label: '小巴',
+                dotColor: OperatorColors.gmb,
+                selected: controller.enabledModes.contains(TransportMode.gmb),
+                onTap: () => widget.onToggleMode(
+                  TransportMode.gmb,
+                  !controller.enabledModes.contains(TransportMode.gmb),
                 ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.tune, size: 13, color: colorScheme.primary),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      '篩選條件 ${controller.showAdvancedFilters ? "▴" : "▾"} · ${controller.advancedFilterSummary()}',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
+              _buildGroupModeChip(
+                tokens: tokens,
+                label: '電車',
+                dotColor: OperatorColors.tram,
+                selected: controller.enabledModes.contains(TransportMode.tram),
+                onTap: () => widget.onToggleMode(
+                  TransportMode.tram,
+                  !controller.enabledModes.contains(TransportMode.tram),
+                ),
               ),
-            ),
+              _buildGroupModeChip(
+                tokens: tokens,
+                label: '渡輪',
+                dotColor: OperatorColors.ferry,
+                selected: controller.ferryModesEnabled,
+                onTap: () {
+                  final next = !controller.ferryModesEnabled;
+                  if (widget.onToggleFerryModes != null) {
+                    widget.onToggleFerryModes!(next);
+                  } else {
+                    controller.toggleFerryModes(next);
+                  }
+                },
+              ),
+            ],
           ),
 
-          // Collapsible Advanced Filters (slider + unified mode chips: 全部 / 巴士 / 港鐵 / 小巴 / 輕鐵 / 天星小輪 / 渡輪)
-          AnimatedSize(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: !controller.showAdvancedFilters
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.directions_walk,
-                              size: 15,
-                              color: colorScheme.primary,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              '步行範圍：${controller.searchRadiusMeters.round()}m',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Expanded(
-                              child: Slider(
-                                value: controller.searchRadiusMeters
-                                    .clamp(150, 1000),
-                                min: 150,
-                                max: 1000,
-                                divisions: 17,
-                                label:
-                                    '${controller.searchRadiusMeters.round()}m',
-                                onChanged: controller.setSearchRadius,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            FilterChip(
-                              label: const Text(
-                                '全部',
-                                style: TextStyle(fontSize: 11.5),
-                              ),
-                              selected: controller.allModesEnabled,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (_) {
-                                if (widget.onToggleAllModes != null) {
-                                  widget.onToggleAllModes!();
-                                } else {
-                                  controller.toggleAllModes();
-                                }
-                              },
-                            ),
-                            FilterChip(
-                              label: const Text(
-                                '巴士',
-                                style: TextStyle(fontSize: 11.5),
-                              ),
-                              selected: controller.busModesEnabled,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (val) {
-                                if (widget.onToggleBusModes != null) {
-                                  widget.onToggleBusModes!(val);
-                                } else {
-                                  controller.toggleBusModes(val);
-                                }
-                              },
-                            ),
-                            FilterChip(
-                              label: const Text(
-                                '港鐵',
-                                style: TextStyle(fontSize: 11.5),
-                              ),
-                              selected: controller.mtrModesEnabled,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (val) {
-                                if (widget.onToggleMtrModes != null) {
-                                  widget.onToggleMtrModes!(val);
-                                } else {
-                                  controller.toggleMtrModes(val);
-                                }
-                              },
-                            ),
-                            for (final m in kNonBusFilterModes)
-                              FilterChip(
-                                label: Text(
-                                  m.label,
-                                  style: const TextStyle(fontSize: 11.5),
-                                ),
-                                selected: controller.enabledModes.contains(m),
-                                visualDensity: VisualDensity.compact,
-                                onSelected: (val) =>
-                                    widget.onToggleMode(m, val),
-                              ),
-                            FilterChip(
-                              label: const Text(
-                                '渡輪',
-                                style: TextStyle(fontSize: 11.5),
-                              ),
-                              selected: controller.ferryModesEnabled,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (val) {
-                                if (widget.onToggleFerryModes != null) {
-                                  widget.onToggleFerryModes!(val);
-                                } else {
-                                  controller.toggleFerryModes(val);
-                                }
-                              },
-                            ),
-                            if (prefs.badWeatherMode)
-                              Chip(
-                                avatar: const Icon(
-                                  Icons.thunderstorm_outlined,
-                                  size: 14,
-                                ),
-                                label: Text(
-                                  AppStrings.autoBadWeatherBanner(
-                                    AutoEnvironmentService
-                                        .instance
-                                        .activeWeatherWarningSummary,
-                                  ),
-                                  style: const TextStyle(fontSize: 11),
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-          ),
-
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
               onPressed: controller.isPlanning ? null : widget.onPlanRoutes,
               child: controller.isPlanning
-                  ? const Row(
+                  ? Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         SizedBox(
-                          width: 15,
-                          height: 15,
+                          width: 16,
+                          height: 16,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: tokens.onBrand,
                           ),
                         ),
-                        SizedBox(width: 8),
-                        Text(
+                        const SizedBox(width: 8),
+                        const Text(
                           '搜尋路線中...',
-                          style: TextStyle(fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                          ),
                         ),
                       ],
                     )
                   : Text(
-                      controller.hasSearched ? '更新路線及班次' : '搜尋路線',
+                      controller.hasSearched ? '更新路線及班次' : '規劃路線',
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
-                        fontSize: 14.5,
+                        fontSize: 17,
                       ),
                     ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAllModeChip({
+    required AppPaletteTokens tokens,
+    required bool isDark,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final selectedTextColor = isDark ? tokens.canvas : tokens.surface;
+    return Semantics(
+      label: '全部',
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? tokens.ink : tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(
+            color: selected ? tokens.ink : tokens.borderStrong,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            child: Text(
+              '全部',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? selectedTextColor : tokens.ink,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGroupModeChip({
+    required AppPaletteTokens tokens,
+    required String label,
+    required Color dotColor,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final chipContent = Container(
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 11),
+      decoration: selected
+          ? BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: tokens.ink, width: 1.5),
+            )
+          : BoxDecoration(
+              color: tokens.canvas,
+              borderRadius: BorderRadius.circular(18),
+            ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: selected ? dotColor : tokens.borderStrong,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+              color: selected ? tokens.ink : tokens.muted,
+              decoration:
+                  selected ? TextDecoration.none : TextDecoration.lineThrough,
+              decorationColor: tokens.muted,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Semantics(
+      label: label,
+      selected: selected,
+      button: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: selected
+              ? chipContent
+              : CustomPaint(
+                  painter: _DashedRRectPainter(
+                    color: tokens.borderStrong,
+                    radius: 18,
+                  ),
+                  child: chipContent,
+                ),
+        ),
       ),
     );
   }
@@ -1037,32 +1129,33 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
 
   Widget _compactControlPill(
     BuildContext context, {
-    required IconData icon,
     required String label,
     required VoidCallback onTap,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: 9),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: colorScheme.outlineVariant, width: 0.8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: colorScheme.onSurfaceVariant),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+    final tokens = AppTokens.of(context);
+    return Material(
+      color: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: tokens.borderStrong, width: 1),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          alignment: Alignment.center,
+          child: Text(
+            '$label ▾',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: tokens.ink,
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1074,23 +1167,25 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     required List<DropdownMenuItem<T>> items,
     required ValueChanged<T?> onChanged,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     return Container(
-      height: 32,
+      height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colorScheme.outlineVariant, width: 0.8),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tokens.borderStrong, width: 1),
       ),
+      alignment: Alignment.center,
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: value,
+          isExpanded: true,
           isDense: true,
           icon: Icon(
-            Icons.keyboard_arrow_down,
-            size: 16,
-            color: colorScheme.onSurfaceVariant,
+            Icons.arrow_drop_down,
+            size: 18,
+            color: tokens.ink,
           ),
           items: items,
           onChanged: onChanged,
@@ -1098,6 +1193,43 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       ),
     );
   }
+}
+
+class _DashedRRectPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+
+  const _DashedRRectPainter({
+    required this.color,
+    required this.radius,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.0
+      ..style = PaintingStyle.stroke;
+    final rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(radius),
+    );
+    final path = Path()..addRRect(rrect);
+    const dashLen = 4.0;
+    const gapLen = 3.0;
+    for (final PathMetric metric in path.computeMetrics()) {
+      var dist = 0.0;
+      while (dist < metric.length) {
+        final next = (dist + dashLen).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(dist, next), paint);
+        dist += dashLen + gapLen;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRRectPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.radius != radius;
 }
 
 class PlannerPlaceTile extends StatelessWidget {
@@ -1114,47 +1246,36 @@ class PlannerPlaceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(6),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: colorScheme.onSurfaceVariant,
-                      height: 1.15,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    place.nameZh,
-                    style: const TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      height: 1.25,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                color: tokens.muted,
+                height: 1.2,
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-            Icon(
-              Icons.chevron_right,
-              size: 17,
-              color: colorScheme.onSurfaceVariant,
+            Text(
+              place.nameZh,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: tokens.ink,
+                height: 1.25,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),

@@ -20,6 +20,10 @@ class AppPaletteTokens {
   final Color positiveBg;
   final Color warnBg;
   final Color warnInk;
+  final Color infoBg;
+  final Color infoInk;
+  final Color infoBorder;
+  final Color starActive;
   final Color danger;
   final Color navBg;
 
@@ -40,6 +44,10 @@ class AppPaletteTokens {
     required this.positiveBg,
     required this.warnBg,
     required this.warnInk,
+    required this.infoBg,
+    required this.infoInk,
+    required this.infoBorder,
+    required this.starActive,
     required this.danger,
     required this.navBg,
   });
@@ -65,6 +73,10 @@ class AppTokens {
     positiveBg: Color(0xFFE6F3EC),
     warnBg: Color(0xFFFFF1D6),
     warnInk: Color(0xFF6B3D00),
+    infoBg: Color(0xFFEAF2FA),
+    infoInk: Color(0xFF0E3A66),
+    infoBorder: Color(0xFFCFE0F1),
+    starActive: Color(0xFFB07A00),
     danger: Color(0xFFA3141C),
     navBg: Color(0xFF16181B),
   );
@@ -86,6 +98,10 @@ class AppTokens {
     positiveBg: Color(0xFF112A1E),
     warnBg: Color(0xFF2E210A),
     warnInk: Color(0xFFFCD34D),
+    infoBg: Color(0xFF13263A),
+    infoInk: Color(0xFF93C5FD),
+    infoBorder: Color(0xFF234263),
+    starActive: Color(0xFFFBBF24),
     danger: Color(0xFFF87171),
     navBg: Color(0xFF16181B),
   );

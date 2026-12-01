@@ -347,92 +347,115 @@ class _TransitHomePageState extends State<TransitHomePage>
       '特別交通消息',
     ];
     final prefs = AppPrefs.instance;
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
 
     return Scaffold(
       extendBody: true,
       appBar: AppBar(
-        toolbarHeight: 52,
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_currentTab == 0) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: Image.asset(
-                  'assets/images/app_logo.png',
-                  width: 26,
-                  height: 26,
-                  fit: BoxFit.cover,
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
-            Text(
-              tabTitles[_currentTab],
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 17,
-                letterSpacing: -0.2,
-              ),
-            ),
-          ],
+        toolbarHeight: 56,
+        titleSpacing: 16,
+        title: Text(
+          tabTitles[_currentTab],
+          style: TextStyle(
+            fontWeight: FontWeight.w900,
+            fontSize: 20,
+            letterSpacing: 0.2,
+            color: tokens.ink,
+          ),
         ),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(0.8),
+          preferredSize: const Size.fromHeight(1),
           child: Divider(
-            height: 0.8,
-            thickness: 0.8,
-            color: colorScheme.outlineVariant,
+            height: 1,
+            thickness: 1,
+            color: tokens.border,
           ),
         ),
         actions: [
-          if (_currentTab == 0)
-            IconButton(
+          if (_currentTab == 0) ...[
+            _AppBarCircleToggle(
               tooltip: prefs.avoidHighFareRoutes
                   ? '${AppStrings.avoidHighFareRoutesTitle()}（已開啟）'
                   : '${AppStrings.avoidHighFareRoutesTitle()}（已關閉）',
-              icon: Icon(
-                prefs.avoidHighFareRoutes
-                    ? Icons.savings
-                    : Icons.savings_outlined,
-                size: 20,
-                color: prefs.avoidHighFareRoutes
-                    ? const Color(0xFF059669)
-                    : colorScheme.onSurfaceVariant,
-              ),
-              onPressed: () {
+              icon: Icons.savings_outlined,
+              selected: prefs.avoidHighFareRoutes,
+              tokens: tokens,
+              onTap: () {
                 AppPrefs.instance
                     .setAvoidHighFareRoutes(!prefs.avoidHighFareRoutes);
               },
             ),
-          IconButton(
-            tooltip: AppStrings.autoEcoActiveTooltip,
-            icon: Icon(
-              prefs.ecoDataSaver ? Icons.eco : Icons.eco_outlined,
-              size: 20,
-              color: prefs.ecoDataSaver
-                  ? const Color(0xFF059669)
-                  : colorScheme.onSurfaceVariant,
-            ),
-            onPressed: () {
+            const SizedBox(width: 6),
+          ],
+          _AppBarCircleToggle(
+            tooltip: prefs.ecoDataSaver
+                ? '${AppStrings.autoEcoActiveTooltip}（已開啟）'
+                : '${AppStrings.autoEcoActiveTooltip}（已關閉）',
+            icon: Icons.eco_outlined,
+            selected: prefs.ecoDataSaver,
+            tokens: tokens,
+            onTap: () {
               AppPrefs.instance.setEcoDataSaver(!prefs.ecoDataSaver);
             },
           ),
+          const SizedBox(width: 2),
           IconButton(
             tooltip: '顯示及設定（字體：${prefs.fontSize.label}）',
-            icon: const Icon(Icons.tune, size: 20),
+            icon: Icon(Icons.tune, size: 22, color: tokens.ink),
             onPressed: _openSettings,
           ),
           if (_currentTab == 0 && _ctrl.hasSearched)
             IconButton(
               tooltip: '更新班次',
-              icon: const Icon(Icons.refresh, size: 20),
+              icon: Icon(Icons.refresh, size: 22, color: tokens.ink),
               onPressed: () => _planRoutes(explicitRefresh: true),
             ),
+          const SizedBox(width: 4),
         ],
       ),
-      body: _buildActiveBody(context),
+      body: Column(
+        children: [
+          if (_currentTab == 0 && prefs.badWeatherMode)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: tokens.infoBg,
+                border: Border(
+                  bottom: BorderSide(color: tokens.infoBorder, width: 1),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.thunderstorm_outlined,
+                    size: 16,
+                    color: tokens.infoInk,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '惡劣天氣自動避雨',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          TextSpan(text: ' · 優先少步行路線'),
+                        ],
+                      ),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: tokens.infoInk,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(child: _buildActiveBody(context)),
+        ],
+      ),
       floatingActionButton: (_currentTab == 0 && _showBackToTop)
           ? FloatingActionButton.small(
               heroTag: 'planner_back_to_top',
@@ -499,7 +522,7 @@ class _TransitHomePageState extends State<TransitHomePage>
       onRefresh: () => _planRoutes(explicitRefresh: true),
       child: ListView(
         controller: _plannerScrollCtrl,
-        padding: EdgeInsets.fromLTRB(12, 10, 12, 20 + bottomInset),
+        padding: EdgeInsets.only(bottom: 20 + bottomInset),
         children: [
           PlannerSearchCard(
             controller: _ctrl,
@@ -541,16 +564,20 @@ class _TransitHomePageState extends State<TransitHomePage>
             },
           ),
 
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
           // Recent search history
           if (prefs.recentTrips.isNotEmpty) ...[
-            const SizedBox(height: 8),
             Row(
               children: [
                 Text(
                   '最近搜尋',
                   style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
@@ -561,7 +588,7 @@ class _TransitHomePageState extends State<TransitHomePage>
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                   ),
-                  child: const Text('清除', style: TextStyle(fontSize: 11.5)),
+                  child: const Text('清除', style: TextStyle(fontSize: 12)),
                 ),
               ],
             ),
@@ -581,12 +608,12 @@ class _TransitHomePageState extends State<TransitHomePage>
                 child: Row(
                   children: prefs.recentTrips.map((rec) {
                     return Padding(
-                      padding: const EdgeInsets.only(right: 6),
+                      padding: const EdgeInsets.only(right: 8),
                       child: ActionChip(
                         visualDensity: VisualDensity.compact,
                         label: Text(
                           '${rec.origin.nameZh} → ${rec.dest.nameZh}',
-                          style: const TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: 13),
                         ),
                         onPressed: () {
                           _ctrl.setOrigin(rec.origin);
@@ -599,8 +626,8 @@ class _TransitHomePageState extends State<TransitHomePage>
                 ),
               ),
             ),
+            const SizedBox(height: 10),
           ],
-          const SizedBox(height: 10),
 
           if (_ctrl.hasSearched) ...[
             if (!_ctrl.isPlanning && cheapest != null && fastest != null) ...[
@@ -685,7 +712,7 @@ class _TransitHomePageState extends State<TransitHomePage>
                 child: Text(
                   '${_ctrl.formatDepartureLabel()} · ${_ctrl.paymentMethod.shortLabel} · 共 ${visibleRoutes.length} 個方案',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: colorScheme.onSurfaceVariant,
                   ),
                   textAlign: TextAlign.right,
@@ -724,6 +751,9 @@ class _TransitHomePageState extends State<TransitHomePage>
                     onPickPlaceForPlanner: _setPlaceFromSubTab,
                   )),
           ],
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -868,6 +898,64 @@ class _FloatingCapsuleNav extends StatelessWidget {
                       size: 22,
                       color: selected ? pillInk : unselectedColor,
                     ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AppBarCircleToggle extends StatelessWidget {
+  final String tooltip;
+  final IconData icon;
+  final bool selected;
+  final AppPaletteTokens tokens;
+  final VoidCallback onTap;
+
+  const _AppBarCircleToggle({
+    required this.tooltip,
+    required this.icon,
+    required this.selected,
+    required this.tokens,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: tooltip,
+      toggled: selected,
+      button: true,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected ? tokens.positiveBg : tokens.surface,
+                    border: Border.all(
+                      color: selected ? tokens.positive : tokens.border,
+                      width: selected ? 1.5 : 1.0,
+                    ),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 20,
+                    color: selected ? tokens.positive : tokens.muted,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
