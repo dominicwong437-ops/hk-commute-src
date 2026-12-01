@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/traffic_news_service.dart';
+import '../theme/app_tokens.dart';
 import '../widgets/mtr_status_panel.dart';
 
 class TrafficNewsTab extends StatefulWidget {
@@ -24,6 +25,7 @@ class _TrafficNewsTabState extends State<TrafficNewsTab>
   TrafficNewsFetchResult? _result;
   bool _loading = false;
   bool _isAppResumed = true;
+  bool _sortBySeverity = false;
   Timer? _autoRefreshTimer;
   final TextEditingController _filterCtrl = TextEditingController();
   final Set<String> _expandedNewsIds = {};
@@ -100,245 +102,410 @@ class _TrafficNewsTabState extends State<TrafficNewsTab>
     });
   }
 
-  Color _statusColor(String code) {
+  (Color bg, Color fg) _statusColors(AppPaletteTokens t, String code) {
     switch (code) {
       case '1':
-        return const Color(0xFFDC2626);
+        return (t.danger.withValues(alpha: 0.12), t.danger);
       case '2':
-        return const Color(0xFFEA580C);
+        return (t.warnBg, t.warnInk);
       case '3':
-        return const Color(0xFF2563EB);
+        return (t.infoBg, t.infoInk);
       case '4':
-        return const Color(0xFF059669);
+        return (t.positiveBg, t.positive);
       default:
-        return Colors.blueGrey;
+        return (t.surfaceHigh, t.muted);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
     final q = _filterCtrl.text.trim().toLowerCase();
     final baseList = _result?.allActive ?? const <TrafficNewsItem>[];
 
-    final visible = q.isEmpty
-        ? baseList
+    final filtered = q.isEmpty
+        ? List<TrafficNewsItem>.from(baseList)
         : baseList
             .where((item) =>
                 item.chinText.toLowerCase().contains(q) ||
                 item.engText.toLowerCase().contains(q))
             .toList();
 
-    return RefreshIndicator(
-      onRefresh: () => _fetchNews(forceRefresh: true),
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(
-          14,
-          14,
-          14,
-          14 + MediaQuery.paddingOf(context).bottom,
-        ),
+    if (_sortBySeverity) {
+      filtered.sort((a, b) => a.statusCode.compareTo(b.statusCode));
+    }
+
+    final updatedLabel = _result != null
+        ? '更新於 ${_result!.fetchedAtHk.hour.toString().padLeft(2, "0")}:${_result!.fetchedAtHk.minute.toString().padLeft(2, "0")}'
+        : null;
+
+    return ColoredBox(
+      color: t.canvas,
+      child: Column(
         children: [
-          MtrStatusPanel(
-            newsItems: baseList,
-            loading: _loading,
-            onRefresh: () => _fetchNews(forceRefresh: true),
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '運輸署特別交通消息（${baseList.length} 則）',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      '來源：運輸署實時交通資訊',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton.filledTonal(
-                tooltip: '更新特別交通消息',
-                onPressed: _loading ? null : () => _fetchNews(forceRefresh: true),
-                icon: _loading
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          TextField(
-            controller: _filterCtrl,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              hintText: '篩選道路、隧道或路線關鍵字（例如：屯門公路、紅隧、港鐵）',
-              prefixIcon: const Icon(Icons.filter_list, size: 18),
-              isDense: true,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-          ),
-
-          if (_result != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6, bottom: 8),
-              child: Text(
-                '更新時間 (香港時間)：${_result!.fetchedAtHk.year}/${_result!.fetchedAtHk.month.toString().padLeft(2, "0")}/${_result!.fetchedAtHk.day.toString().padLeft(2, "0")} ${_result!.fetchedAtHk.hour.toString().padLeft(2, "0")}:${_result!.fetchedAtHk.minute.toString().padLeft(2, "0")}',
-                style: const TextStyle(fontSize: 11, color: Colors.grey),
-                textAlign: TextAlign.right,
+          Container(
+            decoration: BoxDecoration(
+              color: t.surface,
+              border: Border(
+                bottom: BorderSide(color: t.border, width: 1),
               ),
             ),
-
-          if (_loading && _result == null)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_result?.error != null)
-            Card(
-              color: Colors.red.withValues(alpha: 0.08),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Text(_result!.error!, style: const TextStyle(color: Colors.red)),
-              ),
-            )
-          else if (visible.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 36, horizontal: 16),
-              child: Column(
-                children: [
-                  Icon(Icons.check_circle_outline, size: 44, color: Color(0xFF059669)),
-                  SizedBox(height: 10),
-                  Text(
-                    '暫無符合條件的運輸署特別交通消息',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                    textAlign: TextAlign.center,
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '消息',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                      color: t.ink,
+                    ),
                   ),
-                ],
-              ),
-            )
-          else
-            ...visible.map((item) {
-              final sColor = _statusColor(item.statusCode);
-              final isExpanded = _expandedNewsIds.contains(item.msgId);
-              const bodyStyle = TextStyle(fontSize: 13, height: 1.45);
-
-              return Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: sColor.withValues(alpha: 0.4)),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: sColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              item.statusLabel,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: sColor,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            item.ageText,
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: _loading ? null : () => _fetchNews(forceRefresh: true),
+                  child: Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: t.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: t.borderStrong, width: 1),
+                    ),
+                    alignment: Alignment.center,
+                    child: _loading
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(
+                            '更新',
                             style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: item.isTodayWithin4Hours ? sColor : Colors.grey,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: t.ink,
                             ),
                           ),
-                          const Spacer(),
-                          Text(
-                            item.rawDate,
-                            style: const TextStyle(fontSize: 10, color: Colors.grey),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => _fetchNews(forceRefresh: true),
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  110 + MediaQuery.paddingOf(context).bottom,
+                ),
+                children: [
+                  MtrStatusPanel(
+                    newsItems: baseList,
+                    loading: _loading,
+                    updatedAtLabel: updatedLabel,
+                    onRefresh: () => _fetchNews(forceRefresh: true),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '運輸署特別交通消息（${baseList.length} 則）',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: t.muted,
+                          ),
+                        ),
+                      ),
+                      PopupMenuButton<bool>(
+                        initialValue: _sortBySeverity,
+                        onSelected: (v) =>
+                            setState(() => _sortBySeverity = v),
+                        itemBuilder: (_) => const [
+                          PopupMenuItem<bool>(
+                            value: false,
+                            child: Text('最近優先'),
+                          ),
+                          PopupMenuItem<bool>(
+                            value: true,
+                            child: Text('重要優先'),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 8),
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final tp = TextPainter(
-                            text: TextSpan(text: item.chinText, style: bodyStyle),
-                            maxLines: 4,
-                            textDirection: TextDirection.ltr,
-                            textScaler: MediaQuery.textScalerOf(context),
-                          )..layout(maxWidth: constraints.maxWidth);
-                          final exceeds4Lines = tp.didExceedMaxLines;
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Container(
+                          height: 32,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: t.surface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: t.borderStrong, width: 1),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                item.chinText,
-                                style: bodyStyle,
-                                maxLines: isExpanded ? null : 4,
-                                overflow: isExpanded
-                                    ? TextOverflow.visible
-                                    : TextOverflow.ellipsis,
-                              ),
-                              if (exceeds4Lines) ...[
-                                const SizedBox(height: 4),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    TextButton(
-                                      onPressed: () {
-                                        setState(() {
-                                          if (isExpanded) {
-                                            _expandedNewsIds.remove(item.msgId);
-                                          } else {
-                                            _expandedNewsIds.add(item.msgId);
-                                          }
-                                        });
-                                      },
-                                      style: TextButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                                      ),
-                                      child: Text(
-                                        isExpanded ? '收起 ▴' : '展開全文 ▾',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                _sortBySeverity ? '重要優先' : '最近優先',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: t.ink,
                                 ),
-                              ],
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                Icons.expand_more,
+                                size: 16,
+                                color: t.ink,
+                              ),
                             ],
-                          );
-                        },
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                ),
-              );
-            }),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _filterCtrl,
+                    onChanged: (_) => setState(() {}),
+                    style: TextStyle(fontSize: 14, color: t.ink),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: t.surface,
+                      hintText: '篩選道路、隧道或路線關鍵字（例如：屯門公路、紅隧、港鐵）',
+                      hintStyle: TextStyle(fontSize: 13, color: t.muted),
+                      prefixIcon: Icon(
+                        Icons.filter_list,
+                        size: 18,
+                        color: t.muted,
+                      ),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: t.border, width: 1),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: t.border, width: 1),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (_loading && _result == null)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_result?.error != null)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: t.danger.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: t.danger.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        _result!.error!,
+                        style: TextStyle(color: t.danger, fontSize: 14),
+                      ),
+                    )
+                  else if (filtered.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 36,
+                        horizontal: 16,
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.check_circle_outline,
+                            size: 44,
+                            color: t.positive,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            '暫無符合條件的運輸署特別交通消息',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                              color: t.ink,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    ...filtered.map((item) {
+                      final (badgeBg, badgeFg) =
+                          _statusColors(t, item.statusCode);
+                      final isExpanded = _expandedNewsIds.contains(item.msgId);
+                      final bodyStyle = TextStyle(
+                        fontSize: 14.5,
+                        height: 1.5,
+                        color: t.ink,
+                      );
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: t.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: t.border, width: 1),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                if (item.isTodayWithin4Hours) ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: t.danger.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      '新',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: t.danger,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: badgeBg,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    item.statusLabel,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: badgeFg,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    item.ageText,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: t.muted,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Text(
+                                  item.rawDate,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: t.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final tp = TextPainter(
+                                  text: TextSpan(
+                                    text: item.chinText,
+                                    style: bodyStyle,
+                                  ),
+                                  maxLines: 3,
+                                  textDirection: TextDirection.ltr,
+                                  textScaler: MediaQuery.textScalerOf(context),
+                                )..layout(maxWidth: constraints.maxWidth);
+                                final exceedsLines = tp.didExceedMaxLines;
+
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.chinText,
+                                      style: bodyStyle,
+                                      maxLines: isExpanded ? null : 3,
+                                      overflow: isExpanded
+                                          ? TextOverflow.visible
+                                          : TextOverflow.ellipsis,
+                                    ),
+                                    if (exceedsLines) ...[
+                                      const SizedBox(height: 4),
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(8),
+                                        onTap: () {
+                                          setState(() {
+                                            if (isExpanded) {
+                                              _expandedNewsIds
+                                                  .remove(item.msgId);
+                                            } else {
+                                              _expandedNewsIds.add(item.msgId);
+                                            }
+                                          });
+                                        },
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 6,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                isExpanded ? '收起' : '展開全文',
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: t.brand,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 2),
+                                              Icon(
+                                                isExpanded
+                                                    ? Icons.expand_less
+                                                    : Icons.expand_more,
+                                                size: 16,
+                                                color: t.brand,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
