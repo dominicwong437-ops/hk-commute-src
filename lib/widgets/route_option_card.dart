@@ -731,6 +731,55 @@ class RouteOptionCard extends StatelessWidget {
     );
   }
 
+  /// Allocates pixel widths across segments with transit >= 44px and walk >= 16px,
+  /// taking deficit space from walk segments first so total == [usableWidth].
+  static List<double> allocateLegStripWidths(
+    List<({bool isWalk, int flex})> segs,
+    double usableWidth,
+  ) {
+    if (segs.isEmpty || usableWidth <= 0) {
+      return List<double>.filled(segs.length, 0);
+    }
+    const minTransit = 44.0;
+    const minWalk = 16.0;
+    final mins = [
+      for (final s in segs) s.isWalk ? minWalk : minTransit,
+    ];
+    final sumMins = mins.fold(0.0, (a, b) => a + b);
+    if (sumMins >= usableWidth) {
+      final scale = usableWidth / sumMins;
+      return [for (final m in mins) m * scale];
+    }
+
+    final totalFlex = segs.fold(0, (a, s) => a + s.flex);
+    final widths = [
+      for (var i = 0; i < segs.length; i++)
+        math.max(mins[i], usableWidth * segs[i].flex / totalFlex),
+    ];
+
+    void shave({required bool walkOnly}) {
+      var excess = widths.fold(0.0, (a, b) => a + b) - usableWidth;
+      if (excess <= 0.001) return;
+      var slack = 0.0;
+      for (var i = 0; i < segs.length; i++) {
+        if (segs[i].isWalk != walkOnly) continue;
+        slack += math.max(0.0, widths[i] - mins[i]);
+      }
+      if (slack <= 0.001) return;
+      final take = math.min(excess, slack);
+      for (var i = 0; i < segs.length; i++) {
+        if (segs[i].isWalk != walkOnly) continue;
+        final s = math.max(0.0, widths[i] - mins[i]);
+        if (s > 0) widths[i] -= take * (s / slack);
+      }
+    }
+
+    // Take space from walk segments first, then transit segments if needed.
+    shave(walkOnly: true);
+    shave(walkOnly: false);
+    return widths;
+  }
+
   Widget _buildProportionalLegStrip(
     BuildContext context,
     AppPaletteTokens tokens,
@@ -759,44 +808,128 @@ class RouteOptionCard extends StatelessWidget {
 
     final isSingleDirectTransit =
         legs.where((l) => l.mode != TransportMode.walk).length == 1;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final defaultStyle = DefaultTextStyle.of(context).style;
 
-    return Semantics(
-      label: '行程比例：${summaryParts.join('、')}',
-      image: true,
-      excludeSemantics: true,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: SizedBox(
-          height: 26,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    double measureSpan(TextSpan span) {
+      final tp = TextPainter(
+        text: span,
+        maxLines: 1,
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      )..layout();
+      return tp.width;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final totalGap = segData.length > 1 ? 2.0 * (segData.length - 1) : 0.0;
+        final usable = math.max(0.0, constraints.maxWidth - totalGap);
+        final widths = allocateLegStripWidths(
+          [
+            for (final s in segData)
+              (isWalk: s.leg.mode == TransportMode.walk, flex: s.flex),
+          ],
+          usable,
+        );
+
+        final overflowLabels = <({Color color, String label})>[];
+        final children = <Widget>[];
+
+        for (var i = 0; i < segData.length; i++) {
+          if (i > 0) children.add(const SizedBox(width: 2));
+          final seg = segData[i];
+          final w = widths[i];
+          final widget = _buildLegSegment(
+            tokens: tokens,
+            leg: seg.leg,
+            minutes: seg.minutes,
+            isDirectSingle: isSingleDirectTransit,
+            segWidth: w,
+            defaultStyle: defaultStyle,
+            measureSpan: measureSpan,
+            onOverflowLabel: (color, label) =>
+                overflowLabels.add((color: color, label: label)),
+          );
+          children.add(SizedBox(width: w, child: widget));
+        }
+
+        return Semantics(
+          label: '行程比例：${summaryParts.join('、')}',
+          image: true,
+          excludeSemantics: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (var i = 0; i < segData.length; i++) ...[
-                if (i > 0) const SizedBox(width: 2),
-                Expanded(
-                  flex: segData[i].flex,
-                  child: _buildLegSegment(
-                    context: context,
-                    leg: segData[i].leg,
-                    minutes: segData[i].minutes,
-                    isDirectSingle: isSingleDirectTransit,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  height: 26,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: children,
                   ),
+                ),
+              ),
+              if (overflowLabels.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  children: [
+                    for (final item in overflowLabels)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: item.color,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            item.label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
               ],
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
   Widget _buildLegSegment({
-    required BuildContext context,
+    required AppPaletteTokens tokens,
     required RouteLeg leg,
     required int minutes,
     required bool isDirectSingle,
+    required double segWidth,
+    required TextStyle defaultStyle,
+    required double Function(TextSpan) measureSpan,
+    required void Function(Color color, String label) onOverflowLabel,
   }) {
     if (leg.mode == TransportMode.walk) {
+      if (segWidth < 28) {
+        return Center(
+          child: Icon(
+            Icons.directions_walk,
+            size: 13,
+            color: tokens.muted,
+          ),
+        );
+      }
       return const CustomPaint(
         painter: _DashedWalkLinePainter(),
       );
@@ -804,8 +937,6 @@ class RouteOptionCard extends StatelessWidget {
 
     final bg = _legFillColor(leg);
     final fg = _legOnColor(leg);
-    final textScaler = MediaQuery.textScalerOf(context);
-    final defaultStyle = DefaultTextStyle.of(context).style;
 
     final bool isMtrOrFerry = leg.mode == TransportMode.mtr ||
         leg.mode == TransportMode.ferry ||
@@ -827,94 +958,95 @@ class RouteOptionCard extends StatelessWidget {
     String primaryText;
     String? richSuffix;
     String? shortFallback;
+    String belowLabel;
 
     if (leg.mode == TransportMode.mtr) {
       primaryText = leg.stopsCount > 0
           ? '${leg.routeDisplay} · ${leg.stopsCount} 站'
           : leg.routeDisplay;
       shortFallback = _shortMtrName(leg);
+      belowLabel = leg.routeDisplay.isNotEmpty ? leg.routeDisplay : shortFallback;
     } else if (leg.mode == TransportMode.ferry ||
         leg.mode == TransportMode.starFerry) {
       final clsLabel =
           ferryClassLabel(controller.ferryClassForLeg(route.id, leg));
       primaryText = '$clsLabel $minutes 分';
       shortFallback = clsLabel;
+      belowLabel = primaryText;
     } else {
       primaryText = leg.routeNo;
+      belowLabel = '${leg.mode.label} ${leg.routeNo}';
       if (isDirectSingle) {
         richSuffix = ' ${leg.mode.label} · 直達';
       }
     }
 
-    double measure(TextSpan span) {
-      final tp = TextPainter(
-        text: span,
-        maxLines: 1,
-        textDirection: TextDirection.ltr,
-        textScaler: textScaler,
-      )..layout();
-      return tp.width;
+    final avail = segWidth - 10;
+    Widget inner = const SizedBox.shrink();
+    var fitted = false;
+
+    if (avail > 4) {
+      if (richSuffix != null) {
+        final fullSpan = TextSpan(
+          children: [
+            TextSpan(text: primaryText, style: primaryStyle),
+            TextSpan(text: richSuffix, style: subStyle),
+          ],
+        );
+        if (measureSpan(fullSpan) <= avail) {
+          inner = Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8, right: 2),
+              child: Text.rich(fullSpan, maxLines: 1, softWrap: false),
+            ),
+          );
+          fitted = true;
+        }
+      }
+
+      if (!fitted) {
+        final primarySpan = TextSpan(text: primaryText, style: primaryStyle);
+        if (measureSpan(primarySpan) <= avail) {
+          inner = Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8, right: 2),
+              child: Text(
+                primaryText,
+                maxLines: 1,
+                softWrap: false,
+                style: primaryStyle,
+              ),
+            ),
+          );
+          fitted = true;
+        }
+      }
+
+      if (!fitted && shortFallback != null) {
+        final shortSpan = TextSpan(text: shortFallback, style: primaryStyle);
+        if (measureSpan(shortSpan) <= segWidth - 4) {
+          inner = Center(
+            child: Text(
+              shortFallback,
+              maxLines: 1,
+              softWrap: false,
+              style: primaryStyle,
+            ),
+          );
+          fitted = true;
+        }
+      }
+    }
+
+    if (!fitted) {
+      onOverflowLabel(bg, belowLabel);
     }
 
     return Container(
       color: bg,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final avail = constraints.maxWidth - 10;
-          if (avail <= 4) return const SizedBox.shrink();
-
-          if (richSuffix != null) {
-            final fullSpan = TextSpan(
-              children: [
-                TextSpan(text: primaryText, style: primaryStyle),
-                TextSpan(text: richSuffix, style: subStyle),
-              ],
-            );
-            if (measure(fullSpan) <= avail) {
-              return Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 8, right: 2),
-                  child: Text.rich(fullSpan, maxLines: 1, softWrap: false),
-                ),
-              );
-            }
-          }
-
-          final primarySpan = TextSpan(text: primaryText, style: primaryStyle);
-          if (measure(primarySpan) <= avail) {
-            return Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 8, right: 2),
-                child: Text(
-                  primaryText,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: primaryStyle,
-                ),
-              ),
-            );
-          }
-
-          if (shortFallback != null) {
-            final shortSpan =
-                TextSpan(text: shortFallback, style: primaryStyle);
-            if (measure(shortSpan) <= constraints.maxWidth - 4) {
-              return Center(
-                child: Text(
-                  shortFallback,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: primaryStyle,
-                ),
-              );
-            }
-          }
-
-          return const SizedBox.shrink();
-        },
-      ),
+      child: inner,
     );
   }
 

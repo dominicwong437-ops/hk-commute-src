@@ -439,4 +439,90 @@ void main() {
     expect(headerText.overflow, isNull);
     expect(find.textContaining('方向'), findsNothing);
   });
+
+  testWidgets('9) Leg strip allocates >=44 transit / >=16 walk taking from walk first, and shows overflow row at 360px textScaler 1.3', (tester) async {
+    final widths = RouteOptionCard.allocateLegStripWidths(
+      const [
+        (isWalk: true, flex: 20),
+        (isWalk: false, flex: 2),
+        (isWalk: false, flex: 2),
+      ],
+      200.0,
+    );
+    expect(widths[0] + widths[1] + widths[2], closeTo(200.0, 0.01));
+    expect(widths[1], greaterThanOrEqualTo(44.0));
+    expect(widths[2], greaterThanOrEqualTo(44.0));
+    expect(widths[0], greaterThanOrEqualTo(16.0));
+
+    tester.view.physicalSize = const Size(360, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final controller = PlannerController();
+    controller.setCustomDeparture(monday);
+    final opt = RouteOption(
+      id: 'strip_tight_360',
+      title: '城巴 N969R → 東涌線',
+      totalTimeMin: 35,
+      originalAdultFare: 20.0,
+      discountedAdultFare: 20.0,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.walk,
+          routeNo: '步行',
+          routeDisplay: '步行',
+          fromName: 'A',
+          toName: 'B',
+          stopsCount: 0,
+          durationMin: 18,
+          walkMin: 18,
+          adultFare: 0,
+          note: '',
+        ),
+        RouteLeg(
+          mode: TransportMode.ctb,
+          routeNo: 'N969R',
+          routeDisplay: '城巴 N969R',
+          fromName: 'B',
+          toName: 'C',
+          stopsCount: 3,
+          durationMin: 2,
+          rideMin: 2,
+          adultFare: 10.0,
+          note: '',
+        ),
+        RouteLeg(
+          mode: TransportMode.mtr,
+          routeNo: 'TCL',
+          mtrLine: 'TCL',
+          routeDisplay: '東涌線',
+          fromName: 'C',
+          toName: 'D',
+          stopsCount: 4,
+          durationMin: 15,
+          rideMin: 15,
+          adultFare: 10.0,
+          note: '',
+        ),
+      ],
+    );
+    controller.routes = [opt];
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+        child: wrapCard(controller, opt),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    // Walk 18m vs bus 2m at 360px scales bus up to >= 44px; N969R won't fit at 1.3x -> shown below strip.
+    expect(find.text('城巴 N969R'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 350));
+    controller.dispose();
+  });
 }
