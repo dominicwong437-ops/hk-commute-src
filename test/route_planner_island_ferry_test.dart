@@ -23,14 +23,23 @@ void main() {
   });
 
   final shaTinStation = _place('沙田站', 22.38315, 114.18758);
-  final weekdayMorning = DateTime(2026, 6, 1, 10, 0);
+  final saturdayMorning = DateTime(2026, 6, 6, 10, 0);
 
   test('Outlying island Po Toi widens walk radius for ferry piers with realistic walk', () async {
     final poToiIslands = _place('蒲台群島', 22.17571, 114.27601);
+    // Po Toi kaito does not run on Mondays.
+    final mondayResults = await RoutePlanner.planRoutes(
+      shaTinStation,
+      poToiIslands,
+      departureTimeHk: DateTime(2026, 6, 1, 10, 0),
+      fetchLiveEta: false,
+    );
+    expect(mondayResults, isEmpty);
+
     final results = await RoutePlanner.planRoutes(
       shaTinStation,
       poToiIslands,
-      departureTimeHk: weekdayMorning,
+      departureTimeHk: saturdayMorning,
       fetchLiveEta: false,
     );
     expect(results, isNotEmpty);
@@ -54,7 +63,7 @@ void main() {
     final noFerryResults = await RoutePlanner.planRoutes(
       shaTinStation,
       poToiIslands,
-      departureTimeHk: weekdayMorning,
+      departureTimeHk: saturdayMorning,
       enabledModes: const {
         TransportMode.mtr,
         TransportMode.kmb,
@@ -70,7 +79,7 @@ void main() {
     final unmatchedResults = await RoutePlanner.planRoutes(
       shaTinStation,
       unmatchedPlace,
-      departureTimeHk: weekdayMorning,
+      departureTimeHk: saturdayMorning,
       fetchLiveEta: false,
     );
     expect(unmatchedResults, isEmpty);
@@ -79,7 +88,7 @@ void main() {
     final mismatchedResults = await RoutePlanner.planRoutes(
       shaTinStation,
       mismatchedIsland,
-      departureTimeHk: weekdayMorning,
+      departureTimeHk: saturdayMorning,
       fetchLiveEta: false,
     );
     expect(mismatchedResults, isEmpty);
@@ -89,7 +98,7 @@ void main() {
     final cityResults = await RoutePlanner.planRoutes(
       shaTinStation,
       tsimShaTsui,
-      departureTimeHk: weekdayMorning,
+      departureTimeHk: saturdayMorning,
       fetchLiveEta: false,
     );
     expect(cityResults, isNotEmpty);
@@ -112,7 +121,7 @@ void main() {
       final results = await RoutePlanner.planRoutes(
         shaTinStation,
         _place(name, lat, lng),
-        departureTimeHk: weekdayMorning,
+        departureTimeHk: saturdayMorning,
         fetchLiveEta: false,
       );
       expect(results, isNotEmpty);
