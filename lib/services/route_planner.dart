@@ -3050,16 +3050,6 @@ class RoutePlanner {
       return r.legs.last.walkMin ?? r.legs.last.durationMin;
     }
 
-    double walkOver15Penalty(RouteOption r) {
-      int totalWalk = 0;
-      for (final l in r.legs) {
-        if (l.mode == TransportMode.walk) {
-          totalWalk += l.walkMin ?? l.durationMin;
-        }
-      }
-      return totalWalk > 15 ? (totalWalk - 15) * 0.5 : 0.0;
-    }
-
     final modesWithShortFinalWalk = <TransportMode>{};
     for (final c in filteredCandidates) {
       if (finalWalkMinutes(c) <= 25) {
@@ -3108,17 +3098,7 @@ class RoutePlanner {
     int effectiveTotalMin(RouteOption r) => r.effectiveTotalTimeMin();
 
     final byBalanced = [...candidates]
-      ..sort((a, b) {
-        final sa = effectiveTotalMin(a) +
-            a.discountedAdultFare * 1.3 +
-            a.transfers * 3 +
-            walkOver15Penalty(a);
-        final sb = effectiveTotalMin(b) +
-            b.discountedAdultFare * 1.3 +
-            b.transfers * 3 +
-            walkOver15Penalty(b);
-        return sa.compareTo(sb);
-      });
+      ..sort((a, b) => perceivedCost(a).compareTo(perceivedCost(b)));
 
     final byFastest = [...candidates]
       ..sort((a, b) {
@@ -3126,13 +3106,13 @@ class RoutePlanner {
         final tb = effectiveTotalMin(b);
         return ta != tb
             ? ta.compareTo(tb)
-            : a.discountedAdultFare.compareTo(b.discountedAdultFare);
+            : perceivedCost(a).compareTo(perceivedCost(b));
       });
 
     final byCheapest = [...candidates]
       ..sort((a, b) => a.discountedAdultFare != b.discountedAdultFare
           ? a.discountedAdultFare.compareTo(b.discountedAdultFare)
-          : a.totalTimeMin.compareTo(b.totalTimeMin));
+          : perceivedCost(a).compareTo(perceivedCost(b)));
 
     pickTop(byBalanced, 4);
     // ALWAYS preserve the best pure-MTR route(s) across ALL 10 MTR lines so cross-line
@@ -3254,15 +3234,103 @@ class RoutePlanner {
     // Re-sort enriched candidates AFTER live ETAs and transfer waits are populated
     // so routes with long real-time wait times are ranked accurately behind soon-arriving routes.
     enriched.sort((a, b) {
-      final sa =
-          effectiveTotalMin(a) + a.discountedAdultFare * 1.3 + a.transfers * 3;
-      final sb =
-          effectiveTotalMin(b) + b.discountedAdultFare * 1.3 + b.transfers * 3;
+      final sa = perceivedCost(a);
+      final sb = perceivedCost(b);
       if ((sa - sb).abs() > 0.05) return sa.compareTo(sb);
       return effectiveTotalMin(a).compareTo(effectiveTotalMin(b));
     });
 
     return mergeDuplicateRouteOptions(enriched).take(maxUiResults).toList();
+  }
+
+  static const int kWalkThresholdMin = 10;
+  static const double kWalkEarlyWeight = 1.5;
+  static const double kWalkLateWeight = 2.5;
+  static const double kWaitWeightStandard = 1.5;
+  static const double kWaitWeightGmbNoEta = 2.0;
+  static const double kGmbNoEtaFixedPenaltyMin = 2.0;
+  static const double kSameSystemTransferPenaltyMin = 5.0;
+  static const double kCrossModeTransferPenaltyMin = 8.0;
+  static const double kFareCostWeight = 1.3;
+
+  static String _transitSystemGroup(TransportMode mode) {
+    switch (mode) {
+      case TransportMode.mtr:
+        return 'MTR';
+      case TransportMode.kmb:
+      case TransportMode.ctb:
+      case TransportMode.lwb:
+      case TransportMode.kmbCtb:
+      case TransportMode.mtrBus:
+      case TransportMode.nlb:
+        return 'BUS';
+      case TransportMode.gmb:
+        return 'GMB';
+      case TransportMode.lrt:
+        return 'LRT';
+      case TransportMode.ferry:
+      case TransportMode.starFerry:
+        return 'FERRY';
+      case TransportMode.tram:
+        return 'TRAM';
+      case TransportMode.walk:
+        return 'WALK';
+    }
+  }
+
+  /// Perceived-cost score used across all route ranking sorts:
+  /// - base time (`effectiveTotalTimeMin`, already 1x walk + 1x wait + ride)
+  /// - walk leg extra weight: first 10 min x1.5 (+0.5x), beyond 10 min x2.5 (+1.5x)
+  /// - wait extra weight: x1.5 (+0.5x) standard, x2.0 (+1.0x) + 2 min fixed for GMB without live ETA
+  /// - transfer penalty: 5 min same-system (MTR↔MTR, bus↔bus), 8 min cross-mode
+  /// - fare: 1.3 per HKD
+  static double perceivedCost(RouteOption r) {
+    final baseMin = r.effectiveTotalTimeMin().toDouble();
+    double walkExtra = 0.0;
+    double waitExtra = 0.0;
+    int? pendingTransferWait;
+    final transitLegs = <RouteLeg>[];
+
+    for (final leg in r.legs) {
+      if (leg.mode == TransportMode.walk) {
+        final w = max(0, leg.walkMin ?? leg.durationMin);
+        final early = min(w, kWalkThresholdMin);
+        final late = max(0, w - kWalkThresholdMin);
+        walkExtra += early * (kWalkEarlyWeight - 1.0) +
+            late * (kWalkLateWeight - 1.0);
+        if (leg.isTransferLeg && leg.estimatedWaitMin != null) {
+          pendingTransferWait = leg.estimatedWaitMin;
+        }
+      } else {
+        transitLegs.add(leg);
+        final waitMin = max(
+          0,
+          leg.liveWaitMin ?? leg.estimatedWaitMin ?? pendingTransferWait ?? 0,
+        );
+        pendingTransferWait = null;
+        if (leg.mode == TransportMode.gmb && leg.liveWaitMin == null) {
+          waitExtra += waitMin * (kWaitWeightGmbNoEta - 1.0) +
+              kGmbNoEtaFixedPenaltyMin;
+        } else {
+          waitExtra += waitMin * (kWaitWeightStandard - 1.0);
+        }
+      }
+    }
+
+    double transferPenalty = 0.0;
+    for (int i = 0; i < transitLegs.length - 1; i++) {
+      final g1 = _transitSystemGroup(transitLegs[i].mode);
+      final g2 = _transitSystemGroup(transitLegs[i + 1].mode);
+      transferPenalty += g1 == g2
+          ? kSameSystemTransferPenaltyMin
+          : kCrossModeTransferPenaltyMin;
+    }
+
+    return baseMin +
+        walkExtra +
+        waitExtra +
+        transferPenalty +
+        r.discountedAdultFare * kFareCostWeight;
   }
 
   /// Merges/deduplicates planned [RouteOption]s that share the same transit leg

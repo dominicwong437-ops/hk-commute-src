@@ -169,4 +169,79 @@ void main() {
     );
     expect(shortEst.walkMeters, lessThan(700));
   });
+
+  test('perceivedCost ranks direct route ahead of 1-cross-mode-transfer route saving <8 min, and CUHK top balanced has no 814', () async {
+    final opts = await RoutePlanner.planRoutes(
+      taiHing,
+      cuhk,
+      departureTimeHk: weekdayMorning,
+      fetchLiveEta: false,
+    );
+    expect(opts, isNotEmpty);
+    final top = opts.first;
+    expect(
+      top.legs.any((l) => l.mode == TransportMode.gmb && l.routeNo == '814'),
+      isFalse,
+    );
+    final minTransfers = opts.map((o) => o.transfers).reduce((a, b) => a < b ? a : b);
+    expect(top.transfers, lessThanOrEqualTo(minTransfers));
+
+    // Synthetic check: 1 extra cross-mode transfer (MTR -> GMB) saving 5 min (<8 min)
+    // has higher perceivedCost than the direct MTR route at equal fare.
+    final direct = RouteOption(
+      id: 'direct',
+      title: 'Direct MTR',
+      legs: [
+        RouteLeg(
+          mode: TransportMode.mtr,
+          routeNo: 'TML',
+          routeDisplay: '屯馬綫',
+          fromName: 'A',
+          toName: 'B',
+          stopsCount: 5,
+          durationMin: 30,
+          adultFare: 10.0,
+          note: '',
+        ),
+      ],
+      totalTimeMin: 30,
+      originalAdultFare: 10.0,
+      discountedAdultFare: 10.0,
+    );
+    final crossXfer = RouteOption(
+      id: 'xfer',
+      title: 'MTR + GMB',
+      legs: [
+        RouteLeg(
+          mode: TransportMode.mtr,
+          routeNo: 'TML',
+          routeDisplay: '屯馬綫',
+          fromName: 'A',
+          toName: 'C',
+          stopsCount: 3,
+          durationMin: 18,
+          adultFare: 6.0,
+          note: '',
+        ),
+        RouteLeg(
+          mode: TransportMode.gmb,
+          routeNo: '814',
+          routeDisplay: '專線小巴 814',
+          fromName: 'C',
+          toName: 'B',
+          stopsCount: 4,
+          durationMin: 7,
+          adultFare: 4.0,
+          note: '',
+        ),
+      ],
+      totalTimeMin: 25,
+      originalAdultFare: 10.0,
+      discountedAdultFare: 10.0,
+    );
+    expect(
+      RoutePlanner.perceivedCost(crossXfer),
+      greaterThan(RoutePlanner.perceivedCost(direct)),
+    );
+  });
 }
