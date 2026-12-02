@@ -1,8 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/controllers/planner_controller.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/ferry_fare_service.dart';
 import 'package:hk_transit_app/services/route_label.dart';
 import 'package:hk_transit_app/theme/app_tokens.dart';
+import 'package:hk_transit_app/widgets/route_option_card.dart';
 
 DbRoute _sampleRoute({
   required TransportMode mode,
@@ -202,5 +205,79 @@ void main() {
       gtfsId: '7030',
     );
     expect(RouteLabel.natureTag(star), isNull);
+  });
+
+  test('formatDayMask formats weekdays, combined holiday masks, and suppresses daily', () {
+    expect(RouteLabel.formatDayMask(8), '逢星期三');
+    expect(RouteLabel.formatDayMask(20), '逢星期二、四');
+    expect(RouteLabel.formatDayMask(65), '逢星期六、日及公眾假期');
+    expect(RouteLabel.formatDayMask(1), '逢星期日及公眾假期');
+    expect(RouteLabel.formatDayMask(128), '逢公眾假期');
+    expect(RouteLabel.formatDayMask(62), '星期一至五');
+    expect(RouteLabel.formatDayMask(126), '星期一至六');
+    expect(RouteLabel.formatDayMask(85), '逢星期二、四、六、日及公眾假期');
+    expect(RouteLabel.formatDayMask(127), isNull);
+    expect(RouteLabel.formatDayMask(127, omitDaily: false), '每日');
+    expect(RouteLabel.formatDayMask(0), isNull);
+
+    final dailyRoute = _sampleRoute(
+      mode: TransportMode.ferry,
+      opCode: 10,
+      routeNo: '長洲線',
+      schedules: const [
+        [127, 360, 1380],
+      ],
+    );
+    expect(RouteLabel.routeDayNote(dailyRoute), isNull);
+    expect(dailyRoute.scheduleSummary, '每日 06:00–23:00');
+  });
+
+  testWidgets('PlannerEmptyStateNotice shows schedule dayMask when destination route does not run on selected day', (tester) async {
+    final ctrl = PlannerController();
+    addTearDown(ctrl.dispose);
+    ctrl.customDepartureHk = DateTime(2026, 12, 2, 10, 0); // Wednesday
+    ctrl.routes = const [];
+    ctrl.nonOperatingDestRoutes = [
+      _sampleRoute(
+        mode: TransportMode.ferry,
+        opCode: 10,
+        routeNo: '香港仔|香港-蒲台島蒲台',
+        origZh: '香港仔|香港仔海濱公園旁浮躉',
+        destZh: '蒲台島蒲台公眾碼頭',
+        gtfsId: '7057',
+        schedules: const [
+          [1, 495, 495, null, [495]],
+          [20, 600, 600, null, [600]],
+          [64, 600, 900, 300, [600, 900]],
+        ],
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlannerEmptyStateNotice(
+            message: ctrl.emptyResultMessage(holidaysOverride: const {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('所選日期（星期三）暫無班次前往該目的地'), findsOneWidget);
+    expect(find.textContaining('香港仔海濱公園旁 → 蒲台島蒲台：逢星期二、四、六、日及公眾假期'), findsOneWidget);
+
+    ctrl.nonOperatingDestRoutes = const [];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlannerEmptyStateNotice(
+            message: ctrl.emptyResultMessage(holidaysOverride: const {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('此條件下暫無合適路線'), findsOneWidget);
   });
 }

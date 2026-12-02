@@ -10,6 +10,7 @@ import '../services/ferry_fare_service.dart';
 import '../services/hk_gov_api.dart';
 import '../services/location_service.dart';
 import '../services/planner_input_persistence.dart';
+import '../services/route_label.dart';
 import '../services/route_planner.dart';
 import '../services/transit_database.dart';
 
@@ -31,6 +32,7 @@ class PlannerController extends ChangeNotifier {
   String sortBy = 'less_walk'; // less_walk, cheapest, fastest, transfers
   bool showAdvancedFilters = false;
   List<RouteOption> routes = [];
+  List<DbRoute> nonOperatingDestRoutes = const [];
   List<String> _pinnedRouteOrder = [];
   int _planGeneration = 0;
   bool hasSearched = false;
@@ -115,6 +117,7 @@ class PlannerController extends ChangeNotifier {
       ..addAll(kDefaultEnabledTransitModes);
     sortBy = 'less_walk';
     routes = [];
+    nonOperatingDestRoutes = const [];
     hasSearched = false;
     expandedIds.clear();
     _safeNotify();
@@ -475,6 +478,14 @@ class PlannerController extends ChangeNotifier {
       _planGeneration++;
       final prevExpanded = Set<String>.from(expandedIds);
       routes = options;
+      nonOperatingDestRoutes = options.isEmpty
+          ? RoutePlanner.findNonOperatingRoutesToDest(
+              dest!,
+              departureTimeHk: effectiveDepartureHk(),
+              searchRadiusMeters: searchRadiusMeters,
+              enabledModes: isFilteredModes ? enabledModes : null,
+            )
+          : const [];
       recomputeRouteOrder();
       lastUpdated = DateTime.now();
       etaCheckedRouteIds.clear();
@@ -495,6 +506,7 @@ class PlannerController extends ChangeNotifier {
     } catch (_) {
       if (_disposed) return false;
       routes = [];
+      nonOperatingDestRoutes = const [];
       _pinnedRouteOrder = [];
       expandedIds.clear();
       etaCheckedRouteIds.clear();
@@ -505,6 +517,36 @@ class PlannerController extends ChangeNotifier {
         _safeNotify();
       }
     }
+  }
+
+  /// Empty-state message explaining why no routes are shown, including
+  /// destination routes whose operating day/schedule excludes the chosen day.
+  String emptyResultMessage({Set<String>? holidaysOverride}) {
+    if (routes.isEmpty && nonOperatingDestRoutes.isNotEmpty) {
+      final dep = effectiveDepartureHk();
+      final holidays = holidaysOverride ?? TransitDatabase.instance.holidays;
+      final dayLabel = DbRoute.weekdayHolidayLabel(dep, holidays);
+      final notToday = nonOperatingDestRoutes
+          .where((r) => !r.operatesOnDay(dep, holidays))
+          .toList();
+      if (notToday.isNotEmpty) {
+        final lines = notToday.take(3).map((r) {
+          final t = RouteLabel.shortRouteTermini(r, compactList: true);
+          final note = RouteLabel.routeDayNote(r) ?? r.scheduleSummary;
+          return '• ${t.shortOrig} → ${t.shortDest}：$note';
+        }).join('\n');
+        return '所選日期（$dayLabel）暫無班次前往該目的地。\n以下路線僅於指定日子服務：\n$lines';
+      }
+      final lines = nonOperatingDestRoutes.take(3).map((r) {
+        final t = RouteLabel.shortRouteTermini(r, compactList: true);
+        final note = RouteLabel.routeDayNote(r);
+        final sched =
+            note != null ? '$note（${r.serviceHoursRange}）' : r.serviceHoursRange;
+        return '• ${t.shortOrig} → ${t.shortDest}：$sched';
+      }).join('\n');
+      return '所選時間今日已無剩餘班次前往該目的地。\n以下路線服務時間：\n$lines';
+    }
+    return '此條件下暫無合適路線，可嘗試放寬步行範圍或調整交通工具篩選。';
   }
 
   /// Returns `true` if any live ETA was fetched, `false` if none available,

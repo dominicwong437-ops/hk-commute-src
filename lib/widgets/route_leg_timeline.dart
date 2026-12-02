@@ -5,6 +5,7 @@ import '../screens/route_detail_screen.dart';
 import '../services/fare_calculator.dart';
 import '../services/ferry_fare_service.dart';
 import '../services/place_names.dart';
+import '../services/route_label.dart';
 import '../services/route_planner.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
@@ -633,13 +634,18 @@ class RouteLegTimeline extends StatelessWidget {
 
     final isFerry = l.mode == TransportMode.ferry ||
         l.mode == TransportMode.starFerry;
+    final String? ferryDayNote =
+        (isFerry && dbRoute != null) ? RouteLabel.routeDayNote(dbRoute) : null;
     final plateText = l.mode == TransportMode.mtr
         ? l.routeDisplay
         : (isFerry ? l.mode.label : '${l.mode.label} ${l.routeNo}');
     final String? headerLineName = isFerry ? shortFerryLineName(l) : null;
-    final String dirAndDurationText = dirLabel != null && dirLabel.isNotEmpty
-        ? '往$dirLabel · $legDurationLabel'
-        : legDurationLabel;
+    final dirParts = <String>[
+      if (dirLabel != null && dirLabel.isNotEmpty) '往$dirLabel',
+      legDurationLabel,
+      if (ferryDayNote != null) ferryDayNote,
+    ];
+    final String dirAndDurationText = dirParts.join(' · ');
 
     final Widget fareWidget;
     if (isDiscountedSecondLeg) {

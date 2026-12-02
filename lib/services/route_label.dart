@@ -489,4 +489,13 @@ class RouteLabel {
     }
     return null;
   }
+
+  /// Shared schedule day-mask formatter (`逢星期三`, `逢星期二、四`,
+  /// `逢星期六、日及公眾假期`, `星期一至五`, or `null` for daily `127`).
+  static String? formatDayMask(int dayMask, {bool omitDaily = true}) =>
+      DbRoute.formatDayMask(dayMask, omitDaily: omitDaily);
+
+  /// Concise non-daily operating-day note for [route], or `null` for daily.
+  static String? routeDayNote(DbRoute route) =>
+      DbRoute.formatDayMask(route.combinedDayMask, omitDaily: true);
 }

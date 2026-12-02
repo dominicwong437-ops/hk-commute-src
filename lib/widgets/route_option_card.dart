@@ -10,6 +10,32 @@ import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
 import 'route_leg_timeline.dart';
 
+/// Empty-results notice rendered when a planner search yields no visible routes.
+class PlannerEmptyStateNotice extends StatelessWidget {
+  final String message;
+
+  const PlannerEmptyStateNotice({super.key, required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+      child: Center(
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13,
+            color: tokens.muted,
+            height: 1.5,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 4-segment sort control matching Main.dc.html (最快 / 最平 / 少步行 / 少轉車).
 class RouteSortBar extends StatelessWidget {
   final String selectedSort;

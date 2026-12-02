@@ -455,24 +455,54 @@ class DbRoute {
     }
     if (minStart == 9999) return '常規服務';
 
-    String dayStr;
-    if (combinedMask == 127) {
-      dayStr = '每日';
-    } else if (combinedMask == 62) {
-      dayStr = '星期一至五';
-    } else if (combinedMask == 126) {
-      dayStr = '星期一至六';
-    } else if (combinedMask == 1) {
-      dayStr = '星期日及公眾假期';
-    } else if (combinedMask == 65) {
-      dayStr = '星期六、日及假期';
-    } else if (combinedMask == 64) {
-      dayStr = '星期六';
-    } else {
-      dayStr = '指定日子';
+    final dayStr = formatDayMask(combinedMask, omitDaily: false) ?? '每日';
+    return '$dayStr ${_fmtMin(minStart)}–${_fmtMin(maxEnd)}';
+  }
+
+  /// Formats a schedule day-of-week/holiday bitmask (`bit 0 = Sun/PH`,
+  /// `bits 1..6 = Mon..Sat`, `bit 7 = PH-only`) into natural Cantonese text.
+  /// Returns `null` for daily (`mask == 127`) when [omitDaily] is `true`, or
+  /// for empty/zero masks.
+  static String? formatDayMask(int dayMask, {bool omitDaily = true}) {
+    if (dayMask <= 0) return null;
+    final norm = dayMask & 0xFF;
+    if ((norm & 127) == 127) {
+      return omitDaily ? null : '每日';
+    }
+    if (norm == 128) return '逢公眾假期';
+
+    const dayChars = ['日', '一', '二', '三', '四', '五', '六'];
+    final hasSunPh = (norm & 1) != 0;
+    final weekdayBits = <int>[
+      for (var b = 1; b <= 6; b++)
+        if ((norm & (1 << b)) != 0) b,
+    ];
+
+    if (weekdayBits.isEmpty) {
+      return hasSunPh ? '逢星期日及公眾假期' : null;
     }
 
-    return '$dayStr ${_fmtMin(minStart)}–${_fmtMin(maxEnd)}';
+    if (!hasSunPh) {
+      final first = weekdayBits.first;
+      final last = weekdayBits.last;
+      if (weekdayBits.length >= 3 && last - first + 1 == weekdayBits.length) {
+        return '星期${dayChars[first]}至${dayChars[last]}';
+      }
+      final joined = weekdayBits.map((b) => dayChars[b]).join('、');
+      return '逢星期$joined';
+    }
+
+    final joined = weekdayBits.map((b) => dayChars[b]).join('、');
+    return '逢星期$joined、日及公眾假期';
+  }
+
+  /// Returns a concise Cantonese label for [hkDate] (e.g. `星期三`, `公眾假期`).
+  static String weekdayHolidayLabel(DateTime hkDate, Set<String> holidays) {
+    final yyyymmdd =
+        '${hkDate.year}${hkDate.month.toString().padLeft(2, "0")}${hkDate.day.toString().padLeft(2, "0")}';
+    if (holidays.contains(yyyymmdd)) return '公眾假期';
+    const dayChars = ['日', '一', '二', '三', '四', '五', '六'];
+    return '星期${dayChars[hkDate.weekday % 7]}';
   }
 
   static final RegExp _terminusCodeParenRe = RegExp(r'\([A-Za-z]{2}\d{3}\)');

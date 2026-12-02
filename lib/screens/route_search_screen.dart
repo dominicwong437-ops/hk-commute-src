@@ -1261,11 +1261,18 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                               ],
                             ],
                           ),
-                        if (entry.nearestMeters != null) ...[
+                        final ferryDayNote =
+                            isFerry ? RouteLabel.routeDayNote(r) : null;
+                        final subtitleParts = <String>[
+                          if (entry.nearestMeters != null)
+                            _formatNearestStopDistance(entry.nearestMeters!),
+                          if (ferryDayNote != null) ferryDayNote,
+                        ];
+                        if (subtitleParts.isNotEmpty) ...[
                           const SizedBox(height: 2),
                           Text(
-                            _formatNearestStopDistance(entry.nearestMeters!),
-                            maxLines: 1,
+                            subtitleParts.join(' · '),
+                            maxLines: isFerry ? 2 : 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,

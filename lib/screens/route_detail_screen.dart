@@ -542,6 +542,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final nowHk = TransitDatabase.nowHongKong();
     final isNowRunning = db.isRouteOperating(r, nowHk);
     final statusBanner = r.statusAndScheduleBanner(nowHk, db.holidays);
+    final dayNote = RouteLabel.routeDayNote(r);
+    final String headerStatus;
+    if (!r.operatesOnDay(nowHk, db.holidays) && dayNote != null) {
+      headerStatus = '今日無服務 · $dayNote（${r.serviceHoursRange}）';
+    } else if (dayNote != null) {
+      headerStatus = '$statusBanner · $dayNote';
+    } else {
+      headerStatus = statusBanner;
+    }
 
     final initialView = RouteDetailScreen.resolveInitialMapView(
       points,
@@ -656,7 +665,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    statusBanner,
+                    headerStatus,
                     style: TextStyle(
                       fontSize: 12,
                       color: colorScheme.onSurfaceVariant,

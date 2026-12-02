@@ -862,19 +862,8 @@ class _TransitHomePageState extends State<TransitHomePage>
                     Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
               )
             else if (visibleRoutes.isEmpty)
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
-                child: Center(
-                  child: Text(
-                    '此條件下暫無合適路線，可嘗試放寬步行範圍或調整交通工具篩選。',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: tokens.muted,
-                    ),
-                  ),
-                ),
+              PlannerEmptyStateNotice(
+                message: _ctrl.emptyResultMessage(),
               )
             else
               for (var i = 0; i < visibleRoutes.length; i++)
