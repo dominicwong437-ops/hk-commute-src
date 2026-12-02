@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/ferry_fare_service.dart';
 import '../services/hk_gov_api.dart';
 import '../services/location_service.dart';
 import '../services/route_bbi_summary.dart';
@@ -111,6 +112,7 @@ class _RouteSearchEntry {
   final DbRoute primary;
   final DbRoute? opposite;
   final String? variantLabel;
+  final String? natureTag;
   final double? nearestMeters;
 
   const _RouteSearchEntry({
@@ -118,6 +120,7 @@ class _RouteSearchEntry {
     required this.primary,
     this.opposite,
     this.variantLabel,
+    this.natureTag,
     this.nearestMeters,
   });
 
@@ -202,6 +205,11 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       _stopEtas.addAll(widget.overrideStopEtas!);
     }
     AppPrefs.instance.addListener(_onPrefsChanged);
+    if (!FerryFareService.instance.isLoaded) {
+      FerryFareService.instance.ensureLoaded().then((_) {
+        if (mounted) _search();
+      });
+    }
     _search();
   }
 
@@ -652,6 +660,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         primary: primary,
         opposite: pair.opposite,
         variantLabel: variantLabel,
+        natureTag: RouteLabel.natureTag(primary),
       ));
     }
 
@@ -686,6 +695,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
               primary: entries[i].primary,
               opposite: entries[i].opposite,
               variantLabel: entries[i].variantLabel,
+              natureTag: entries[i].natureTag,
               nearestMeters: nearestFor(entries[i].primary, entries[i].opposite),
             ),
           ),
@@ -1062,6 +1072,22 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         final termini = RouteLabel.shortRouteTermini(r, compactList: true);
         final origDisp = termini.shortOrig;
         final destDisp = termini.shortDest;
+        Widget buildTagChip(String label) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: t.segmentBg,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: t.border, width: 1),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: t.muted,
+                ),
+              ),
+            );
         return Material(
           color: t.surface,
           child: InkWell(
@@ -1170,26 +1196,11 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                               ),
                               if (entry.variantLabel != null) ...[
                                 const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: t.segmentBg,
-                                    borderRadius: BorderRadius.circular(4),
-                                    border:
-                                        Border.all(color: t.border, width: 1),
-                                  ),
-                                  child: Text(
-                                    entry.variantLabel!,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: t.muted,
-                                    ),
-                                  ),
-                                ),
+                                buildTagChip(entry.variantLabel!),
+                              ],
+                              if (entry.natureTag != null) ...[
+                                const SizedBox(width: 6),
+                                buildTagChip(entry.natureTag!),
                               ],
                             ],
                           ),
@@ -1241,26 +1252,11 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                               ),
                               if (entry.variantLabel != null) ...[
                                 const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: t.segmentBg,
-                                    borderRadius: BorderRadius.circular(4),
-                                    border:
-                                        Border.all(color: t.border, width: 1),
-                                  ),
-                                  child: Text(
-                                    entry.variantLabel!,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: t.muted,
-                                    ),
-                                  ),
-                                ),
+                                buildTagChip(entry.variantLabel!),
+                              ],
+                              if (entry.natureTag != null) ...[
+                                const SizedBox(width: 6),
+                                buildTagChip(entry.natureTag!),
                               ],
                             ],
                           ),

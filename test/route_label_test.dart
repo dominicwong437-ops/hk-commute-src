@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/services/ferry_fare_service.dart';
 import 'package:hk_transit_app/services/route_label.dart';
 import 'package:hk_transit_app/theme/app_tokens.dart';
 
@@ -155,5 +156,51 @@ void main() {
     expect(bus.text, '235');
     expect(bus.hasUsableNumber, isTrue);
     expect(bus.icon, isNull);
+  });
+
+  test('natureTag derives 街渡 / 普通渡輪 / 普通/高速 strictly from data and returns null otherwise', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await FerryFareService.instance.ensureLoaded();
+
+    final kaito = _sampleRoute(
+      mode: TransportMode.ferry,
+      opCode: 10,
+      routeNo: '香港仔|香港-蒲台島蒲台',
+      gtfsId: '7057',
+      schedules: const [[64, 600, 900, 300, [600, 900]]],
+    );
+    expect(RouteLabel.natureTag(kaito), '街渡');
+
+    final ordinaryFerry = _sampleRoute(
+      mode: TransportMode.ferry,
+      opCode: 10,
+      routeNo: '民光街中環六-大嶼山梅窩路',
+      gtfsId: '7006',
+    );
+    expect(RouteLabel.natureTag(ordinaryFerry), '普通渡輪');
+
+    final fastAndOrdFerry = _sampleRoute(
+      mode: TransportMode.ferry,
+      opCode: 10,
+      routeNo: '民光街中環五-新興海傍街長',
+      gtfsId: '7005',
+    );
+    expect(RouteLabel.natureTag(fastAndOrdFerry), '普通/高速');
+
+    final unknownFerry = _sampleRoute(
+      mode: TransportMode.ferry,
+      opCode: 10,
+      routeNo: '未知碼頭A-未知碼頭B',
+      gtfsId: '99999',
+    );
+    expect(RouteLabel.natureTag(unknownFerry), isNull);
+
+    final star = _sampleRoute(
+      mode: TransportMode.starFerry,
+      opCode: 9,
+      routeNo: '中環線',
+      gtfsId: '7030',
+    );
+    expect(RouteLabel.natureTag(star), isNull);
   });
 }

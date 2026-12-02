@@ -36,6 +36,7 @@ class FerryFareService {
   static final FerryFareService instance = FerryFareService._();
 
   bool _loaded = false;
+  bool get isLoaded => _loaded;
   final Map<String, List<FerryFareClass>> _routes = {};
 
   /// Replaces loaded routes in memory for deterministic unit/widget tests.

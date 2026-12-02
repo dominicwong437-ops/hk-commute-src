@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/transit_models.dart';
 import '../theme/app_tokens.dart';
+import 'ferry_fare_service.dart';
 import 'place_names.dart';
 
 class RouteBadgeSpec {
@@ -422,5 +423,34 @@ class RouteLabel {
           hasUsableNumber: false,
         );
     }
+  }
+
+  /// Derives a ferry route-nature tag strictly from bundled data (`橫水渡`,
+  /// `街渡`, `高速船`, `普通渡輪`, or `普通/高速`), returning `null` when unknown
+  /// rather than guessing.
+  static String? natureTag(DbRoute r) {
+    if (r.mode != TransportMode.ferry && r.mode != TransportMode.starFerry) {
+      return null;
+    }
+    if (r.origZh.contains('橫水渡') ||
+        r.destZh.contains('橫水渡') ||
+        r.routeNo.contains('橫水渡')) {
+      return '橫水渡';
+    }
+    if (isKaitoFerry(r)) {
+      return '街渡';
+    }
+    if (r.mode == TransportMode.ferry && FerryFareService.instance.isLoaded) {
+      final classes = FerryFareService.instance
+          .getClasses(r.opCode, r.routeNo, r.bound);
+      if (classes.isNotEmpty) {
+        final hasFast = classes.any((c) => c.name == 'Fast');
+        final hasOrdinary = classes.any((c) => c.name == 'Ordinary');
+        if (hasFast && !hasOrdinary) return '高速船';
+        if (hasFast && hasOrdinary) return '普通/高速';
+        if (hasOrdinary) return '普通渡輪';
+      }
+    }
+    return null;
   }
 }
