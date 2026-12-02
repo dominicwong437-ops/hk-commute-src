@@ -5,12 +5,13 @@ import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/fare_calculator.dart';
 import 'package:hk_transit_app/widgets/route_option_card.dart';
 
-DbRoute _routeWithSchedules(List<List<int>> schedules) {
+DbRoute _routeWithSchedules(List<List<dynamic>> schedules,
+    {TransportMode mode = TransportMode.kmb}) {
   return DbRoute(
     idx: 0,
-    opCode: 0,
-    mode: TransportMode.kmb,
-    routeNo: '1',
+    opCode: mode == TransportMode.ferry ? 10 : 0,
+    mode: mode,
+    routeNo: mode == TransportMode.ferry ? 'kaito' : '1',
     bound: 'O',
     serviceType: '1',
     origZh: '竹園邨',
@@ -183,5 +184,54 @@ void main() {
     expect(find.text('車資待定'), findsOneWidget);
     expect(find.text('\$5.8'), findsNothing);
     expect(find.text('\$0.0'), findsNothing);
+  });
+
+  test('nextDepartureMin matches holiday-aware dayMask and iv[4] sorted minutes', () {
+    // Tue/Thu (bits 2+4 = 20): 10:00 only (iv[3]=null)
+    // Sat (bit 6 = 64): 10:00, 15:00 (iv[3]=300)
+    // Sun/PH (bit 0 = 1): 08:15 only
+    final kaito = _routeWithSchedules([
+      [1, 495, 495, null, [495]],
+      [20, 600, 600, null, [600]],
+      [64, 600, 900, 300, [600, 900]],
+    ], mode: TransportMode.ferry);
+    final holidays = {'20260606'}; // Sat treated as PH -> bit 0
+
+    // Regular Sat 2026-06-13: before, exact, between, after
+    expect(kaito.nextDepartureMin(DateTime(2026, 6, 13, 9, 50), holidays), 600);
+    expect(kaito.nextDepartureMin(DateTime(2026, 6, 13, 10, 0), holidays), 600);
+    expect(kaito.nextDepartureMin(DateTime(2026, 6, 13, 10, 1), holidays), 900);
+    expect(kaito.nextDepartureMin(DateTime(2026, 6, 13, 15, 1), holidays), isNull);
+
+    // Public holiday falling on Sat 2026-06-06 -> uses bit 0 (08:15 = 495)
+    expect(kaito.nextDepartureMin(DateTime(2026, 6, 6, 8, 0), holidays), 495);
+    expect(kaito.nextDepartureMin(DateTime(2026, 6, 6, 9, 0), holidays), isNull);
+
+    // Wed 2026-06-10 -> no sailing
+    expect(kaito.nextDepartureMin(DateTime(2026, 6, 10, 9, 0), holidays), isNull);
+  });
+
+  test('statusAndScheduleBanner shows 下一班 HH:mm or 今日已無班次 without 估算 when iv[4] exists', () {
+    final kaito = _routeWithSchedules([
+      [20, 600, 600, null, [600]],
+      [64, 600, 900, 300, [600, 900]],
+    ], mode: TransportMode.ferry);
+    const holidays = <String>{};
+
+    final satBefore = kaito.statusAndScheduleBanner(DateTime(2026, 6, 6, 9, 50), holidays);
+    expect(satBefore, '服務中 · 10:00–15:00 · 下一班 10:00');
+    expect(satBefore, isNot(contains('估算')));
+
+    final satBetween = kaito.statusAndScheduleBanner(DateTime(2026, 6, 6, 12, 0), holidays);
+    expect(satBetween, '服務中 · 10:00–15:00 · 下一班 15:00');
+    expect(satBetween, isNot(contains('估算')));
+
+    final satAfterLast = kaito.statusAndScheduleBanner(DateTime(2026, 6, 6, 15, 10), holidays);
+    expect(satAfterLast, '服務中 · 10:00–15:00 · 今日已無班次');
+    expect(satAfterLast, isNot(contains('估算')));
+
+    final tueAfterLast = kaito.statusAndScheduleBanner(DateTime(2026, 6, 2, 10, 10), holidays);
+    expect(tueAfterLast, '服務中 · 10:00–15:00 · 今日已無班次');
+    expect(tueAfterLast, isNot(contains('估算')));
   });
 }

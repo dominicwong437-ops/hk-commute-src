@@ -342,9 +342,11 @@ class DbRoute {
   final List<int> stopIndices;
   final List<double> fares;
   final String gtfsId;
-  /// Compressed operating intervals: [dayMask, startMin, endMin]
+  /// Compressed operating intervals:
+  /// `[dayMask, startMin, endMin]`, `[..., headwayMin]`, or
+  /// `[..., headwayMin|null, departures]` (`iv[4]` = sorted minutes).
   /// dayMask: bit 0 = Sun/PH, bit 1 = Mon, ..., bit 6 = Sat
-  final List<List<int>> schedules;
+  final List<List<dynamic>> schedules;
 
   const DbRoute({
     required this.idx,
@@ -383,6 +385,14 @@ class DbRoute {
     return fares.any((f) => f > 0 && f < full - 0.05);
   }
 
+  // Dart weekday: Mon=1..Sat=6, Sun=7 -> bit index: Sun/PH=0, Mon=1..Sat=6
+  static int _dayBitForDate(DateTime hkDate, Set<String> holidays) {
+    final yyyymmdd =
+        '${hkDate.year}${hkDate.month.toString().padLeft(2, "0")}${hkDate.day.toString().padLeft(2, "0")}';
+    final isHoliday = holidays.contains(yyyymmdd);
+    return isHoliday ? 0 : (hkDate.weekday == 7 ? 0 : hkDate.weekday);
+  }
+
   /// Checks whether this directional route is actually operating at [hkTime]
   /// (accounting for HK day-of-week, public holidays, overnight wrap, and mid-route boarding margin)
   bool isOperatingAt(
@@ -392,24 +402,16 @@ class DbRoute {
   }) {
     if (schedules.isEmpty) return true;
 
-    final yyyymmdd =
-        '${hkTime.year}${hkTime.month.toString().padLeft(2, "0")}${hkTime.day.toString().padLeft(2, "0")}';
-    final isHoliday = holidays.contains(yyyymmdd);
-    // Dart weekday: Mon=1..Sat=6, Sun=7 -> our bit index: Sun/PH=0, Mon=1..Sat=6
-    final dayBit = isHoliday ? 0 : (hkTime.weekday == 7 ? 0 : hkTime.weekday);
-    final prevDate = hkTime.subtract(const Duration(days: 1));
-    final prevYyyymmdd =
-        '${prevDate.year}${prevDate.month.toString().padLeft(2, "0")}${prevDate.day.toString().padLeft(2, "0")}';
-    final isPrevHoliday = holidays.contains(prevYyyymmdd);
+    final dayBit = _dayBitForDate(hkTime, holidays);
     final prevDayBit =
-        (isPrevHoliday || prevDate.weekday == 7) ? 0 : prevDate.weekday;
+        _dayBitForDate(hkTime.subtract(const Duration(days: 1)), holidays);
     final curMin = hkTime.hour * 60 + hkTime.minute;
 
     for (final iv in schedules) {
       if (iv.length < 3) continue;
-      final mask = iv[0];
-      final startM = iv[1];
-      final endM = iv[2] + boardGraceMin;
+      final mask = (iv[0] as num).toInt();
+      final startM = (iv[1] as num).toInt();
+      final endM = (iv[2] as num).toInt() + boardGraceMin;
 
       // Same-day window (allow 15 min lead before first departure)
       if ((mask & (1 << dayBit)) != 0) {
@@ -445,9 +447,11 @@ class DbRoute {
     int maxEnd = 0;
     for (final iv in schedules) {
       if (iv.length < 3) continue;
-      combinedMask |= iv[0];
-      if (iv[1] < minStart) minStart = iv[1];
-      if (iv[2] > maxEnd) maxEnd = iv[2];
+      combinedMask |= (iv[0] as num).toInt();
+      final sM = (iv[1] as num).toInt();
+      final eM = (iv[2] as num).toInt();
+      if (sM < minStart) minStart = sM;
+      if (eM > maxEnd) maxEnd = eM;
     }
     if (minStart == 9999) return '常規服務';
 
@@ -627,7 +631,10 @@ class DbRoute {
     if (mode == TransportMode.mtr) return '05:50';
     int minStart = 9999;
     for (final iv in schedules) {
-      if (iv.length >= 3 && iv[1] < minStart) minStart = iv[1];
+      if (iv.length >= 3) {
+        final sM = (iv[1] as num).toInt();
+        if (sM < minStart) minStart = sM;
+      }
     }
     return minStart == 9999 ? '06:00' : _fmtMin(minStart);
   }
@@ -639,8 +646,10 @@ class DbRoute {
     int maxEnd = 0;
     for (final iv in schedules) {
       if (iv.length < 3) continue;
-      if (iv[1] < minStart) minStart = iv[1];
-      if (iv[2] > maxEnd) maxEnd = iv[2];
+      final sM = (iv[1] as num).toInt();
+      final eM = (iv[2] as num).toInt();
+      if (sM < minStart) minStart = sM;
+      if (eM > maxEnd) maxEnd = eM;
     }
     if (minStart == 9999) return '常規服務';
     return '${_fmtMin(minStart)}–${_fmtMin(maxEnd)}';
@@ -720,40 +729,78 @@ class DbRoute {
   /// (holiday-aware, handling `end >= 1440` overnight wrap), or `null` if unavailable.
   int? realHeadwayMin(DateTime hkTime, Set<String> holidays) {
     if (schedules.isEmpty) return null;
-    final yyyymmdd =
-        '${hkTime.year}${hkTime.month.toString().padLeft(2, "0")}${hkTime.day.toString().padLeft(2, "0")}';
-    final isHoliday = holidays.contains(yyyymmdd);
-    final dayBit = isHoliday ? 0 : (hkTime.weekday == 7 ? 0 : hkTime.weekday);
-    final prevDate = hkTime.subtract(const Duration(days: 1));
-    final prevYyyymmdd =
-        '${prevDate.year}${prevDate.month.toString().padLeft(2, "0")}${prevDate.day.toString().padLeft(2, "0")}';
-    final isPrevHoliday = holidays.contains(prevYyyymmdd);
+    final dayBit = _dayBitForDate(hkTime, holidays);
     final prevDayBit =
-        (isPrevHoliday || prevDate.weekday == 7) ? 0 : prevDate.weekday;
+        _dayBitForDate(hkTime.subtract(const Duration(days: 1)), holidays);
     final curMin = hkTime.hour * 60 + hkTime.minute;
 
     for (final iv in schedules) {
-      if (iv.length < 4 || iv[3] <= 0) continue;
-      final mask = iv[0];
-      final startM = iv[1];
-      final endM = iv[2];
+      if (iv.length < 4 || iv[3] is! num) continue;
+      final hw = (iv[3] as num).toInt();
+      if (hw <= 0) continue;
+      final mask = (iv[0] as num).toInt();
+      final startM = (iv[1] as num).toInt();
+      final endM = (iv[2] as num).toInt();
       if ((mask & (1 << dayBit)) != 0 && curMin >= startM && curMin <= endM) {
-        return iv[3];
+        return hw;
       }
       if (endM >= 1440 && (mask & (1 << prevDayBit)) != 0) {
         if (curMin <= endM - 1440) {
-          return iv[3];
+          return hw;
         }
       }
     }
     return null;
   }
 
-  /// Unified service status + official operating hours + headway string
+  /// Whether any interval matching [hkTime]'s date (holiday-aware) carries
+  /// an explicit departures list at `iv[4]`.
+  bool hasExplicitDeparturesAt(DateTime hkTime, Set<String> holidays) {
+    if (schedules.isEmpty) return false;
+    final dayBit = _dayBitForDate(hkTime, holidays);
+    for (final iv in schedules) {
+      if (iv.length >= 5 &&
+          iv[4] is List &&
+          ((iv[0] as num).toInt() & (1 << dayBit)) != 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Next departure minute (`>= curMin`) from `schedules` intervals matching
+  /// today's `dayMask` (holiday-aware) with `iv[4]` present, or `null` if none
+  /// remain today.
+  int? nextDepartureMin(DateTime hkTime, Set<String> holidays) {
+    if (schedules.isEmpty) return null;
+    final dayBit = _dayBitForDate(hkTime, holidays);
+    final curMin = hkTime.hour * 60 + hkTime.minute;
+    int? best;
+    for (final iv in schedules) {
+      if (iv.length < 5 || iv[4] is! List) continue;
+      final mask = (iv[0] as num).toInt();
+      if ((mask & (1 << dayBit)) == 0) continue;
+      for (final raw in iv[4] as List) {
+        if (raw is! num) continue;
+        final m = raw.toInt();
+        if (m >= curMin && (best == null || m < best)) {
+          best = m;
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Unified service status + official operating hours + headway/next-departure string
   String statusAndScheduleBanner(DateTime hkTime, Set<String> holidays) {
     final running = isOperatingAt(hkTime, holidays);
     final range = serviceHoursRange;
     if (running) {
+      if (hasExplicitDeparturesAt(hkTime, holidays)) {
+        final nextDep = nextDepartureMin(hkTime, holidays);
+        final depText = nextDep != null ? '下一班 ${_fmtMin(nextDep)}' : '今日已無班次';
+        return '服務中 · $range · $depText';
+      }
       final realHw = realHeadwayMin(hkTime, holidays);
       final hwText = realHw != null
           ? '約 $realHw 分鐘一班'
