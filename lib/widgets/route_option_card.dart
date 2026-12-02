@@ -1000,11 +1000,18 @@ class RouteOptionCard extends StatelessWidget {
         dbRoute = TransitDatabase.instance.routes[leg.routeIdx!];
       }
       final badge = RouteLabel.badgeSpecForLeg(leg, dbRoute: dbRoute);
+      final boatType = RouteLabel.boatTypeLabelForLeg(
+        leg,
+        dbRoute: dbRoute,
+        ferryClass: controller.ferryClassForLeg(route.id, leg),
+      );
       primaryText = badge.text;
       if (badge.operatorLabel != badge.text) {
         shortFallback = badge.operatorLabel;
       }
-      belowLabel = badge.text;
+      belowLabel = boatType != null && boatType != badge.text
+          ? '${badge.text} · $boatType'
+          : badge.text;
     } else {
       final numLabel =
           (leg.mode == TransportMode.tram && leg.routeNo.contains('-'))
@@ -1257,14 +1264,27 @@ class RouteOptionCard extends StatelessWidget {
 
     String? boatScheduleLine;
     if (tt != null) {
+      DbRoute? dbRoute;
+      if (fLeg.routeIdx != null &&
+          TransitDatabase.instance.isLoaded &&
+          fLeg.routeIdx! >= 0 &&
+          fLeg.routeIdx! < TransitDatabase.instance.routes.length) {
+        dbRoute = TransitDatabase.instance.routes[fLeg.routeIdx!];
+      }
+      final unifiedBoatType = RouteLabel.boatTypeLabelForLeg(
+            fLeg,
+            dbRoute: dbRoute,
+            ferryClass: selectedClass,
+          ) ??
+          tt.boatType;
       final vesselText = selectedClass == 'Deluxe' && tt.sharesOrdinaryVessel
           ? '普通渡輪（與普通位同船）'
           : (selectedClass == 'Ordinary' && tt.sharesOrdinaryVessel
               ? '普通渡輪（普通／豪華位同船）'
-              : tt.boatType);
+              : unifiedBoatType);
       final depText = tt.nextDepartureMin != null
           ? '下一班 ${PlannerController.formatFerryDepartureMin(tt.nextDepartureMin!)}（候車約 ${tt.waitMin!} 分鐘）'
-          : '今日${tt.boatType}已無班次';
+          : '今日$unifiedBoatType已無班次';
       final hwText =
           tt.headwayMin != null ? ' · 約 ${tt.headwayMin} 分鐘一班' : '';
       boatScheduleLine = '$vesselText · $depText$hwText';

@@ -40,53 +40,8 @@ class RouteLegTimeline extends StatelessWidget {
     this.ferryClassForLeg,
   });
 
-  static String shortFerryLineName(RouteLeg leg) {
-    final rawNo = leg.routeNo.trim();
-    if (rawNo.endsWith('線') && rawNo.length <= 6) return rawNo;
-
-    const knownLines = [
-      ('長洲', '長洲線'),
-      ('新興海傍街長', '長洲線'),
-      ('榕樹灣', '榕樹灣線'),
-      ('索罟灣', '索罟灣線'),
-      ('坪洲', '坪洲線'),
-      ('露坪街坪洲', '坪洲線'),
-      ('梅窩', '梅窩線'),
-      ('愉景灣', '愉景灣線'),
-      ('珀麗灣', '珀麗灣線'),
-      ('遊艇徑', '芝麻灣線'),
-      ('芝麻灣', '芝麻灣線'),
-      ('大澳', '大澳線'),
-      ('沙螺灣', '沙螺灣線'),
-      ('東涌', '東涌線'),
-      ('香港仔', '香港仔線'),
-      ('三家村', '三家村線'),
-      ('西灣河', '西灣河線'),
-      ('觀塘', '觀塘線'),
-      ('紅磡', '紅磡線'),
-      ('北角', '北角線'),
-      ('九龍城', '九龍城線'),
-      ('尖沙咀', '尖沙咀線'),
-      ('灣仔', '灣仔線'),
-      ('中環', '中環線'),
-      ('荃灣', '荃灣線'),
-      ('屯門', '屯門線'),
-    ];
-    final candidates = [
-      leg.toName.trim(),
-      leg.routeDisplay.split('-').last.trim(),
-      rawNo.split('-').last.trim(),
-    ];
-    for (final text in candidates) {
-      if (text.isEmpty) continue;
-      for (final (key, label) in knownLines) {
-        if (text.contains(key)) return label;
-      }
-    }
-    final disp = leg.routeDisplay.trim();
-    if (disp.endsWith('線') && disp.length <= 6) return disp;
-    return leg.mode.label;
-  }
+  static String shortFerryLineName(RouteLeg leg) =>
+      RouteLabel.shortFerryLineName(leg);
 
   static Color _legFillColor(RouteLeg leg) {
     switch (leg.mode) {
@@ -338,7 +293,11 @@ class RouteLegTimeline extends StatelessWidget {
         final sharesOrd = (ferryClass == 'Ordinary' || ferryClass == 'Deluxe') &&
             avail.contains('Ordinary') &&
             avail.contains('Deluxe');
-        final boatLabel = FerryFareService.boatTypeLabelForClass(ferryClass);
+        final boatLabel = RouteLabel.boatTypeLabelForLeg(
+              l,
+              ferryClass: ferryClass,
+            ) ??
+            FerryFareService.boatTypeLabelForClass(ferryClass);
         final vesselText = ferryClass == 'Deluxe' && sharesOrd
             ? '普通渡輪（與普通位同船）'
             : (ferryClass == 'Ordinary' && sharesOrd
@@ -446,8 +405,12 @@ class RouteLegTimeline extends StatelessWidget {
       dbRoute ??= fallback;
     }
 
-    final legColor = _legFillColor(l);
-    final legOnColor = _legOnColor(l);
+    final isFerryLeg =
+        l.mode == TransportMode.ferry || l.mode == TransportMode.starFerry;
+    final ferryBadge =
+        isFerryLeg ? RouteLabel.badgeSpecForLeg(l, dbRoute: dbRoute) : null;
+    final legColor = ferryBadge?.backgroundColor ?? _legFillColor(l);
+    final legOnColor = ferryBadge?.foregroundColor ?? _legOnColor(l);
 
     return IntrinsicHeight(
       child: Row(
@@ -703,10 +666,21 @@ class RouteLegTimeline extends StatelessWidget {
         l.mode == TransportMode.starFerry;
     final String? ferryDayNote =
         (isFerry && dbRoute != null) ? RouteLabel.routeDayNote(dbRoute) : null;
+    final ferryBadge =
+        isFerry ? RouteLabel.badgeSpecForLeg(l, dbRoute: dbRoute) : null;
+    final ferryClass = isFerry ? ferryClassForLeg?.call(l) : null;
+    final ferryBoatType = isFerry
+        ? RouteLabel.boatTypeLabelForLeg(
+            l,
+            dbRoute: dbRoute,
+            ferryClass: ferryClass,
+          )
+        : null;
     final plateText = l.mode == TransportMode.mtr
         ? l.routeDisplay
-        : (isFerry ? l.mode.label : '${l.mode.label} ${l.routeNo}');
-    final String? headerLineName = isFerry ? shortFerryLineName(l) : null;
+        : (isFerry ? ferryBadge!.text : '${l.mode.label} ${l.routeNo}');
+    final String? headerLineName =
+        isFerry ? RouteLabel.shortFerryLineName(l) : null;
     final dirParts = <String>[
       if (dirLabel != null && dirLabel.isNotEmpty) '往$dirLabel',
       legDurationLabel,
@@ -758,7 +732,10 @@ class RouteLegTimeline extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
-                      child: Row(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -778,20 +755,37 @@ class RouteLegTimeline extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (headerLineName != null) ...[
-                            const SizedBox(width: 6),
-                            Flexible(
+                          if (headerLineName != null)
+                            Text(
+                              headerLineName,
+                              softWrap: true,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.ink,
+                              ),
+                            ),
+                          if (ferryBoatType != null &&
+                              ferryBoatType != plateText)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: tokens.segmentBg,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: tokens.border),
+                              ),
                               child: Text(
-                                headerLineName,
-                                softWrap: true,
+                                ferryBoatType,
                                 style: TextStyle(
-                                  fontSize: 14,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: tokens.ink,
+                                  color: tokens.muted,
                                 ),
                               ),
                             ),
-                          ],
                         ],
                       ),
                     ),

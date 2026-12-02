@@ -727,7 +727,7 @@ void main() {
 
     await tester.tap(find.text('快船'));
     await tester.pump();
-    expect(find.textContaining('快船 · 下一班 10:45'), findsOneWidget);
+    expect(find.textContaining('高速船 · 下一班 10:45'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 350));
     ctrl.dispose();

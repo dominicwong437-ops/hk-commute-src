@@ -1422,7 +1422,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             ),
           const SizedBox(height: 2),
           Text(
-            '${r.mode.label} · $dirLabel',
+            '${RouteLabel.boatTypeLabel(r) ?? r.mode.label} · $dirLabel',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(

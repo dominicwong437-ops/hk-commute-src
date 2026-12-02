@@ -4,6 +4,7 @@ import 'package:hk_transit_app/controllers/planner_controller.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/ferry_fare_service.dart';
 import 'package:hk_transit_app/services/route_label.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:hk_transit_app/theme/app_tokens.dart';
 import 'package:hk_transit_app/widgets/route_option_card.dart';
 
@@ -279,5 +280,83 @@ void main() {
     );
     await tester.pump();
     expect(find.textContaining('此條件下暫無合適路線'), findsOneWidget);
+  });
+
+  test('Real DB: boatTypeLabel table test over all op 9 and op 10 routes', () async {
+    await TransitDatabase.instance.ensureLoaded();
+    await FerryFareService.instance.ensureLoaded();
+    final db = TransitDatabase.instance;
+
+    final ferryRoutes =
+        db.routes.where((r) => r.opCode == 9 || r.opCode == 10).toList();
+    expect(ferryRoutes.length, 110);
+
+    const expectedTags = {
+      '天星小輪',
+      '橫水渡',
+      '街渡',
+      '高速船',
+      '普通渡輪',
+      '普通/高速',
+    };
+
+    // Routes in hk_transit_db without speed/class metadata in ferry_fares.json
+    // and without kaito pier IDs (must return null rather than guessing).
+    const knownUnderivableGtfsIds = {
+      '7014', // 中環 - 喜靈洲
+      '7020', // 北角 - 九龍城
+      '7021', // 北角 - 啟德
+      '7056', // 北角 - 觀塘
+      '7000003', // 屯門 - 東涌
+      '7000004', // 東涌 - 沙螺灣 - 大澳
+      '7000014', // 馬料水 - 黃石
+      '7000037', // 中環 - 西九
+      '7000038', // 尖沙咀東 - 西九
+      '7000039', // 西九 - 中環
+      '7000040', // 中環 - 尖沙咀東
+    };
+
+    final underivable = <String>[];
+    for (final r in ferryRoutes) {
+      final badge = RouteLabel.badgeSpec(r);
+      expect(badge.text, isNotEmpty, reason: 'badge empty for ${r.routeNo}');
+      final boatType = RouteLabel.boatTypeLabel(r);
+
+      if (r.opCode == 9) {
+        expect(boatType, '天星小輪', reason: 'Star Ferry ${r.routeNo}');
+      } else if (boatType != null) {
+        expect(expectedTags, contains(boatType),
+            reason: 'Unexpected tag $boatType for ${r.gtfsId} ${r.routeNo}');
+        // Leg helper without class must agree with DbRoute helper
+        final synthLeg = RouteLeg(
+          mode: r.mode,
+          routeIdx: r.idx,
+          routeNo: r.routeNo,
+          routeDisplay: '${r.mode.label} ${r.routeNo}',
+          fromName: r.origZh,
+          toName: r.destZh,
+          stopsCount: r.stopIndices.length,
+          durationMin: r.jtMin,
+          adultFare: r.fares.isNotEmpty ? r.fares.first : 0,
+          bound: r.bound,
+          gtfsId: r.gtfsId,
+          note: '',
+        );
+        expect(RouteLabel.boatTypeLabelForLeg(synthLeg, dbRoute: r), boatType);
+        expect(RouteLabel.badgeSpecForLeg(synthLeg, dbRoute: r).text, badge.text);
+      } else {
+        final gid = r.gtfsId.trim();
+        final isKnownMissing = knownUnderivableGtfsIds.contains(gid) ||
+            r.routeNo.trim() == 'KF4';
+        expect(
+          isKnownMissing,
+          isTrue,
+          reason:
+              'Unexpectedly underivable route: idx=${r.idx} gtfs=${r.gtfsId} ${r.routeNo}',
+        );
+        underivable.add('${r.gtfsId}:${r.routeNo}:${r.bound}');
+      }
+    }
+    expect(underivable.length, 21); // 19 licensed without ferry_fares + 2 KF4 bounds
   });
 }

@@ -619,6 +619,29 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       ),
                     );
                   }),
+                  if (RouteLabel.boatTypeLabel(r) case final boatType?
+                      when boatType != RouteLabel.badgeSpec(r).text) ...[
+                    const SizedBox(width: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.segmentBg,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: tokens.border),
+                      ),
+                      child: Text(
+                        boatType,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.muted,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(width: 8),
                   Expanded(
                     child: r.isCircular
