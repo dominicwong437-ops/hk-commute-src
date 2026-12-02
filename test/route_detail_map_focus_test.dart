@@ -230,4 +230,64 @@ void main() {
       }
     }
   });
+
+  testWidgets('RouteDetailScreen 360dp header status line has no truncation across all non-ferry modes', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.runAsync(() async {
+      await TransitDatabase.instance.ensureLoaded();
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+    });
+
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final db = TransitDatabase.instance;
+    const nonFerryModes = [
+      TransportMode.kmb,
+      TransportMode.ctb,
+      TransportMode.lwb,
+      TransportMode.gmb,
+      TransportMode.mtr,
+      TransportMode.lrt,
+      TransportMode.tram,
+      TransportMode.nlb,
+      TransportMode.mtrBus,
+    ];
+
+    for (final mode in nonFerryModes) {
+      // Pick a representative non-daily route if present, else first of mode.
+      final candidates = db.routes.where((r) => r.mode == mode).toList();
+      expect(candidates, isNotEmpty, reason: 'Missing routes for $mode');
+      final route = candidates.firstWhere(
+        (r) => RouteLabel.routeDayNote(r) != null,
+        orElse: () => candidates.first,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RouteDetailScreen(
+            key: ValueKey('status_${mode.name}_${route.idx}'),
+            route: route,
+            onPickPlaceForPlanner: (_, _) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'No exception for ${mode.name} ${route.routeNo}');
+
+      final statusFinder = find.byKey(const ValueKey('route_detail_header_status'));
+      expect(statusFinder, findsOneWidget);
+      final rp = tester.renderObject<RenderParagraph>(statusFinder);
+      expect(
+        rp.didExceedMaxLines,
+        isFalse,
+        reason: 'Header status truncated at 360dp for ${mode.name} ${route.routeNo}: "${rp.text.toPlainText()}"',
+      );
+    }
+  });
 }

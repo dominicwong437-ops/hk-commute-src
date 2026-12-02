@@ -562,10 +562,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       onPointerDown: (_) => _onUserInteraction(),
       child: Scaffold(
       appBar: AppBar(
+        toolbarHeight: 64,
         titleSpacing: 0,
         title: Builder(builder: (context) {
+          final tokens = AppTokens.of(context);
           final termini = RouteLabel.shortRouteTermini(r, compactList: true);
           return Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -654,33 +657,40 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   ),
                 ],
               ),
-            Row(
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: isNowRunning ? const Color(0xFF059669) : Colors.grey,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: Text(
-                    headerStatus,
-                    key: const ValueKey('route_detail_header_status'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: colorScheme.onSurfaceVariant,
+              const SizedBox(height: 2),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: isNowRunning ? tokens.positive : tokens.muted,
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ],
-            ),
-          ],
-        );
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      headerStatus,
+                      key: const ValueKey('route_detail_header_status'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.25,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                      maxLines: 2,
+                      softWrap: true,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
         }),
         actions: [
           IconButton(
