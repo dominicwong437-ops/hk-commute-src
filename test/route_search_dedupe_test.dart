@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
@@ -236,11 +237,12 @@ void main() {
     expect(find.text('街渡'), findsOneWidget);
     expect(find.text('香港仔海濱公園旁浮躉 → 蒲台島蒲台公眾碼頭'), findsOneWidget);
 
-    final statusFinder = find.textContaining('${potoi.stopIndices.length} 站 ·');
+    final statusFinder = find.byKey(const ValueKey('route_search_header_status'));
     expect(statusFinder, findsOneWidget);
     final statusWidget = tester.widget<Text>(statusFinder);
+    expect(statusWidget.data, isNot(contains('${potoi.stopIndices.length} 站')));
     expect(statusWidget.overflow, isNot(TextOverflow.ellipsis));
-    expect(statusWidget.maxLines, 2);
+    expect(statusWidget.maxLines, greaterThanOrEqualTo(2));
   });
 
   testWidgets('360dp list renders ferry, kaito, tram, MTR, bus, and minibus with equal badge widths and no overflow',
@@ -309,7 +311,7 @@ void main() {
     // Multi-stop ferry (>2 stops) shows first -> last destination cleanly, plus nature tags.
     expect(find.text('往 新興海傍街長洲'), findsOneWidget);
     expect(find.text('街渡'), findsWidgets);
-    expect(find.text('普通渡輪'), findsOneWidget);
+    expect(find.text('橫水渡'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(ValueKey('route_badge_${tramRoute.idx}')),
@@ -323,11 +325,134 @@ void main() {
     await tester.tap(find.byKey(ValueKey('route_badge_${kaitoFerry.idx}')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    final statusFinder =
-        find.textContaining('${kaitoFerry.stopIndices.length} 站 ·');
+    final statusFinder = find.byKey(const ValueKey('route_search_header_status'));
     expect(statusFinder, findsOneWidget);
     final statusWidget = tester.widget<Text>(statusFinder);
+    expect(statusWidget.data, isNot(contains('${kaitoFerry.stopIndices.length} 站')));
     expect(statusWidget.overflow, isNot(TextOverflow.ellipsis));
-    expect(statusWidget.maxLines, 2);
+    expect(statusWidget.maxLines, greaterThanOrEqualTo(2));
+  });
+
+  testWidgets('RouteSearchTab header cards at 360dp textScaler 1.3 never clip badge, termini, or status',
+      (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final db = TransitDatabase.instance;
+    final kmb39m = db.routes.firstWhere(
+      (r) => r.opCode == 0 && r.routeNo == '39M',
+    );
+    final nlb37m = db.routes.firstWhere(
+      (r) => r.opCode == 8 && r.routeNo == '37M',
+    );
+    final kmb258d = db.routes.firstWhere(
+      (r) => r.opCode == 0 && r.routeNo == '258D',
+    );
+    final route170 = db.routes.firstWhere(
+      (r) => r.routeNo == '170',
+    );
+    final ferry = db.routes.firstWhere(
+      (r) => r.opCode == 10 && r.gtfsId == '7015' && r.bound == 'O',
+    );
+    final kaito = db.routes.firstWhere(
+      (r) => r.opCode == 10 && r.gtfsId == '7057' && r.bound == 'O',
+    );
+    final mtr = db.routes.firstWhere(
+      (r) => r.opCode == 2 && r.routeNo == 'EAL',
+    );
+    final tram = db.routes.firstWhere((r) => r.opCode == 11);
+
+    final routesToCheck = [
+      (route: kmb39m, now: DateTime(2026, 6, 1, 10, 0)),
+      (route: kmb39m, now: DateTime(2026, 6, 1, 3, 0)), // Closed hours (no '頭班車')
+      (route: nlb37m, now: DateTime(2026, 6, 1, 10, 0)),
+      (route: kmb258d, now: DateTime(2026, 6, 1, 10, 0)),
+      (route: route170, now: DateTime(2026, 5, 31, 10, 0)), // Between intervals Sunday
+      (route: ferry, now: DateTime(2026, 6, 1, 10, 0)),
+      (route: kaito, now: DateTime(2026, 5, 31, 10, 0)), // Sun/PH day note on 2nd line
+      (route: mtr, now: DateTime(2026, 6, 1, 10, 0)),
+      (route: tram, now: DateTime(2026, 6, 1, 10, 0)),
+    ];
+
+    void assertNoTextOverflow(Finder finder, String label) {
+      expect(finder, findsOneWidget, reason: '$label missing');
+      final richFinder = find.descendant(
+        of: finder,
+        matching: find.byType(RichText),
+      );
+      expect(richFinder, findsWidgets, reason: '$label RichText missing');
+      final rp = tester.renderObject<RenderParagraph>(richFinder.first);
+      expect(
+        rp.didExceedMaxLines,
+        isFalse,
+        reason: '$label exceeded ${rp.maxLines} lines at width ${rp.size.width}: '
+            '"${rp.text.toPlainText()}"',
+      );
+    }
+
+    for (var i = 0; i < routesToCheck.length; i++) {
+      final entry = routesToCheck[i];
+      final r = entry.route;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+            child: Scaffold(
+              body: RouteSearchTab(
+                key: ValueKey('header_360_$i'),
+                userGpsLocation: null,
+                onPickPlaceForPlanner: _noopPick,
+                overrideRoutes: [r],
+                overrideStops: db.stops,
+                overrideStopEtas: const {},
+                nowHkProvider: () => entry.now,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: 'RenderFlex overflow on ${r.routeNo} at ${entry.now}',
+      );
+
+      assertNoTextOverflow(
+        find.byKey(const ValueKey('route_search_header_badge')),
+        '${r.routeNo} badge',
+      );
+      assertNoTextOverflow(
+        find.byKey(const ValueKey('route_search_header_title')),
+        '${r.routeNo} title',
+      );
+      assertNoTextOverflow(
+        find.byKey(const ValueKey('route_search_header_status')),
+        '${r.routeNo} status',
+      );
+
+      final statusText = tester
+          .widget<Text>(find.byKey(const ValueKey('route_search_header_status')))
+          .data!;
+      expect(statusText, isNot(contains('頭班車')));
+      expect(statusText, isNot(contains('站 ·')));
+
+      if (find
+          .byKey(const ValueKey('route_search_header_day_note'))
+          .evaluate()
+          .isNotEmpty) {
+        assertNoTextOverflow(
+          find.byKey(const ValueKey('route_search_header_day_note')),
+          '${r.routeNo} day note',
+        );
+      }
+    }
   });
 }

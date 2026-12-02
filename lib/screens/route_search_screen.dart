@@ -1359,6 +1359,52 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     );
   }
 
+  String _compactHeaderStatus(
+    DbRoute r,
+    DateTime nowHk,
+    Set<String> holidays,
+  ) {
+    String fmtMin(int min) {
+      final m = ((min % 1440) + 1440) % 1440;
+      final hh = (m ~/ 60).toString().padLeft(2, '0');
+      final mm = (m % 60).toString().padLeft(2, '0');
+      return '$hh:$mm';
+    }
+
+    if (!r.operatesOnDay(nowHk, holidays)) {
+      return '今日無服務 · ${r.serviceHoursRange}';
+    }
+    if (r.isOperatingAt(nowHk, holidays)) {
+      if (r.hasExplicitDeparturesAt(nowHk, holidays)) {
+        final nextDep = r.nextDepartureMin(nowHk, holidays);
+        return nextDep != null
+            ? '服務中 · 下一班 ${fmtMin(nextDep)}'
+            : '服務中 · 今日已無班次';
+      }
+      final hwText = r.headwayOrEstimatedDisplay(nowHk, holidays);
+      return hwText.isNotEmpty
+          ? '服務中 · $hwText'
+          : '服務中 · ${r.serviceHoursRange}';
+    }
+    final curMin = nowHk.hour * 60 + nowHk.minute;
+    final yyyymmdd =
+        '${nowHk.year}${nowHk.month.toString().padLeft(2, "0")}${nowHk.day.toString().padLeft(2, "0")}';
+    final dayBit = holidays.contains(yyyymmdd)
+        ? 0
+        : (nowHk.weekday == 7 ? 0 : nowHk.weekday);
+    final hadEarlierToday = r.schedules.any((iv) =>
+        iv.length >= 3 &&
+        ((iv[0] as num).toInt() & (1 << dayBit)) != 0 &&
+        (iv[1] as num).toInt() < curMin);
+    if (hadEarlierToday) {
+      final nextIv = r.realHeadwayInterval(nowHk, holidays);
+      if (nextIv != null && !nextIv.isActiveNow) {
+        return '暫停服務 · 下時段 ${fmtMin(nextIv.startMin)}–${fmtMin(nextIv.endMin)} 約 ${nextIv.headwayMin} 分鐘一班';
+      }
+    }
+    return '現已收車 · ${r.serviceHoursRange}';
+  }
+
   Widget _buildSelectedRouteHeader(
     BuildContext context,
     DbRoute r,
@@ -1373,7 +1419,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final destDisp = PlaceNames.instance.display(r.destZh);
     final dirLabel = r.isCircular ? '循環線' : '往 $destDisp';
     final nowHk = widget.nowHkProvider?.call() ?? TransitDatabase.nowHongKong();
-    final statusBanner = r.statusAndScheduleBanner(nowHk, db.holidays);
+    final compactStatus = _compactHeaderStatus(r, nowHk, db.holidays);
+    final dayNote = RouteLabel.routeDayNote(r);
     final badge = RouteLabel.badgeSpec(r);
     final routeLabel = badge.hasUsableNumber
         ? r.routeNo
@@ -1386,9 +1433,11 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         children: [
           if (r.isCircular)
             Text.rich(
+              key: const ValueKey('route_search_header_title'),
               TextSpan(
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 15,
+                  height: 1.25,
                   fontWeight: FontWeight.w700,
                   color: opFg,
                 ),
@@ -1400,7 +1449,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       padding: const EdgeInsets.symmetric(horizontal: 5),
                       child: Icon(
                         Icons.loop,
-                        size: 17,
+                        size: 16,
                         color: opFg,
                       ),
                     ),
@@ -1408,16 +1457,18 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                   TextSpan(text: destDisp),
                 ],
               ),
+              softWrap: true,
               maxLines: 2,
-              overflow: TextOverflow.ellipsis,
             )
           else
             Text(
               '$origDisp → $destDisp',
+              key: const ValueKey('route_search_header_title'),
+              softWrap: true,
               maxLines: 2,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 15,
+                height: 1.25,
                 fontWeight: FontWeight.w700,
                 color: opFg,
               ),
@@ -1425,25 +1476,40 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
           const SizedBox(height: 2),
           Text(
             '${RouteLabel.boatTypeLabel(r) ?? r.mode.label} · $dirLabel',
+            softWrap: true,
             maxLines: 2,
-            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 13,
+              height: 1.25,
               color: opFg.withValues(alpha: 0.85),
             ),
           ),
-          const SizedBox(height: 1),
+          const SizedBox(height: 2),
           Text(
-            statusBanner.isNotEmpty
-                ? '${displayStops.length} 站 · $statusBanner'
-                : '${displayStops.length} 站',
-            maxLines: isLongLabel ? 2 : 1,
-            overflow: isLongLabel ? null : TextOverflow.ellipsis,
+            compactStatus,
+            key: const ValueKey('route_search_header_status'),
+            softWrap: true,
+            maxLines: 3,
             style: TextStyle(
               fontSize: 12,
+              height: 1.25,
               color: opFg.withValues(alpha: 0.8),
             ),
           ),
+          if (dayNote != null && dayNote.isNotEmpty) ...[
+            const SizedBox(height: 1),
+            Text(
+              dayNote,
+              key: const ValueKey('route_search_header_day_note'),
+              softWrap: true,
+              maxLines: 2,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.25,
+                color: opFg.withValues(alpha: 0.8),
+              ),
+            ),
+          ],
         ],
       );
     }
@@ -1508,19 +1574,20 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                             icon: Icon(Icons.arrow_back, size: 20, color: opFg),
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(
-                              minWidth: 32,
+                              minWidth: 28,
                               minHeight: 36,
                             ),
                             onPressed: () =>
                                 setState(() => _selectedRoute = null),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 4),
                         ],
                         Expanded(
                           child: Text(
                             routeLabel,
+                            key: const ValueKey('route_search_header_badge'),
                             maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                            softWrap: true,
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w900,
@@ -1542,6 +1609,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                   ],
                 )
               : Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     if (_resultEntries.length > 1) ...[
                       IconButton(
@@ -1549,25 +1617,35 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                         icon: Icon(Icons.arrow_back, size: 20, color: opFg),
                         padding: EdgeInsets.zero,
                         constraints:
-                            const BoxConstraints(minWidth: 32, minHeight: 36),
+                            const BoxConstraints(minWidth: 28, minHeight: 36),
                         onPressed: () => setState(() => _selectedRoute = null),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 4),
                     ],
-                    Text(
-                      routeLabel,
-                      style: TextStyle(
-                        fontSize: routeLabel.length > 4 ? 26 : 38,
-                        fontWeight: FontWeight.w900,
-                        height: 1.0,
-                        letterSpacing: -1,
-                        color: opFg,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    ConstrainedBox(
+                      key: const ValueKey('route_search_header_badge'),
+                      constraints: const BoxConstraints(maxWidth: 88),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          routeLabel,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: routeLabel.length > 4 ? 22 : 28,
+                            fontWeight: FontWeight.w900,
+                            height: 1.05,
+                            letterSpacing: -0.5,
+                            color: opFg,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(child: buildTitleBlock()),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     buildFavButton(),
                   ],
                 ),
