@@ -141,7 +141,62 @@ class RoutePlanner {
     return (fare, full, null);
   }
 
-  static int _estimateTransferWaitMinutes(DbRoute r, DateTime hkTime) {
+  static String _formatMinHHmm(int m) {
+    final norm = m % 1440;
+    final hh = (norm ~/ 60).toString().padLeft(2, '0');
+    final mm = (norm % 60).toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
+  /// Actual wait minutes to `nextDepartureMin` (`>= boardTime`), returning
+  /// `null` when [r] has explicit `iv[4]` departures today and none remain.
+  static int? _explicitDepartureWaitMinutes(
+    DbRoute r,
+    DateTime boardTime,
+    Set<String> holidays,
+  ) {
+    if (!r.hasExplicitDeparturesAt(boardTime, holidays)) return null;
+    final nextDep = r.nextDepartureMin(boardTime, holidays);
+    if (nextDep == null) return null;
+    final curMin = boardTime.hour * 60 + boardTime.minute;
+    return (nextDep - curMin).clamp(0, 1440);
+  }
+
+  /// Wait minutes at [boardTime] for boarding [r]; returns `null` if [r] has
+  /// explicit `iv[4]` departures today with none left so callers skip the route.
+  static int? _boardingWaitMinutes(
+    DbRoute r,
+    DateTime boardTime,
+    Set<String> holidays,
+  ) {
+    if (r.hasExplicitDeparturesAt(boardTime, holidays)) {
+      return _explicitDepartureWaitMinutes(r, boardTime, holidays);
+    }
+    return _estimateTransferWaitMinutes(r, boardTime, holidays: holidays);
+  }
+
+  static String _legHeadwayHint(
+    DbRoute r,
+    DateTime boardTime,
+    Set<String> holidays,
+  ) {
+    if (r.hasExplicitDeparturesAt(boardTime, holidays)) {
+      final nextDep = r.nextDepartureMin(boardTime, holidays);
+      return nextDep != null ? '下一班 ${_formatMinHHmm(nextDep)}' : '今日已無班次';
+    }
+    return r.estimatedHeadway(boardTime);
+  }
+
+  static int _estimateTransferWaitMinutes(
+    DbRoute r,
+    DateTime hkTime, {
+    Set<String>? holidays,
+  }) {
+    final hols = holidays ?? TransitDatabase.instance.holidays;
+    if (r.hasExplicitDeparturesAt(hkTime, hols)) {
+      final actualWait = _explicitDepartureWaitMinutes(r, hkTime, hols);
+      if (actualWait != null) return actualWait;
+    }
     final headwayStr = r.estimatedHeadway(hkTime);
     final nums = RegExp(r'\d+')
         .allMatches(headwayStr)
@@ -207,12 +262,18 @@ class RoutePlanner {
         leg.routeIdx! >= 0 &&
         leg.routeIdx! < db.routes.length) {
       final dbRoute = db.routes[leg.routeIdx!];
+      if (dbRoute.hasExplicitDeparturesAt(hkTime, db.holidays)) {
+        return _explicitDepartureWaitMinutes(dbRoute, hkTime, db.holidays);
+      }
       if (dbRoute.isOperatingAt(hkTime, db.holidays)) {
         return _estimateTransferWaitMinutes(dbRoute, hkTime);
       }
     }
     final hint = leg.headwayHint?.trim();
-    if (hint != null && hint.isNotEmpty) {
+    if (hint != null &&
+        hint.isNotEmpty &&
+        !hint.startsWith('下一班') &&
+        !hint.startsWith('今日已無')) {
       final nums = RegExp(r'\d+')
           .allMatches(hint)
           .map((m) => int.tryParse(m.group(0)!))
@@ -1546,7 +1607,12 @@ class RoutePlanner {
       return enabledModes.contains(r.mode);
     }
 
-    // Filter to ONLY routes operating at depTime, allowed by enabledModes, and boardable at sIdx
+    bool routeCanStillSail(DbRoute r) =>
+        db.isRouteOperating(r, depTime) ||
+        r.nextDepartureMin(depTime, db.holidays) != null;
+
+    // Filter to ONLY routes operating at depTime (or with remaining explicit
+    // departures today), allowed by enabledModes, and boardable at sIdx
     final origRouteIndices = <int>{};
     for (final sIdx in origDistMap.keys) {
       for (final rIdx in db.stopToRoutes[sIdx]) {
@@ -1554,7 +1620,7 @@ class RoutePlanner {
         if (r.mode != TransportMode.mtr &&
             routeModeAllowed(r) &&
             r.boardableAt(sIdx) &&
-            db.isRouteOperating(r, depTime)) {
+            routeCanStillSail(r)) {
           origRouteIndices.add(rIdx);
         }
       }
@@ -1565,7 +1631,7 @@ class RoutePlanner {
         final r = db.routes[rIdx];
         if (r.mode != TransportMode.mtr &&
             routeModeAllowed(r) &&
-            db.isRouteOperating(r, depTime)) {
+            routeCanStillSail(r)) {
           destRouteIndices.add(rIdx);
         }
       }
@@ -1616,8 +1682,9 @@ class RoutePlanner {
       if (fare <= 0) continue;
 
       final legs = <RouteLeg>[];
+      int walk1Min = 0;
       if (dOrig > 45) {
-        legs.add(_makeRealisticWalkLeg(
+        final walk1Leg = _makeRealisticWalkLeg(
           fromName: origin.nameZh,
           toName: sFrom.nameZh,
           fromLat: origin.lat,
@@ -1626,8 +1693,17 @@ class RoutePlanner {
           toLng: sFrom.lng,
           overrideStraightMeters: dOrig,
           prefix: '往車站',
-        ));
+        );
+        walk1Min = walk1Leg.durationMin;
+        legs.add(walk1Leg);
       }
+
+      final boardTime = depTime.add(Duration(minutes: walk1Min));
+      final explicitFirst = r.hasExplicitDeparturesAt(boardTime, db.holidays);
+      final int? wait1Min = explicitFirst
+          ? _explicitDepartureWaitMinutes(r, boardTime, db.holidays)
+          : null;
+      if (explicitFirst && wait1Min == null) continue;
 
       final isJoint = _isJointKmbCtbRoute(db, r);
       final modeLabel = isJoint ? '九巴/城巴' : r.mode.label;
@@ -1649,7 +1725,12 @@ class RoutePlanner {
         bound: r.bound,
         serviceType: r.serviceType,
         gtfsId: r.gtfsId,
-        note: '往 ${r.destZh}（途經 ${bestJ - bestI} 個站 · ${r.scheduleSummary}）',
+        note: explicitFirst
+            ? '往 ${r.destZh}（${_legHeadwayHint(r, boardTime, db.holidays)} · 途經 ${bestJ - bestI} 個站）'
+            : '往 ${r.destZh}（途經 ${bestJ - bestI} 個站 · ${r.scheduleSummary}）',
+        estimatedWaitMin: wait1Min,
+        headwayHint:
+            explicitFirst ? _legHeadwayHint(r, boardTime, db.holidays) : null,
       ));
 
       if (dDest > 45) {
@@ -1921,15 +2002,15 @@ class RoutePlanner {
               final sAlight = db.stops[r.stopIndices[bestAlightPos]];
               final mtrBoardStop = db.stops[bestMtrIdx];
               final ride1 = _segmentRideMinutes(db, r, boardPos, bestAlightPos);
-              final wait1Min = _estimateTransferWaitMinutes(r, depTime);
 
               final isJoint1 = _isJointKmbCtbRoute(db, r);
               final mode1 = isJoint1 ? TransportMode.kmbCtb : r.mode;
               final label1 = isJoint1 ? '九巴/城巴' : r.mode.label;
 
               final legs = <RouteLeg>[];
+              int walk1Min = 0;
               if (boardWalk > 45) {
-                legs.add(_makeRealisticWalkLeg(
+                final walk1Leg = _makeRealisticWalkLeg(
                   fromName: origin.nameZh,
                   toName: sFrom.nameZh,
                   fromLat: origin.lat,
@@ -1938,8 +2019,15 @@ class RoutePlanner {
                   toLng: sFrom.lng,
                   overrideStraightMeters: boardWalk,
                   prefix: '往車站',
-                ));
+                );
+                walk1Min = walk1Leg.durationMin;
+                legs.add(walk1Leg);
               }
+              final board1Time = depTime.add(Duration(minutes: walk1Min));
+              final wait1Min = _boardingWaitMinutes(r, board1Time, db.holidays);
+              if (wait1Min == null) continue;
+              final explicitFirst =
+                  r.hasExplicitDeparturesAt(board1Time, db.holidays);
               legs.add(RouteLeg(
                 mode: mode1,
                 routeIdx: r.idx,
@@ -1958,6 +2046,9 @@ class RoutePlanner {
                 gtfsId: r.gtfsId,
                 note: '往 ${r.destZh}，於 ${sAlight.nameZh} 落車轉港鐵',
                 estimatedWaitMin: wait1Min,
+                headwayHint: explicitFirst
+                    ? _legHeadwayHint(r, board1Time, db.holidays)
+                    : null,
               ));
               final exitSuffix =
                   bestTransferExit != null ? '（${bestTransferExit.code} 出口）' : '';
@@ -2081,7 +2172,6 @@ class RoutePlanner {
         for (final rIdx in destRouteIndices) {
           final r = db.routes[rIdx];
           final modeKey = _busModeDedupKey(db, r);
-          final wait2Min = _estimateTransferWaitMinutes(r, depTime);
           for (final (alightPos, alightWalk) in findAlightPositions(r)) {
             // Track 4 candidate categories:
             // 1) shortest bus leg + walk
@@ -2150,7 +2240,7 @@ class RoutePlanner {
                 if (mtrToDestDist <= 600 || mtrToDestDist <= alightWalk + 200) {
                   continue;
                 }
-                final score = ride2 + _quickWalkMinutes(walkD) + wait2Min;
+                final score = ride2 + _quickWalkMinutes(walkD);
 
                 if (score < fastScore) {
                   fastScore = score;
@@ -2258,7 +2348,32 @@ class RoutePlanner {
                 prefix: '出閘往巴士／小巴站',
               );
               final xferWalkMin = xferWalkLeg.walkMin ?? xferWalkLeg.durationMin;
-              final headwayHint = r.estimatedHeadway(depTime);
+              final firstMtrWait = mtrPath.legs
+                      .firstWhere(
+                        (l) => l.mode == TransportMode.mtr,
+                        orElse: () => mtrPath.legs.first,
+                      )
+                      .estimatedWaitMin ??
+                  _estimateMtrWaitMinutes(depTime);
+              final arriveBus2Elapsed =
+                  legs.fold<int>(0, (s, l) => s + l.durationMin) +
+                      firstMtrWait +
+                      xferWalkMin;
+              final arriveBus2Time =
+                  depTime.add(Duration(minutes: arriveBus2Elapsed));
+              final explicitSecond =
+                  r.hasExplicitDeparturesAt(arriveBus2Time, db.holidays);
+              final wait2Min = explicitSecond
+                  ? _explicitDepartureWaitMinutes(r, arriveBus2Time, db.holidays)
+                  : _estimateTransferWaitMinutes(r, depTime, holidays: db.holidays);
+              if (wait2Min == null) continue;
+              final headwayHint = explicitSecond
+                  ? _legHeadwayHint(r, arriveBus2Time, db.holidays)
+                  : r.estimatedHeadway(depTime);
+              final bus2BoardTime =
+                  arriveBus2Time.add(Duration(minutes: wait2Min));
+              if (!db.isRouteOperating(r, bus2BoardTime)) continue;
+
               legs.add(RouteLeg(
                 mode: TransportMode.walk,
                 routeNo: '步行',
@@ -2282,18 +2397,6 @@ class RoutePlanner {
                 estimatedWaitMin: wait2Min,
                 headwayHint: headwayHint,
               ));
-              final firstMtrWait = mtrPath.legs
-                      .firstWhere(
-                        (l) => l.mode == TransportMode.mtr,
-                        orElse: () => mtrPath.legs.first,
-                      )
-                      .estimatedWaitMin ??
-                  _estimateMtrWaitMinutes(depTime);
-              final elapsedBeforeBus2 =
-                  legs.fold<int>(0, (s, l) => s + l.durationMin) + firstMtrWait;
-              final bus2BoardTime =
-                  depTime.add(Duration(minutes: elapsedBeforeBus2));
-              if (!db.isRouteOperating(r, bus2BoardTime)) continue;
 
               legs.add(RouteLeg(
                 mode: mode2,
@@ -2530,8 +2633,9 @@ class RoutePlanner {
             final label2 = isJoint2 ? '九巴/城巴' : r2.mode.label;
 
             final legs = <RouteLeg>[];
+            int walk1Min = 0;
             if (walk1 > 45) {
-              legs.add(_makeRealisticWalkLeg(
+              final walk1Leg = _makeRealisticWalkLeg(
                 fromName: origin.nameZh,
                 toName: sFrom1.nameZh,
                 fromLat: origin.lat,
@@ -2540,9 +2644,15 @@ class RoutePlanner {
                 toLng: sFrom1.lng,
                 overrideStraightMeters: walk1,
                 prefix: '往車站',
-              ));
+              );
+              walk1Min = walk1Leg.durationMin;
+              legs.add(walk1Leg);
             }
-            final wait1Min = _estimateTransferWaitMinutes(r1, depTime);
+            final board1Time = depTime.add(Duration(minutes: walk1Min));
+            final wait1Min = _boardingWaitMinutes(r1, board1Time, db.holidays);
+            if (wait1Min == null) continue;
+            final explicitFirst =
+                r1.hasExplicitDeparturesAt(board1Time, db.holidays);
             legs.add(RouteLeg(
               mode: mode1,
               routeIdx: r1.idx,
@@ -2561,19 +2671,42 @@ class RoutePlanner {
               gtfsId: r1.gtfsId,
               note: '往 ${r1.destZh}（${k - board1} 站）',
               estimatedWaitMin: wait1Min,
+              headwayHint: explicitFirst
+                  ? _legHeadwayHint(r1, board1Time, db.holidays)
+                  : null,
             ));
             // Explicit transparent transfer / waiting leg so sum(legs) == totalTimeMin!
-            final wait2Min = _estimateTransferWaitMinutes(r2, depTime);
-            final headwayHint2 = r2.estimatedHeadway(depTime);
-            if (xferWalkM > 35) {
-              final est = MtrGuideData.estimateHkWalk(
-                fromLat: midStop.lat,
-                fromLng: midStop.lng,
-                toLat: sBoard2.lat,
-                toLng: sBoard2.lng,
-                overrideStraightMeters: xferWalkM,
-                badWeatherMode: AppPrefs.instance.badWeatherMode,
-              );
+            final xferEst = xferWalkM > 35
+                ? MtrGuideData.estimateHkWalk(
+                    fromLat: midStop.lat,
+                    fromLng: midStop.lng,
+                    toLat: sBoard2.lat,
+                    toLng: sBoard2.lng,
+                    overrideStraightMeters: xferWalkM,
+                    badWeatherMode: AppPrefs.instance.badWeatherMode,
+                  )
+                : null;
+            final xferWalkMin = xferEst?.minutes ?? 0;
+            final arriveBus2Elapsed =
+                legs.fold<int>(0, (s, l) => s + l.durationMin) +
+                    wait1Min +
+                    xferWalkMin;
+            final arriveBus2Time =
+                depTime.add(Duration(minutes: arriveBus2Elapsed));
+            final explicitSecond =
+                r2.hasExplicitDeparturesAt(arriveBus2Time, db.holidays);
+            final wait2Min = explicitSecond
+                ? _explicitDepartureWaitMinutes(r2, arriveBus2Time, db.holidays)
+                : _estimateTransferWaitMinutes(r2, depTime, holidays: db.holidays);
+            if (wait2Min == null) continue;
+            final headwayHint2 = explicitSecond
+                ? _legHeadwayHint(r2, arriveBus2Time, db.holidays)
+                : r2.estimatedHeadway(depTime);
+            final bus2BoardTime =
+                arriveBus2Time.add(Duration(minutes: wait2Min));
+            if (!db.isRouteOperating(r2, bus2BoardTime)) continue;
+
+            if (xferEst != null) {
               legs.add(RouteLeg(
                 mode: TransportMode.walk,
                 routeNo: '轉車',
@@ -2581,19 +2714,19 @@ class RoutePlanner {
                 fromName: midStop.nameZh,
                 toName: sBoard2.nameZh,
                 stopsCount: 0,
-                durationMin: est.minutes + wait2Min,
+                durationMin: xferEst.minutes + wait2Min,
                 adultFare: 0.0,
                 note: formatTransferNote(
-                  walkMin: est.minutes,
-                  walkMeters: est.walkMeters,
-                  walkDetailExtra: est.tagSummary,
+                  walkMin: xferEst.minutes,
+                  walkMeters: xferEst.walkMeters,
+                  walkDetailExtra: xferEst.tagSummary,
                   estimatedWaitMin: wait2Min,
                   headwayHint: headwayHint2,
                 ),
                 isTransferLeg: true,
-                walkMin: est.minutes,
-                walkMeters: est.walkMeters,
-                walkDetailExtra: est.tagSummary,
+                walkMin: xferEst.minutes,
+                walkMeters: xferEst.walkMeters,
+                walkDetailExtra: xferEst.tagSummary,
                 estimatedWaitMin: wait2Min,
                 headwayHint: headwayHint2,
               ));
@@ -2620,11 +2753,6 @@ class RoutePlanner {
                 headwayHint: headwayHint2,
               ));
             }
-            final elapsedBeforeBus2 =
-                legs.fold<int>(0, (s, l) => s + l.durationMin) + wait1Min;
-            final bus2BoardTime =
-                depTime.add(Duration(minutes: elapsedBeforeBus2));
-            if (!db.isRouteOperating(r2, bus2BoardTime)) continue;
 
             legs.add(RouteLeg(
               mode: mode2,

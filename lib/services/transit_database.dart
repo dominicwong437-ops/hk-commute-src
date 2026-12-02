@@ -43,17 +43,49 @@ class TransitDatabase {
     this.routes = const [],
     List<List<int>>? stopToRoutes,
     List<(int, int)> mergeOverrides = const [],
+    this.holidays = const {},
   }) : _loaded = true {
     for (final p in mergeOverrides) {
       final a = p.$1 < p.$2 ? p.$1 : p.$2;
       final b = p.$1 < p.$2 ? p.$2 : p.$1;
       _forceMergePairs.add('$a|$b');
     }
-    this.stopToRoutes = stopToRoutes ??
-        List.generate(stops.length, (_) => <int>[]);
-    if (stopToRoutes == null) {
-      for (int rIdx = 0; rIdx < routes.length; rIdx++) {
-        for (final sIdx in routes[rIdx].stopIndices) {
+    _rebuildTestIndices(stopToRoutes: stopToRoutes);
+  }
+
+  @visibleForTesting
+  void seedForTest({
+    required List<DbStop> stops,
+    List<DbRoute> routes = const [],
+    Set<String> holidays = const {},
+  }) {
+    this.stops = stops;
+    this.routes = routes;
+    this.holidays = holidays;
+    _forceMergePairs.clear();
+    _loaded = true;
+    _rebuildTestIndices();
+  }
+
+  void _rebuildTestIndices({List<List<int>>? stopToRoutes}) {
+    stopIdToIdx.clear();
+    routesByNo.clear();
+    _spatialGrid.clear();
+    TransitDatabaseAccessor.stopsGetter = () => stops;
+    for (int i = 0; i < stops.length; i++) {
+      final st = stops[i];
+      stopIdToIdx[st.stopId] = i;
+      final gx = (st.lat / _cellSize).floor();
+      final gy = (st.lng / _cellSize).floor();
+      (_spatialGrid[_cellKey(gx, gy)] ??= []).add(i);
+    }
+    this.stopToRoutes =
+        stopToRoutes ?? List.generate(stops.length, (_) => <int>[]);
+    for (int rIdx = 0; rIdx < routes.length; rIdx++) {
+      final r = routes[rIdx];
+      (routesByNo[r.routeNo] ??= []).add(rIdx);
+      if (stopToRoutes == null) {
+        for (final sIdx in r.stopIndices) {
           if (sIdx >= 0 && sIdx < this.stopToRoutes.length) {
             if (!this.stopToRoutes[sIdx].contains(rIdx)) {
               this.stopToRoutes[sIdx].add(rIdx);
