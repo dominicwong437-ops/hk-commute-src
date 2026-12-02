@@ -79,6 +79,36 @@ class BuildWalkMatrixTest(unittest.TestCase):
         p_a_map = {ref: meters for ref, meters in decoded["places"]["p_a"]}
         self.assertEqual(p_a_map[uni_ref], 3634)
 
+    def test_guarantees_nearest_two_distinct_mtr_stations_within_1200m(self):
+        # 8 bus stops very close (~100-300m) push all MTR exits outside top-8.
+        # Two exits of UNI (~600m, ~700m), one exit of FOT (~950m), one exit of SHT (~1350m > 1200m).
+        stops = bwm.dedupe_stops_by_coord(
+            [
+                {"id": f"BUS_{i}", "lat": 22.4196 + i * 0.0002, "lng": 114.2068, "priority": 1}
+                for i in range(1, 9)
+            ]
+            + [
+                {"id": "MTR_EXIT_UNI_A", "lat": 22.4145, "lng": 114.2090, "priority": 0},  # ~610m
+                {"id": "MTR_EXIT_UNI_D", "lat": 22.4136, "lng": 114.2095, "priority": 0},  # ~720m (same sta)
+                {"id": "MTR_EXIT_FOT_A", "lat": 22.4115, "lng": 114.2040, "priority": 0},  # ~950m (2nd sta)
+                {"id": "MTR_EXIT_SHT_A", "lat": 22.4075, "lng": 114.2068, "priority": 0},  # ~1350m (>1200m)
+            ]
+        )
+        places = [{"id": "p_campus", "lat": 22.4196, "lng": 114.2068}]
+        payload, count = bwm.build_walk_matrix(
+            places,
+            stops,
+            "2026-12-01",
+            distance_fn=lambda p, cands, straight: [round(m * 1.2) for m in straight],
+        )
+        kept_ids = set(payload["stops"])
+        # All 8 buses + best exit of UNI (UNI_A) + best exit of FOT (FOT_A) = 10 pairs
+        self.assertEqual(count, 10)
+        self.assertIn("MTR_EXIT_UNI_A", kept_ids)
+        self.assertIn("MTR_EXIT_FOT_A", kept_ids)
+        self.assertNotIn("MTR_EXIT_UNI_D", kept_ids)
+        self.assertNotIn("MTR_EXIT_SHT_A", kept_ids)
+
 
 if __name__ == "__main__":
     unittest.main()

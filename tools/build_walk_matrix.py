@@ -35,6 +35,8 @@ DEFAULT_OSRM_IMAGES = (
 CELL_DEG = 0.015  # ~1.6 km spatial grid cell
 MAX_STRAIGHT_M = 1500.0
 MAX_CANDIDATES_PER_PLACE = 8
+MAX_MTR_STRAIGHT_M = 1200.0
+MAX_MTR_STATIONS_PER_PLACE = 2
 MAX_ROAD_TO_STRAIGHT_RATIO = 6.0
 
 
@@ -74,6 +76,14 @@ def load_stops_and_exits(
         db = json.load(fh)
     exits_raw = json.loads(exits_path.read_text(encoding="utf-8")).get("exits", {})
 
+    mtr_rail_stop_ids: set[str] = set()
+    db_stops = db.get("stops", [])
+    for r in db.get("routes", []):
+        if len(r) >= 8 and r[0] == 6:  # TransportMode.mtr
+            for si in r[7]:
+                if 0 <= si < len(db_stops) and len(db_stops[si]) >= 1:
+                    mtr_rail_stop_ids.add(str(db_stops[si][0]).strip())
+
     raw_stops: list[dict] = []
     # Official MTR exits first so coordinate ties prefer exact surveyed exits
     for sta in sorted(exits_raw.keys()):
@@ -89,9 +99,10 @@ def load_stops_and_exits(
                     "lat": float(lat),
                     "lng": float(lng),
                     "priority": 0,
+                    "mtr_station": sta,
                 }
             )
-    for s in db.get("stops", []):
+    for s in db_stops:
         if len(s) < 5:
             continue
         sid = str(s[0]).strip()
@@ -105,6 +116,7 @@ def load_stops_and_exits(
                 "lat": float(lat),
                 "lng": float(lng),
                 "priority": 1,
+                "mtr_station": sid if sid in mtr_rail_stop_ids else None,
             }
         )
 
@@ -120,10 +132,16 @@ def dedupe_stops_by_coord(stops: Iterable[dict]) -> list[dict]:
     for s in ordered:
         key = (round(float(s["lat"]), 5), round(float(s["lng"]), 5))
         if key not in by_coord:
+            mtr_sta = s.get("mtr_station")
+            if mtr_sta is None and str(s["id"]).startswith("MTR_EXIT_"):
+                parts = str(s["id"]).split("_")
+                if len(parts) >= 4:
+                    mtr_sta = parts[2]
             by_coord[key] = {
                 "id": str(s["id"]),
                 "lat": float(s["lat"]),
                 "lng": float(s["lng"]),
+                "mtr_station": mtr_sta,
             }
     out = list(by_coord.values())
     out.sort(key=lambda s: s["id"])
@@ -146,12 +164,15 @@ def nearest_candidates_for_place(
     *,
     max_straight_m: float = MAX_STRAIGHT_M,
     limit: int = MAX_CANDIDATES_PER_PLACE,
+    max_mtr_m: float = MAX_MTR_STRAIGHT_M,
+    mtr_limit: int = MAX_MTR_STATIONS_PER_PLACE,
 ) -> list[tuple[int, float]]:
     plat = place["lat"]
     plng = place["lng"]
     gx = math.floor(plat / CELL_DEG)
     gy = math.floor(plng / CELL_DEG)
     hits: list[tuple[float, str, int]] = []
+    best_by_mtr_sta: dict[str, tuple[float, str, int]] = {}
     for dx in (-1, 0, 1):
         for dy in (-1, 0, 1):
             for s_idx in grid.get((gx + dx, gy + dy), ()):
@@ -159,8 +180,21 @@ def nearest_candidates_for_place(
                 d = haversine_m(plat, plng, s["lat"], s["lng"])
                 if d <= max_straight_m:
                     hits.append((d, s["id"], s_idx))
+                mtr_sta = s.get("mtr_station")
+                if mtr_sta and d <= max_mtr_m:
+                    cand = (d, s["id"], s_idx)
+                    prev = best_by_mtr_sta.get(mtr_sta)
+                    if prev is None or cand < prev:
+                        best_by_mtr_sta[mtr_sta] = cand
     hits.sort(key=lambda item: (item[0], item[1]))
-    return [(s_idx, d) for d, _, s_idx in hits[:limit]]
+    chosen: dict[int, tuple[float, str, int]] = {
+        s_idx: (d, sid, s_idx) for d, sid, s_idx in hits[:limit]
+    }
+    mtr_sorted = sorted(best_by_mtr_sta.values(), key=lambda item: (item[0], item[1]))
+    for d, sid, s_idx in mtr_sorted[:mtr_limit]:
+        chosen.setdefault(s_idx, (d, sid, s_idx))
+    out = sorted(chosen.values(), key=lambda item: (item[0], item[1]))
+    return [(s_idx, d) for d, _, s_idx in out]
 
 
 def _download_pbf_if_needed(pbf_path: pathlib.Path) -> str:
