@@ -280,18 +280,80 @@ class RouteLegTimeline extends StatelessWidget {
         ? (legFare - totalDiscount).clamp(0.0, legFare)
         : legFare;
 
-    // Per-class ferry journey time override
+    // Per-class ferry journey time and timetable override
     int? ferryClassJourneyMin;
+    int? ferryClassWaitMin;
+    String? ferryScheduleNote;
     if (l.mode == TransportMode.ferry || l.mode == TransportMode.starFerry) {
       final opCode = l.mode == TransportMode.starFerry ? 9 : 10;
-      ferryClassJourneyMin = FerryFareService.instance.resolveJourneyMin(
+      final bound = l.bound ?? 'O';
+      final ferryClass = ferryClassForLeg?.call(l) ?? 'Ordinary';
+      final svc = FerryFareService.instance;
+      ferryClassJourneyMin = svc.resolveJourneyMin(
         opCode: opCode,
         routeNo: l.routeNo,
-        bound: l.bound ?? 'O',
+        bound: bound,
         hkTime: depTime,
         holidays: TransitDatabase.instance.holidays,
-        className: ferryClassForLeg?.call(l) ?? 'Ordinary',
+        className: ferryClass,
       );
+      if (l.routeIdx != null &&
+          svc.hasTimetables(
+            opCode,
+            l.routeNo,
+            bound,
+            className: ferryClass,
+            hkTime: depTime,
+          )) {
+        final boardTime = l.arriveStopMin != null
+            ? depTime.add(Duration(minutes: l.arriveStopMin!))
+            : legStartTime;
+        final nextDep = svc.nextDepartureMinForClass(
+          opCode: opCode,
+          routeNo: l.routeNo,
+          bound: bound,
+          hkTime: boardTime,
+          holidays: TransitDatabase.instance.holidays,
+          className: ferryClass,
+        );
+        ferryClassWaitMin = nextDep != null
+            ? (nextDep - (boardTime.hour * 60 + boardTime.minute))
+                .clamp(0, 1440)
+            : null;
+        final hw = svc.headwayMinForClass(
+          opCode: opCode,
+          routeNo: l.routeNo,
+          bound: bound,
+          hkTime: boardTime,
+          holidays: TransitDatabase.instance.holidays,
+          className: ferryClass,
+        );
+        final avail = svc.getAvailableClassNames(
+          opCode,
+          l.routeNo,
+          bound,
+          hkTime: depTime,
+          holidays: TransitDatabase.instance.holidays,
+        );
+        final sharesOrd = (ferryClass == 'Ordinary' || ferryClass == 'Deluxe') &&
+            avail.contains('Ordinary') &&
+            avail.contains('Deluxe');
+        final boatLabel = FerryFareService.boatTypeLabelForClass(ferryClass);
+        final vesselText = ferryClass == 'Deluxe' && sharesOrd
+            ? '普通渡輪（與普通位同船）'
+            : (ferryClass == 'Ordinary' && sharesOrd
+                ? '普通渡輪（普通／豪華位同船）'
+                : boatLabel);
+        String fmtMin(int m) {
+          final norm = ((m % 1440) + 1440) % 1440;
+          return '${(norm ~/ 60).toString().padLeft(2, '0')}:${(norm % 60).toString().padLeft(2, '0')}';
+        }
+        final depText = nextDep != null
+            ? '下一班 ${fmtMin(nextDep)}（候車約 ${ferryClassWaitMin!} 分鐘）'
+            : '今日$boatLabel已無班次';
+        final hwText = hw != null ? ' · 約 $hw 分鐘一班' : '';
+        ferryScheduleNote = '$vesselText · $depText$hwText';
+      }
     }
 
     final int? legLiveWait;
@@ -312,10 +374,11 @@ class RouteLegTimeline extends StatelessWidget {
     } else if (l.rideMin != null) {
       legLiveWait = !isCustomDeparture ? l.liveWaitMin : null;
       legMatchedEta = !isCustomDeparture ? l.matchedEtaMin : null;
-      legEstWait = l.estimatedWaitMin;
+      legEstWait = ferryClassWaitMin ?? l.estimatedWaitMin;
       final rideOverride = ferryClassJourneyMin ?? l.rideMin!;
       legRideForDisplay = rideOverride;
-      legCombinedForDisplay = l.durationMin + (rideOverride - l.rideMin!);
+      final waitOverride = ferryClassWaitMin ?? (l.durationMin - l.rideMin!);
+      legCombinedForDisplay = rideOverride + waitOverride;
       isLegTight = !isCustomDeparture && l.isTightConnection;
     } else if (currentTransitIdx == 0) {
       legLiveWait =
@@ -326,7 +389,8 @@ class RouteLegTimeline extends StatelessWidget {
           (!isCustomDeparture && firstLegMatch != null)
               ? firstLegMatch!.matchedEtaMin
               : null;
-      legEstWait = l.estimatedWaitMin ??
+      legEstWait = ferryClassWaitMin ??
+          l.estimatedWaitMin ??
           RoutePlanner.estimateWaitMinutesForLeg(l, depTime);
       legRideForDisplay = ferryClassJourneyMin ?? l.durationMin;
       legCombinedForDisplay = legRideForDisplay + (legLiveWait ?? legEstWait);
@@ -335,7 +399,8 @@ class RouteLegTimeline extends StatelessWidget {
     } else {
       legLiveWait = !isCustomDeparture ? l.liveWaitMin : null;
       legMatchedEta = !isCustomDeparture ? l.matchedEtaMin : null;
-      legEstWait = l.estimatedWaitMin ??
+      legEstWait = ferryClassWaitMin ??
+          l.estimatedWaitMin ??
           RoutePlanner.estimateWaitMinutesForLeg(l, depTime);
       legRideForDisplay = ferryClassJourneyMin ?? l.durationMin;
       legCombinedForDisplay = legRideForDisplay + (legLiveWait ?? legEstWait);
@@ -476,6 +541,7 @@ class RouteLegTimeline extends StatelessWidget {
                       legLiveWait: legLiveWait,
                       legMatchedEta: legMatchedEta,
                       legEstWait: legEstWait,
+                      ferryScheduleNote: ferryScheduleNote,
                       isLegTight: isLegTight,
                     )
                   : _buildWalkOrTransferContent(
@@ -607,6 +673,7 @@ class RouteLegTimeline extends StatelessWidget {
     required int? legLiveWait,
     required int? legMatchedEta,
     required int? legEstWait,
+    String? ferryScheduleNote,
     required bool isLegTight,
   }) {
     final String? dirLabel;
@@ -820,6 +887,7 @@ class RouteLegTimeline extends StatelessWidget {
           legLiveWait: legLiveWait,
           legMatchedEta: legMatchedEta,
           legEstWait: legEstWait,
+          ferryScheduleNote: ferryScheduleNote,
           isLegTight: isLegTight,
         ),
       ],
@@ -835,6 +903,7 @@ class RouteLegTimeline extends StatelessWidget {
     required int? legLiveWait,
     required int? legMatchedEta,
     required int? legEstWait,
+    String? ferryScheduleNote,
     required bool isLegTight,
   }) {
     final int minEta;
@@ -928,7 +997,9 @@ class RouteLegTimeline extends StatelessWidget {
       );
     } else {
       final String fallback;
-      if (isCustomDeparture) {
+      if (ferryScheduleNote != null) {
+        fallback = ferryScheduleNote;
+      } else if (isCustomDeparture) {
         final estWait =
             legEstWait ?? RoutePlanner.estimateWaitMinutesForLeg(leg, depTime);
         fallback = '預約時段 · 預計候車約 $estWait 分鐘';

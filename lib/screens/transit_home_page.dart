@@ -781,36 +781,48 @@ class _TransitHomePageState extends State<TransitHomePage>
           ],
 
           if (_ctrl.hasSearched) ...[
-            if (!_ctrl.isPlanning && cheapest != null && fastest != null) ...[
+            if (!_ctrl.isPlanning && fastest != null) ...[
               Builder(builder: (context) {
                 final depTime = _ctrl.effectiveDepartureHk();
-                final cheapestMin = _ctrl.effectiveTimeMin(cheapest);
-                final fastestMin = _ctrl.effectiveTimeMin(fastest);
-                final cheapestArr =
-                    PlannerController.formatArrivalTime(depTime, cheapestMin);
+                final fastestMin = _ctrl.fastestTimeMinForRanking(fastest);
+                final fastestFare = _ctrl.fastestFareForHighlight(fastest);
                 final fastestArr =
                     PlannerController.formatArrivalTime(depTime, fastestMin);
+                final cheapestFare = cheapest != null
+                    ? _ctrl.cheapestFareForRanking(cheapest)
+                    : null;
+                final cheapestMin = cheapest != null
+                    ? _ctrl.cheapestTimeMinForHighlight(cheapest)
+                    : null;
+                final cheapestArr = cheapestMin != null
+                    ? PlannerController.formatArrivalTime(depTime, cheapestMin)
+                    : null;
                 return Row(
                   children: [
-                    Expanded(
-                      child: PlannerHighlightCard(
-                        icon: Icons.savings_outlined,
-                        title: '最平',
-                        routeTitle: cheapest.title,
-                        bigStat: cheapest.hasUnknownFare
-                            ? '車資待定'
-                            : '\$${_ctrl.fareFor(cheapest).toStringAsFixed(1)}',
-                        secondaryStat: '約 $cheapestMin 分鐘',
-                        subStat: '預計 $cheapestArr 到達',
-                        accent: const Color(0xFF059669),
-                        isSelected: _ctrl.sortBy == 'cheapest',
-                        onTap: () => _focusHighlightedRoute(
-                          sortKey: 'cheapest',
-                          target: cheapest,
+                    if (cheapest != null &&
+                        cheapestFare != null &&
+                        cheapestMin != null &&
+                        cheapestArr != null) ...[
+                      Expanded(
+                        child: PlannerHighlightCard(
+                          icon: Icons.savings_outlined,
+                          title: '最平',
+                          routeTitle: cheapest.title,
+                          bigStat: cheapest.hasUnknownFare
+                              ? '車資待定'
+                              : '\$${cheapestFare.toStringAsFixed(1)}',
+                          secondaryStat: '約 $cheapestMin 分鐘',
+                          subStat: '預計 $cheapestArr 到達',
+                          accent: const Color(0xFF059669),
+                          isSelected: _ctrl.sortBy == 'cheapest',
+                          onTap: () => _focusHighlightedRoute(
+                            sortKey: 'cheapest',
+                            target: cheapest,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
+                      const SizedBox(width: 8),
+                    ],
                     Expanded(
                       child: PlannerHighlightCard(
                         icon: Icons.bolt,
@@ -819,7 +831,7 @@ class _TransitHomePageState extends State<TransitHomePage>
                         bigStat: '$fastestMin 分鐘',
                         secondaryStat: fastest.hasUnknownFare
                             ? '車資待定'
-                            : '\$${_ctrl.fareFor(fastest).toStringAsFixed(1)}',
+                            : '\$${fastestFare.toStringAsFixed(1)}',
                         subStat: '預計 $fastestArr 到達',
                         accent: const Color(0xFF2563EB),
                         isSelected: _ctrl.sortBy == 'fastest',
@@ -866,17 +878,22 @@ class _TransitHomePageState extends State<TransitHomePage>
                 message: _ctrl.emptyResultMessage(),
               )
             else
-              for (var i = 0; i < visibleRoutes.length; i++)
-                RouteOptionCard(
-                  route: visibleRoutes[i],
-                  controller: _ctrl,
-                  isPrimary: i == 0,
-                  isCheapest: visibleRoutes[i].id == cheapest?.id,
-                  isFastest: visibleRoutes[i].id == fastest?.id,
-                  onRefreshLiveEta: () =>
-                      _fetchLiveEtaForSingleRoute(visibleRoutes[i]),
-                  onPickPlaceForPlanner: _setPlaceFromSubTab,
-                ),
+              for (var i = 0; i < visibleRoutes.length; i++) ...[
+                Builder(builder: (context) {
+                  final badges =
+                      _ctrl.cardTagBadges(visibleRoutes[i], visibleRoutes);
+                  return RouteOptionCard(
+                    route: visibleRoutes[i],
+                    controller: _ctrl,
+                    isPrimary: i == 0,
+                    isCheapest: badges.isCheapest,
+                    isFastest: badges.isFastest,
+                    onRefreshLiveEta: () =>
+                        _fetchLiveEtaForSingleRoute(visibleRoutes[i]),
+                    onPickPlaceForPlanner: _setPlaceFromSubTab,
+                  );
+                }),
+              ],
           ],
               ],
             ),

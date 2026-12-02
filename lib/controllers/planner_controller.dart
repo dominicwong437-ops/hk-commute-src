@@ -772,6 +772,95 @@ class PlannerController extends ChangeNotifier {
     _safeNotify();
   }
 
+  static String _formatHHmm(int totalMin) {
+    final norm = ((totalMin % 1440) + 1440) % 1440;
+    final h = (norm ~/ 60).toString().padLeft(2, '0');
+    final m = (norm % 60).toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  /// Resolves per-class boat timetable info (next departure, wait, headway,
+  /// vessel type, and whether Ordinary/Deluxe share the vessel) for [leg]
+  /// within [opt]. Returns `null` when no per-class timetable exists.
+  ({
+    int? waitMin,
+    int? nextDepartureMin,
+    int? headwayMin,
+    String boatType,
+    bool sharesOrdinaryVessel,
+  })? ferryTimetableForLeg(
+    RouteOption opt,
+    RouteLeg leg, {
+    String? className,
+  }) {
+    if (leg.mode != TransportMode.ferry &&
+        leg.mode != TransportMode.starFerry) {
+      return null;
+    }
+    final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+    final bound = leg.bound ?? 'O';
+    final hkTime = effectiveDepartureHk();
+    final holidays = TransitDatabase.instance.holidays;
+    final svc = FerryFareService.instance;
+    final cls = className ?? ferryClassForLeg(opt.id, leg);
+    if (!svc.hasTimetables(
+      opCode,
+      leg.routeNo,
+      bound,
+      className: cls,
+      hkTime: hkTime,
+    )) {
+      return null;
+    }
+    int arrivePierMin;
+    if (leg.arriveStopMin != null) {
+      arrivePierMin = leg.arriveStopMin!;
+    } else {
+      arrivePierMin = 0;
+      for (final l in opt.legs) {
+        if (identical(l, leg)) break;
+        arrivePierMin += l.durationMin;
+      }
+    }
+    final boardTime = hkTime.add(Duration(minutes: arrivePierMin));
+    final nextDep = svc.nextDepartureMinForClass(
+      opCode: opCode,
+      routeNo: leg.routeNo,
+      bound: bound,
+      hkTime: boardTime,
+      holidays: holidays,
+      className: cls,
+    );
+    final wait = nextDep != null
+        ? (nextDep - (boardTime.hour * 60 + boardTime.minute)).clamp(0, 1440)
+        : null;
+    final hw = svc.headwayMinForClass(
+      opCode: opCode,
+      routeNo: leg.routeNo,
+      bound: bound,
+      hkTime: boardTime,
+      holidays: holidays,
+      className: cls,
+    );
+    final avail = svc.getAvailableClassNames(
+      opCode,
+      leg.routeNo,
+      bound,
+      hkTime: hkTime,
+      holidays: holidays,
+    );
+    final sharesOrd = (cls == 'Ordinary' || cls == 'Deluxe') &&
+        avail.contains('Ordinary') &&
+        avail.contains('Deluxe');
+    return (
+      waitMin: wait,
+      nextDepartureMin: nextDep,
+      headwayMin: hw,
+      boatType: FerryFareService.boatTypeLabelForClass(cls),
+      sharesOrdinaryVessel: sharesOrd,
+    );
+  }
+
   int _ferryJourneyDeltaMin(
     RouteOption r, {
     String Function(RouteLeg leg)? classOverride,
@@ -779,26 +868,129 @@ class PlannerController extends ChangeNotifier {
     int delta = 0;
     final hkTime = effectiveDepartureHk();
     final holidays = TransitDatabase.instance.holidays;
+    final svc = FerryFareService.instance;
+    int cumulativeBefore = 0;
     for (final l in r.legs) {
-      if (l.mode != TransportMode.ferry && l.mode != TransportMode.starFerry) {
-        continue;
-      }
-      final opCode = l.mode == TransportMode.starFerry ? 9 : 10;
-      final cls = classOverride?.call(l) ?? ferryClassForLeg(r.id, l);
-      final classMin = FerryFareService.instance.resolveJourneyMin(
-        opCode: opCode,
-        routeNo: l.routeNo,
-        bound: l.bound ?? 'O',
-        hkTime: hkTime,
-        holidays: holidays,
-        className: cls,
-      );
-      if (classMin != null) {
+      if (l.mode == TransportMode.ferry || l.mode == TransportMode.starFerry) {
+        final opCode = l.mode == TransportMode.starFerry ? 9 : 10;
+        final bound = l.bound ?? 'O';
+        final cls = classOverride?.call(l) ?? ferryClassForLeg(r.id, l);
+        final classMin = svc.resolveJourneyMin(
+          opCode: opCode,
+          routeNo: l.routeNo,
+          bound: bound,
+          hkTime: hkTime,
+          holidays: holidays,
+          className: cls,
+        );
         final baseMin = l.rideMin ?? l.durationMin;
-        delta += classMin - baseMin;
+        if (classMin != null) {
+          delta += classMin - baseMin;
+        }
+        if (l.routeIdx != null &&
+            (l.liveWaitMin == null || customDepartureHk != null) &&
+            svc.hasTimetables(
+              opCode,
+              l.routeNo,
+              bound,
+              className: cls,
+              hkTime: hkTime,
+            )) {
+          final arrivePier = l.arriveStopMin ?? cumulativeBefore;
+          final boardTime = hkTime.add(Duration(minutes: arrivePier));
+          final classWait = svc.waitMinutesForClass(
+            opCode: opCode,
+            routeNo: l.routeNo,
+            bound: bound,
+            boardTime: boardTime,
+            holidays: holidays,
+            className: cls,
+          );
+          if (classWait != null) {
+            final bakedWait = l.rideMin != null
+                ? (l.durationMin - l.rideMin!).clamp(0, 1440)
+                : 0;
+            delta += classWait - bakedWait;
+          }
+        }
       }
+      cumulativeBefore += l.durationMin;
     }
     return delta;
+  }
+
+  String _cheapestClassForHighlight(RouteLeg leg) {
+    final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+    return FerryFareService.instance.defaultClassName(
+      opCode,
+      leg.routeNo,
+      leg.bound ?? 'O',
+      hkTime: effectiveDepartureHk(),
+      holidays: TransitDatabase.instance.holidays,
+      preferFastest: false,
+    );
+  }
+
+  String _fastestClassForRanking(RouteOption r, RouteLeg leg) {
+    final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+    final bound = leg.bound ?? 'O';
+    final hkTime = effectiveDepartureHk();
+    final holidays = TransitDatabase.instance.holidays;
+    final svc = FerryFareService.instance;
+    if (leg.routeIdx != null &&
+        svc.hasTimetables(opCode, leg.routeNo, bound, hkTime: hkTime)) {
+      final classes = svc.getAvailableClassNames(
+        opCode,
+        leg.routeNo,
+        bound,
+        hkTime: hkTime,
+        holidays: holidays,
+      );
+      if (classes.length > 1) {
+        String bestCls = classes.first;
+        int bestLegTotal = 1 << 20;
+        double bestFare = double.infinity;
+        for (final c in classes) {
+          final jm = svc.resolveJourneyMin(
+                opCode: opCode,
+                routeNo: leg.routeNo,
+                bound: bound,
+                hkTime: hkTime,
+                holidays: holidays,
+                className: c,
+              ) ??
+              (leg.rideMin ?? leg.durationMin);
+          final tt = ferryTimetableForLeg(r, leg, className: c);
+          if (tt != null && tt.waitMin == null) continue;
+          final total = jm + (tt?.waitMin ?? 0);
+          final f = svc.resolveFare(
+                opCode: opCode,
+                routeNo: leg.routeNo,
+                bound: bound,
+                hkTime: hkTime,
+                holidays: holidays,
+                passengerType: PassengerType.adult,
+                className: c,
+              ) ??
+              double.infinity;
+          if (total < bestLegTotal || (total == bestLegTotal && f < bestFare)) {
+            bestLegTotal = total;
+            bestFare = f;
+            bestCls = c;
+          }
+        }
+        if (bestLegTotal < (1 << 20)) return bestCls;
+      }
+    }
+    return svc.defaultClassName(
+      opCode,
+      leg.routeNo,
+      bound,
+      hkTime: hkTime,
+      holidays: holidays,
+      preferFastest: true,
+      fallbackJourneyMin: leg.rideMin ?? leg.durationMin,
+    );
   }
 
   double cheapestFareForRanking(RouteOption opt) {
@@ -809,18 +1001,19 @@ class PlannerController extends ChangeNotifier {
       applyDiscount: true,
       paymentMethod: paymentMethod,
       departureTimeHk: effectiveDepartureHk(),
-      ferryClassForLeg: (leg) {
-        final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
-        return FerryFareService.instance.defaultClassName(
-          opCode,
-          leg.routeNo,
-          leg.bound ?? 'O',
-          hkTime: effectiveDepartureHk(),
-          holidays: TransitDatabase.instance.holidays,
-          preferFastest: false,
-        );
-      },
+      ferryClassForLeg: _cheapestClassForHighlight,
     );
+  }
+
+  int cheapestTimeMinForHighlight(RouteOption r) {
+    final base = r.effectiveTotalTimeMin(
+      includeLiveWait: customDepartureHk == null,
+    );
+    final delta = _ferryJourneyDeltaMin(
+      r,
+      classOverride: _cheapestClassForHighlight,
+    );
+    return (base + delta).clamp(1, 1 << 20);
   }
 
   int fastestTimeMinForRanking(RouteOption r) {
@@ -829,20 +1022,20 @@ class PlannerController extends ChangeNotifier {
     );
     final delta = _ferryJourneyDeltaMin(
       r,
-      classOverride: (leg) {
-        final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
-        return FerryFareService.instance.defaultClassName(
-          opCode,
-          leg.routeNo,
-          leg.bound ?? 'O',
-          hkTime: effectiveDepartureHk(),
-          holidays: TransitDatabase.instance.holidays,
-          preferFastest: true,
-          fallbackJourneyMin: leg.rideMin ?? leg.durationMin,
-        );
-      },
+      classOverride: (leg) => _fastestClassForRanking(r, leg),
     );
     return (base + delta).clamp(1, 1 << 20);
+  }
+
+  double fastestFareForHighlight(RouteOption opt) {
+    return FareCalculator.calculateOptionFare(
+      opt,
+      passengerType,
+      applyDiscount: true,
+      paymentMethod: paymentMethod,
+      departureTimeHk: effectiveDepartureHk(),
+      ferryClassForLeg: (leg) => _fastestClassForRanking(opt, leg),
+    );
   }
 
   double fareFor(RouteOption opt) => FareCalculator.calculateOptionFare(
@@ -869,7 +1062,13 @@ class PlannerController extends ChangeNotifier {
     int transitIdx = 0;
     for (final l in r.legs) {
       if (l.mode == TransportMode.walk) continue;
-      if (customDepartureHk == null && l.liveWaitMin != null) {
+      final tt = l.routeIdx != null &&
+              (l.liveWaitMin == null || customDepartureHk != null)
+          ? ferryTimetableForLeg(r, l)
+          : null;
+      if (tt?.waitMin != null) {
+        totalWait += tt!.waitMin!;
+      } else if (customDepartureHk == null && l.liveWaitMin != null) {
         totalWait += l.liveWaitMin!;
         anyLive = true;
       } else if (l.rideMin != null && l.estimatedWaitMin != null) {
@@ -985,18 +1184,146 @@ class PlannerController extends ChangeNotifier {
     return filtered;
   }
 
+  /// Evaluates `最快` / `最平` badges for the currently displayed card [route]
+  /// within [visibleRoutes].
+  /// - `最平`: assigned to true minimum-fare known routes (ties included;
+  ///   never assigned when `route.hasUnknownFare` is true).
+  /// - `最快`: assigned only when `effectiveTimeMin(route)` achieves the
+  ///   fastest achievable time across [visibleRoutes], never assigned to
+  ///   Ordinary/Deluxe when Fast is faster, and never assigned to Deluxe on
+  ///   the same ordinary sailing when cheaper Ordinary achieves the same time.
+  ({bool isFastest, bool isCheapest}) cardTagBadges(
+    RouteOption route,
+    List<RouteOption> visibleRoutes,
+  ) {
+    if (visibleRoutes.isEmpty) return (isFastest: false, isCheapest: false);
+
+    double? minFare;
+    for (final opt in visibleRoutes) {
+      if (opt.hasUnknownFare) continue;
+      final f = cheapestFareForRanking(opt);
+      if (!f.isFinite) continue;
+      if (minFare == null || f < minFare) minFare = f;
+    }
+    final currentFare = fareFor(route);
+    final bool isCheapest = minFare != null &&
+        !route.hasUnknownFare &&
+        (currentFare - minFare).abs() < 0.05;
+
+    int? minTime;
+    for (final opt in visibleRoutes) {
+      final rt = fastestTimeMinForRanking(opt);
+      final ct = effectiveTimeMin(opt);
+      final m = rt < ct ? rt : ct;
+      if (minTime == null || m < minTime) minTime = m;
+    }
+    final currentTime = effectiveTimeMin(route);
+    bool isFastest = minTime != null && currentTime <= minTime;
+
+    if (isFastest) {
+      final hkTime = effectiveDepartureHk();
+      final holidays = TransitDatabase.instance.holidays;
+      final svc = FerryFareService.instance;
+      for (final l in route.legs) {
+        if (l.mode != TransportMode.ferry &&
+            l.mode != TransportMode.starFerry) {
+          continue;
+        }
+        final opCode = l.mode == TransportMode.starFerry ? 9 : 10;
+        final bound = l.bound ?? 'O';
+        final selected = ferryClassForLeg(route.id, l);
+        if (selected == 'Deluxe') {
+          final avail = svc.getAvailableClassNames(
+            opCode,
+            l.routeNo,
+            bound,
+            hkTime: hkTime,
+            holidays: holidays,
+          );
+          if (avail.contains('Ordinary')) {
+            final delFare = svc.resolveFare(
+              opCode: opCode,
+              routeNo: l.routeNo,
+              bound: bound,
+              hkTime: hkTime,
+              holidays: holidays,
+              passengerType: passengerType,
+              className: 'Deluxe',
+            );
+            final ordFare = svc.resolveFare(
+              opCode: opCode,
+              routeNo: l.routeNo,
+              bound: bound,
+              hkTime: hkTime,
+              holidays: holidays,
+              passengerType: passengerType,
+              className: 'Ordinary',
+            );
+            if (ordFare != null && (delFare == null || ordFare < delFare)) {
+              isFastest = false;
+              break;
+            }
+          }
+        }
+        if (selected == 'Ordinary' || selected == 'Deluxe') {
+          final fastJm = svc.resolveJourneyMin(
+            opCode: opCode,
+            routeNo: l.routeNo,
+            bound: bound,
+            hkTime: hkTime,
+            holidays: holidays,
+            className: 'Fast',
+          );
+          final selJm = svc.resolveJourneyMin(
+            opCode: opCode,
+            routeNo: l.routeNo,
+            bound: bound,
+            hkTime: hkTime,
+            holidays: holidays,
+            className: selected,
+          );
+          if (fastJm != null && selJm != null && fastJm < selJm) {
+            final fastTt = ferryTimetableForLeg(route, l, className: 'Fast');
+            final selTt =
+                ferryTimetableForLeg(route, l, className: selected);
+            final fastLegMin = fastJm + (fastTt?.waitMin ?? 0);
+            final selLegMin = selJm + (selTt?.waitMin ?? 0);
+            if (fastTt?.waitMin != null && fastLegMin <= selLegMin) {
+              isFastest = false;
+              break;
+            } else if (fastTt == null) {
+              isFastest = false;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    return (isFastest: isFastest, isCheapest: isCheapest);
+  }
+
+  /// Backward-compatible wrapper around timetable formatting for callers.
+  static String formatFerryDepartureMin(int minuteOfDay) =>
+      _formatHHmm(minuteOfDay);
+
   ({RouteOption? cheapest, RouteOption? fastest}) cheapestAndFastest(
     List<RouteOption> visibleRoutes,
   ) {
     if (visibleRoutes.isEmpty) return (cheapest: null, fastest: null);
-    final cheapestList = [...visibleRoutes]
-      ..sort((a, b) {
+    final knownFareRoutes =
+        visibleRoutes.where((r) => !r.hasUnknownFare).toList();
+    RouteOption? cheapest;
+    if (knownFareRoutes.isNotEmpty) {
+      knownFareRoutes.sort((a, b) {
         final fa = cheapestFareForRanking(a);
         final fb = cheapestFareForRanking(b);
         return fa != fb
             ? fa.compareTo(fb)
             : fastestTimeMinForRanking(a).compareTo(fastestTimeMinForRanking(b));
       });
+      cheapest = knownFareRoutes.first;
+    }
     final fastestList = [...visibleRoutes]
       ..sort((a, b) {
         final ta = fastestTimeMinForRanking(a);
@@ -1005,6 +1332,6 @@ class PlannerController extends ChangeNotifier {
             ? ta.compareTo(tb)
             : cheapestFareForRanking(a).compareTo(cheapestFareForRanking(b));
       });
-    return (cheapest: cheapestList.first, fastest: fastestList.first);
+    return (cheapest: cheapest, fastest: fastestList.first);
   }
 }

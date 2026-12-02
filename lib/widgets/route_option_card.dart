@@ -522,7 +522,7 @@ class RouteOptionCard extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                            if (isCheapest && !isFastest)
+                            if (isCheapest)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 3),
                                 child: Container(
@@ -1225,6 +1225,11 @@ class RouteOptionCard extends StatelessWidget {
       className: selectedClass,
     );
     final dayLabel = FerryFareService.dayTypeLabel(dayType);
+    final tt = controller.ferryTimetableForLeg(
+      route,
+      fLeg,
+      className: selectedClass,
+    );
 
     String metaForClass(String c) {
       final jm = FerryFareService.instance.resolveJourneyMin(
@@ -1248,6 +1253,21 @@ class RouteOptionCard extends StatelessWidget {
       if (jm != null) parts.add('$jm 分');
       if (cf != null) parts.add('\$${cf.toStringAsFixed(1)}');
       return parts.join(' · ');
+    }
+
+    String? boatScheduleLine;
+    if (tt != null) {
+      final vesselText = selectedClass == 'Deluxe' && tt.sharesOrdinaryVessel
+          ? '普通渡輪（與普通位同船）'
+          : (selectedClass == 'Ordinary' && tt.sharesOrdinaryVessel
+              ? '普通渡輪（普通／豪華位同船）'
+              : tt.boatType);
+      final depText = tt.nextDepartureMin != null
+          ? '下一班 ${PlannerController.formatFerryDepartureMin(tt.nextDepartureMin!)}（候車約 ${tt.waitMin!} 分鐘）'
+          : '今日${tt.boatType}已無班次';
+      final hwText =
+          tt.headwayMin != null ? ' · 約 ${tt.headwayMin} 分鐘一班' : '';
+      boatScheduleLine = '$vesselText · $depText$hwText';
     }
 
     return Column(
@@ -1298,6 +1318,17 @@ class RouteOptionCard extends StatelessWidget {
             ),
           ],
         ),
+        if (boatScheduleLine != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            boatScheduleLine,
+            style: TextStyle(
+              fontSize: 12,
+              color: tokens.muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ],
     );
   }

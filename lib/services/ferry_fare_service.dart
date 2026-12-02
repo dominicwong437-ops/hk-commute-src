@@ -38,23 +38,37 @@ class FerryFareService {
   bool _loaded = false;
   bool get isLoaded => _loaded;
   final Map<String, List<FerryFareClass>> _routes = {};
+  final Map<String, Map<String, List<List<dynamic>>>> _timetables = {};
 
-  /// Replaces loaded routes in memory for deterministic unit/widget tests.
-  void loadForTesting(Map<String, List<FerryFareClass>> routes) {
+  /// Replaces loaded routes (and optional per-class timetables) in memory for deterministic tests.
+  void loadForTesting(
+    Map<String, List<FerryFareClass>> routes, {
+    Map<String, Map<String, List<List<dynamic>>>>? timetables,
+  }) {
     _loaded = true;
+    _effectiveTables.clear();
+    _effectiveTimetables.clear();
     _routes
       ..clear()
       ..addAll(routes);
+    _timetables.clear();
+    if (timetables != null) {
+      _timetables.addAll(timetables);
+    }
   }
 
   final List<({DateTime effectiveFrom, Map<String, List<FerryFareClass>> routes})>
       _effectiveTables = [];
+  final List<({DateTime effectiveFrom, Map<String, Map<String, List<List<dynamic>>>> timetables})>
+      _effectiveTimetables = [];
 
   /// Resets loaded state so the next ensureLoaded() reloads from asset.
   void resetForTesting() {
     _loaded = false;
     _routes.clear();
+    _timetables.clear();
     _effectiveTables.clear();
+    _effectiveTimetables.clear();
   }
 
   static Map<String, List<FerryFareClass>> _parseRoutesMap(
@@ -68,6 +82,31 @@ class FerryFareService {
           .map((e) => FerryFareClass.fromJson(e as Map<String, dynamic>))
           .toList();
       result[entry.key] = classes;
+    }
+    return result;
+  }
+
+  static Map<String, Map<String, List<List<dynamic>>>> _parseTimetablesMap(
+    Map<String, dynamic> decoded,
+  ) {
+    final result = <String, Map<String, List<List<dynamic>>>>{};
+    final routesMap = decoded['routes'] as Map<String, dynamic>? ?? const {};
+    for (final entry in routesMap.entries) {
+      final data = entry.value as Map<String, dynamic>;
+      final ttRaw = data['timetables'];
+      if (ttRaw is! Map<String, dynamic> || ttRaw.isEmpty) continue;
+      final byClass = <String, List<List<dynamic>>>{};
+      for (final clsEntry in ttRaw.entries) {
+        final rawList = clsEntry.value;
+        if (rawList is! List) continue;
+        byClass[clsEntry.key] = rawList
+            .whereType<List<dynamic>>()
+            .map((e) => List<dynamic>.from(e))
+            .toList();
+      }
+      if (byClass.isNotEmpty) {
+        result[entry.key] = byClass;
+      }
     }
     return result;
   }
@@ -99,14 +138,22 @@ class FerryFareService {
           if (effStr == null || data is! Map<String, dynamic>) continue;
           final effDate = DateTime.tryParse(effStr);
           if (effDate == null) continue;
+          final effDay = DateTime(effDate.year, effDate.month, effDate.day);
           _effectiveTables.add((
-            effectiveFrom: DateTime(effDate.year, effDate.month, effDate.day),
+            effectiveFrom: effDay,
             routes: _parseRoutesMap(data),
+          ));
+          _effectiveTimetables.add((
+            effectiveFrom: effDay,
+            timetables: _parseTimetablesMap(data),
           ));
         }
         _effectiveTables.sort((a, b) => a.effectiveFrom.compareTo(b.effectiveFrom));
+        _effectiveTimetables
+            .sort((a, b) => a.effectiveFrom.compareTo(b.effectiveFrom));
       } else if (decoded is Map<String, dynamic>) {
         _routes.addAll(_parseRoutesMap(decoded));
+        _timetables.addAll(_parseTimetablesMap(decoded));
       }
       _loaded = true;
     } catch (_) {
@@ -146,6 +193,230 @@ class FerryFareService {
       return best[key] ?? const [];
     }
     return _routes[key] ?? const [];
+  }
+
+  /// Ordinary and Deluxe are seating classes on the same Ordinary vessel.
+  static String vesselClassFor(String className) =>
+      className == 'Deluxe' ? 'Ordinary' : className;
+
+  /// Human-readable vessel type for a ferry fare/seat class.
+  static String boatTypeLabelForClass(String className) {
+    switch (className) {
+      case 'Fast':
+        return '快船';
+      case 'Ordinary':
+      case 'Deluxe':
+        return '普通渡輪';
+      case 'Upper Deck':
+      case 'Lower Deck':
+        return '天星小輪';
+      default:
+        return '渡輪';
+    }
+  }
+
+  Map<String, List<List<dynamic>>>? _routeTimetables(
+    int opCode,
+    String routeNo,
+    String bound, {
+    DateTime? hkTime,
+  }) {
+    final key = '${opCode}_${routeNo}_$bound';
+    if (_effectiveTimetables.isNotEmpty) {
+      final d = hkTime ?? DateTime.now();
+      final targetDay = DateTime(d.year, d.month, d.day);
+      Map<String, Map<String, List<List<dynamic>>>>? best;
+      for (final table in _effectiveTimetables) {
+        if (!table.effectiveFrom.isAfter(targetDay)) {
+          best = table.timetables;
+        }
+      }
+      best ??= _effectiveTimetables.first.timetables;
+      return best[key];
+    }
+    return _timetables[key];
+  }
+
+  List<List<dynamic>> timetablesForClass(
+    int opCode,
+    String routeNo,
+    String bound, {
+    String className = 'Ordinary',
+    DateTime? hkTime,
+  }) {
+    final byClass = _routeTimetables(opCode, routeNo, bound, hkTime: hkTime);
+    if (byClass == null || byClass.isEmpty) return const [];
+    return byClass[className] ??
+        byClass[vesselClassFor(className)] ??
+        const [];
+  }
+
+  bool hasTimetables(
+    int opCode,
+    String routeNo,
+    String bound, {
+    String className = 'Ordinary',
+    DateTime? hkTime,
+  }) =>
+      timetablesForClass(
+        opCode,
+        routeNo,
+        bound,
+        className: className,
+        hkTime: hkTime,
+      ).isNotEmpty;
+
+  bool hasMultipleVesselTimetables(
+    int opCode,
+    String routeNo,
+    String bound, {
+    DateTime? hkTime,
+  }) {
+    final byClass = _routeTimetables(opCode, routeNo, bound, hkTime: hkTime);
+    if (byClass == null) return false;
+    return (byClass['Ordinary']?.isNotEmpty ?? false) &&
+        (byClass['Fast']?.isNotEmpty ?? false);
+  }
+
+  static int _dayBitForDate(DateTime dt, Set<String> holidays) {
+    final yyyymmdd =
+        '${dt.year.toString().padLeft(4, '0')}${dt.month.toString().padLeft(2, '0')}${dt.day.toString().padLeft(2, '0')}';
+    if (holidays.contains(yyyymmdd) || dt.weekday == DateTime.sunday) {
+      return 0;
+    }
+    return dt.weekday;
+  }
+
+  int? nextDepartureMinForClass({
+    required int opCode,
+    required String routeNo,
+    required String bound,
+    required DateTime hkTime,
+    required Set<String> holidays,
+    String className = 'Ordinary',
+  }) {
+    final ivs = timetablesForClass(
+      opCode,
+      routeNo,
+      bound,
+      className: className,
+      hkTime: hkTime,
+    );
+    if (ivs.isEmpty) return null;
+    final dayBit = _dayBitForDate(hkTime, holidays);
+    final curMin = hkTime.hour * 60 + hkTime.minute;
+    int? best;
+    for (final iv in ivs) {
+      if (iv.length < 5 || iv[4] is! List) continue;
+      final mask = (iv[0] as num).toInt();
+      if ((mask & (1 << dayBit)) == 0) continue;
+      for (final raw in iv[4] as List) {
+        if (raw is! num) continue;
+        final m = raw.toInt();
+        if (m >= curMin && (best == null || m < best)) {
+          best = m;
+        }
+      }
+    }
+    if (curMin < 240) {
+      final yDayBit =
+          _dayBitForDate(hkTime.subtract(const Duration(days: 1)), holidays);
+      for (final iv in ivs) {
+        if (iv.length < 5 || iv[4] is! List) continue;
+        final mask = (iv[0] as num).toInt();
+        if ((mask & (1 << yDayBit)) == 0) continue;
+        for (final raw in iv[4] as List) {
+          if (raw is! num) continue;
+          final m = raw.toInt();
+          if (m >= 1440) {
+            final wrapped = m - 1440;
+            if (wrapped >= curMin && (best == null || wrapped < best)) {
+              best = wrapped;
+            }
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  int? waitMinutesForClass({
+    required int opCode,
+    required String routeNo,
+    required String bound,
+    required DateTime boardTime,
+    required Set<String> holidays,
+    String className = 'Ordinary',
+  }) {
+    final nextDep = nextDepartureMinForClass(
+      opCode: opCode,
+      routeNo: routeNo,
+      bound: bound,
+      hkTime: boardTime,
+      holidays: holidays,
+      className: className,
+    );
+    if (nextDep == null) return null;
+    final curMin = boardTime.hour * 60 + boardTime.minute;
+    return (nextDep - curMin).clamp(0, 1440);
+  }
+
+  int? headwayMinForClass({
+    required int opCode,
+    required String routeNo,
+    required String bound,
+    required DateTime hkTime,
+    required Set<String> holidays,
+    String className = 'Ordinary',
+  }) {
+    final ivs = timetablesForClass(
+      opCode,
+      routeNo,
+      bound,
+      className: className,
+      hkTime: hkTime,
+    );
+    if (ivs.isEmpty) return null;
+    final dayBit = _dayBitForDate(hkTime, holidays);
+    final curMin = hkTime.hour * 60 + hkTime.minute;
+    List<dynamic>? active;
+    List<dynamic>? nextToday;
+    List<dynamic>? firstToday;
+    for (final iv in ivs) {
+      if (iv.length < 3) continue;
+      final mask = (iv[0] as num).toInt();
+      if ((mask & (1 << dayBit)) == 0) continue;
+      firstToday ??= iv;
+      final first = (iv[1] as num).toInt();
+      final last = (iv[2] as num).toInt();
+      if (curMin >= first && curMin <= last) {
+        active = iv;
+        break;
+      }
+      if (first > curMin && nextToday == null) {
+        nextToday = iv;
+      }
+    }
+    final chosen = active ?? nextToday ?? firstToday;
+    if (chosen == null) return null;
+    if (chosen.length >= 4 && chosen[3] is num) {
+      return (chosen[3] as num).toInt();
+    }
+    if (chosen.length >= 5 && chosen[4] is List) {
+      final deps = (chosen[4] as List)
+          .whereType<num>()
+          .map((e) => e.toInt())
+          .toList()
+        ..sort();
+      if (deps.length >= 2) {
+        final diffs = <int>[
+          for (var i = 1; i < deps.length; i++)
+            if (deps[i] > deps[i - 1]) deps[i] - deps[i - 1],
+        ]..sort();
+        if (diffs.isNotEmpty) return diffs[diffs.length ~/ 2];
+      }
+    }
+    return null;
   }
 
   List<String> getAvailableClassNames(

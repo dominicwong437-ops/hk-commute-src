@@ -575,7 +575,7 @@ void main() {
     expect(find.text('長洲線'), findsOneWidget);
     // Line 2: direction + minutes (never dropped)
     expect(find.textContaining('往'), findsWidgets);
-    expect(find.textContaining('約 60 分鐘'), findsOneWidget);
+    expect(find.text('往新興海傍街長洲渡輪碼頭 · 約 60 分鐘'), findsOneWidget);
     expect(find.text('2 站 ›'), findsOneWidget);
     // Walk icon used consistently (no dashed custom paint)
     expect(find.byIcon(Icons.directions_walk), findsOneWidget);

@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import sys
 import urllib.request
 import openpyxl
 
@@ -205,6 +206,126 @@ def build_star_ferry_xlsx():
                     "",
                 ])
     wb.save(STAR_FERRY_XLSX)
+
+
+def _parse_td_ampm_min(time_str: str, next_day: bool = False) -> int | None:
+    s = (time_str or "").strip().lower()
+    if not s:
+        return None
+    if "noon" in s:
+        m = re.match(r"(\d{1,2})[:.](\d{2})", s)
+        mins = (int(m.group(1)) % 12 + 12) * 60 + int(m.group(2)) if m else 720
+        return mins + (1440 if next_day else 0)
+    m = re.match(r"^(\d{1,2})[:.](\d{2})\s*([ap]\.?m\.?)?$", s)
+    if not m:
+        return None
+    hh = int(m.group(1))
+    mm = int(m.group(2))
+    ampm = (m.group(3) or "").replace(".", "")
+    if ampm == "am":
+        if hh == 12:
+            hh = 0
+    elif ampm == "pm":
+        if hh < 12:
+            hh += 12
+    mins = hh * 60 + mm
+    if next_day:
+        mins += 1440
+    return mins
+
+
+def _to_schedule_intervals(by_mask: dict[int, set[int]]) -> list[list]:
+    intervals = []
+    for mask in sorted(by_mask):
+        deps = sorted(by_mask[mask])
+        if not deps:
+            continue
+        day_gaps = [
+            deps[i + 1] - deps[i]
+            for i in range(len(deps) - 1)
+            if deps[i] >= 360 and deps[i + 1] <= 1440 and (deps[i + 1] - deps[i]) <= 120
+        ]
+        hw = round(sorted(day_gaps)[len(day_gaps) // 2]) if day_gaps else None
+        intervals.append([mask, deps[0], deps[-1], hw, deps])
+    return intervals
+
+
+def build_ferry_timetables(td_resources: list[dict]) -> dict[str, dict[str, list[list]]]:
+    url_by_fname = {}
+    for r in td_resources:
+        u = r.get("url") or ""
+        if "timetable_eng.csv" in u.lower():
+            url_by_fname[u.split("/")[-1].lower()] = u
+
+    out: dict[str, dict[str, list[list]]] = {}
+
+    cc_url = url_by_fname.get("ferry_central_cc_timetable_eng.csv")
+    if cc_url:
+        cc_data: dict[str, dict[str, dict[int, set[int]]]] = {
+            "10_民光街中環五-新興海傍街長_O": {"Ordinary": {}, "Fast": {}},
+            "10_新興海傍街長-民光街中環五_I": {"Ordinary": {}, "Fast": {}},
+        }
+        rows = list(csv.DictReader(io.StringIO(fetch_text(cc_url))))
+        for row in rows:
+            low = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
+            direction = low.get("direction", "").lower()
+            if "central to cheung chau" in direction:
+                rkey = "10_民光街中環五-新興海傍街長_O"
+            elif "cheung chau to central" in direction:
+                rkey = "10_新興海傍街長-民光街中環五_I"
+            else:
+                continue
+            remark = low.get("remark", "").strip()
+            mins = _parse_td_ampm_min(low.get("service hour", ""), next_day=(remark == "6.0"))
+            if mins is None:
+                continue
+            sd = low.get("service date", "").lower()
+            is_ordinary = remark in ("1.0", "3.0", "4.0")
+            boat = "Ordinary" if is_ordinary else "Fast"
+            if "sunday" in sd:
+                masks = [1]
+            elif remark == "3.0":
+                masks = [64]
+            elif remark in ("2.0", "4.0", "5.0"):
+                masks = [62]
+            else:
+                masks = [62, 64]
+            for m in masks:
+                cc_data[rkey][boat].setdefault(m, set()).add(mins)
+        for rkey, boats in cc_data.items():
+            out[rkey] = {b: _to_schedule_intervals(m) for b, m in boats.items() if m}
+
+    tm_url = url_by_fname.get("ferry_tm_tc_slw_to_timetable_eng.csv")
+    if tm_url:
+        tm_data: dict[str, dict[str, dict[int, set[int]]]] = {
+            "10_屯門Ｄ泊位-大嶼山大澳海_O": {"Ordinary": {}, "Fast": {}},
+            "10_大嶼山大澳海-屯門Ｄ泊位_I": {"Ordinary": {}, "Fast": {}},
+        }
+        rows = list(csv.DictReader(io.StringIO(fetch_text(tm_url))))
+        for row in rows:
+            low = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
+            frm = low.get("from", "").lower()
+            bnd = low.get("bound", "").lower()
+            if frm == "tuen mun" and bnd == "tai o":
+                rkey = "10_屯門Ｄ泊位-大嶼山大澳海_O"
+            elif frm == "tai o" and bnd == "tuen mun":
+                rkey = "10_大嶼山大澳海-屯門Ｄ泊位_I"
+            else:
+                continue
+            remark = low.get("remarks", "").strip()
+            if remark == "1":
+                continue  # terminates at Tung Chung
+            mins = _parse_td_ampm_min(low.get("time", ""))
+            if mins is None:
+                continue
+            sd = low.get("service date", "").lower()
+            mask = 65 if ("saturday" in sd or "sunday" in sd) else 62
+            boat = "Ordinary" if "2" in remark else "Fast"
+            tm_data[rkey][boat].setdefault(mask, set()).add(mins)
+        for rkey, boats in tm_data.items():
+            out[rkey] = {b: _to_schedule_intervals(m) for b, m in boats.items() if m}
+
+    return out
 
 
 def main():
@@ -427,6 +548,11 @@ def main():
                 f"WARN: unmatched ferry overrides: {unmatched_routes} route(s), {unmatched_classes} class(es)",
                 file=sys.stderr,
             )
+
+    timetables = build_ferry_timetables(td_resources)
+    for route_key, tt_map in timetables.items():
+        if route_key in mapped_routes and tt_map:
+            mapped_routes[route_key]["timetables"] = tt_map
 
     asset_data = {
         "schemaVersion": 2,

@@ -4,6 +4,9 @@ import 'package:hk_transit_app/controllers/planner_controller.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/ferry_fare_service.dart';
 import 'package:hk_transit_app/services/planner_input_persistence.dart';
+import 'package:hk_transit_app/services/route_planner.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:hk_transit_app/services/zone_service.dart';
 import 'package:hk_transit_app/widgets/route_leg_timeline.dart';
 import 'package:hk_transit_app/widgets/route_option_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -618,5 +621,165 @@ void main() {
     );
     await tester.pump();
     expect(find.text('超出預報範圍（抵站時班次尚未公佈）'), findsOneWidget);
+  });
+
+  testWidgets('11) Real DB: Sha Tin -> Cheung Chau weekday tags and separate Fast vs Ordinary timetables', (tester) async {
+    await tester.runAsync(() async {
+      await TransitDatabase.instance.ensureLoaded();
+      await ZoneService.instance.load();
+      await FerryFareService.instance.ensureLoaded();
+    });
+
+    final dep = DateTime(2026, 12, 2, 9, 45); // Wed 09:45
+    const shaTin = TransitPlace(
+      id: 'st',
+      nameZh: '沙田站',
+      nameEn: 'Sha Tin Station',
+      category: PlaceCategory.mtr,
+      subtitle: '',
+      lat: 22.38315,
+      lng: 114.18758,
+    );
+    const cheungChau = TransitPlace(
+      id: 'cc',
+      nameZh: '長洲',
+      nameEn: 'Cheung Chau',
+      category: PlaceCategory.landmark,
+      subtitle: '',
+      lat: 22.20963,
+      lng: 114.02919,
+    );
+
+    final opts = await RoutePlanner.planRoutes(
+      shaTin,
+      cheungChau,
+      departureTimeHk: dep,
+      fetchLiveEta: false,
+    );
+    expect(opts, isNotEmpty);
+
+    final ctrl = PlannerController();
+    ctrl.customDepartureHk = dep;
+    ctrl.sortBy = 'less_walk';
+    ctrl.routes = opts;
+    ctrl.recomputeRouteOrder();
+    final visible = ctrl.getFilteredSortedRoutes();
+    final route = visible.first;
+    final ferryLeg = route.legs.firstWhere((l) => l.mode == TransportMode.ferry);
+
+    final ordTt = ctrl.ferryTimetableForLeg(route, ferryLeg, className: 'Ordinary')!;
+    final delTt = ctrl.ferryTimetableForLeg(route, ferryLeg, className: 'Deluxe')!;
+    final fastTt = ctrl.ferryTimetableForLeg(route, ferryLeg, className: 'Fast')!;
+
+    // Fast catches 10:45 (645); Ordinary & Deluxe share the 11:15 (675) ordinary vessel.
+    expect(fastTt.nextDepartureMin, 645);
+    expect(ordTt.nextDepartureMin, 675);
+    expect(delTt.nextDepartureMin, ordTt.nextDepartureMin);
+    expect(delTt.waitMin, ordTt.waitMin);
+    expect(fastTt.waitMin, lessThan(ordTt.waitMin!));
+    expect(ordTt.sharesOrdinaryVessel, isTrue);
+    expect(fastTt.sharesOrdinaryVessel, isFalse);
+
+    // Ordinary (default under less_walk): 最平, NOT 最快
+    expect(ctrl.ferryClassForLeg(route.id, ferryLeg), 'Ordinary');
+    expect(ctrl.cardTagBadges(route, visible), (isFastest: false, isCheapest: true));
+
+    // Deluxe: neither 最快 nor 最平
+    ctrl.setFerryClass(route.id, ferryLeg, 'Deluxe');
+    expect(ctrl.cardTagBadges(route, visible), (isFastest: false, isCheapest: false));
+
+    // Fast: 最快, NOT 最平
+    ctrl.setFerryClass(route.id, ferryLeg, 'Fast');
+    expect(ctrl.cardTagBadges(route, visible), (isFastest: true, isCheapest: false));
+
+    // Verify rendered widget updates badges + shared vessel timetable line
+    ctrl.setFerryClass(route.id, ferryLeg, 'Ordinary');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: ctrl,
+              builder: (_, __) {
+                final b = ctrl.cardTagBadges(route, visible);
+                return RouteOptionCard(
+                  route: route,
+                  controller: ctrl,
+                  isPrimary: true,
+                  isCheapest: b.isCheapest,
+                  isFastest: b.isFastest,
+                  onRefreshLiveEta: () {},
+                  onPickPlaceForPlanner: (_, __) {},
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('最平'), findsWidgets); // chip + sort segment
+    expect(find.textContaining('普通渡輪（普通／豪華位同船） · 下一班 11:15'), findsOneWidget);
+
+    await tester.tap(find.text('豪華位'));
+    await tester.pump();
+    expect(find.textContaining('普通渡輪（與普通位同船） · 下一班 11:15'), findsOneWidget);
+
+    await tester.tap(find.text('快船'));
+    await tester.pump();
+    expect(find.textContaining('快船 · 下一班 10:45'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 350));
+    ctrl.dispose();
+  });
+
+  test('12) cardTagBadges and cheapestAndFastest respect ties and exclude 車資待定', () {
+    final ctrl = PlannerController();
+    ctrl.customDepartureHk = monday;
+
+    RouteOption makeBus(String id, int durMin, double fare) => RouteOption(
+          id: id,
+          title: id,
+          totalTimeMin: durMin,
+          originalAdultFare: fare,
+          discountedAdultFare: fare,
+          legs: [
+            RouteLeg(
+              mode: TransportMode.kmb,
+              routeNo: id,
+              routeDisplay: '九巴 $id',
+              fromName: 'A',
+              toName: 'B',
+              stopsCount: 5,
+              durationMin: durMin,
+              rideMin: durMin,
+              adultFare: fare,
+              note: '',
+            ),
+          ],
+        );
+
+    final tiedA = makeBus('A', 20, 8.5);
+    final tiedB = makeBus('B', 20, 8.5);
+    final unknown = makeBus('U', 15, 0.0); // hasUnknownFare == true (車資待定)
+
+    // Unknown fare is fastest by time (15m) but must NOT win 最平
+    final visible = [unknown, tiedA, tiedB];
+    ctrl.routes = visible;
+    final hl = ctrl.cheapestAndFastest(visible);
+    expect(hl.fastest?.id, 'U');
+    expect(hl.cheapest?.id, anyOf('A', 'B'));
+
+    expect(ctrl.cardTagBadges(unknown, visible), (isFastest: true, isCheapest: false));
+    expect(ctrl.cardTagBadges(tiedA, visible), (isFastest: false, isCheapest: true));
+    expect(ctrl.cardTagBadges(tiedB, visible), (isFastest: false, isCheapest: true));
+
+    // When only unknown-fare options exist, 最平 is excluded everywhere
+    final onlyUnknown = [unknown];
+    ctrl.routes = onlyUnknown;
+    expect(ctrl.cheapestAndFastest(onlyUnknown).cheapest, isNull);
+    expect(ctrl.cardTagBadges(unknown, onlyUnknown), (isFastest: true, isCheapest: false));
+
+    ctrl.dispose();
   });
 }
