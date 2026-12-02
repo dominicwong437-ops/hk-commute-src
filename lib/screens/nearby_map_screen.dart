@@ -11,6 +11,7 @@ import '../services/app_prefs.dart';
 import '../services/hk_gov_api.dart';
 import '../services/location_service.dart';
 import '../services/map_marker_clusterer.dart';
+import '../services/route_label.dart';
 import '../services/stop_merger.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
@@ -2439,28 +2440,30 @@ class _NearbyMapTabState extends State<NearbyMapTab>
         final r = nearbyRoutes[idx].$1;
         final nearStop = nearbyRoutes[idx].$2;
         final distM = nearbyRoutes[idx].$3.round();
-        final disp = db.routeDisplayName(r);
         final fullFare = r.fares.isNotEmpty ? r.fares.first : 0.0;
+        final badge = RouteLabel.badgeSpec(r);
+        final shortDest = RouteLabel.shortStopName(r.destZh, r.mode).short;
+        final shortNear = RouteLabel.shortStopName(nearStop.nameZh, r.mode).short;
 
         return ListTile(
           key: r == _lastTappedRoute ? _lastTappedRouteKey : null,
           dense: true,
           leading: TransportModeBadge(
             mode: r.mode,
-            backgroundColor: r.badgeColor,
-            textColor: r.badgeTextColor,
+            backgroundColor: badge.backgroundColor,
+            textColor: badge.foregroundColor,
             width: 62,
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
             borderRadius: 6,
             fontSize: 11,
-            text: r.mode == TransportMode.mtr ? disp : shortBadgeLabel(r),
+            text: badge.text,
           ),
           title: Text(
-            '往 ${PlaceNames.instance.display(r.destZh)}',
+            '往 $shortDest',
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
           ),
           subtitle: Text(
-            '最近站：${nearStop.nameZh} (${distM}m) · ${r.scheduleSummary}',
+            '最近站：$shortNear (${distM}m) · ${r.scheduleSummary}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 11),
@@ -2769,9 +2772,8 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                     : (etas.isEmpty
                         ? '暫無班次'
                         : etas.take(2).map((e) => e.formatShort()).join(' / '));
-                final dispNo = r.mode == TransportMode.mtr
-                    ? db.routeDisplayName(r)
-                    : r.routeNo;
+                final badge = RouteLabel.badgeSpec(r);
+                final shortDest = RouteLabel.shortStopName(r.destZh, r.mode).short;
                 final vKey = '${_clusterKey(cluster)}|${TransitDatabase.routeDedupeKey(r)}';
                 final isVariantsExpanded = _expandedVariantKeys.contains(vKey);
 
@@ -2791,19 +2793,19 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                           children: [
                             TransportModeBadge(
                               mode: r.mode,
-                              backgroundColor: r.badgeColor,
-                              textColor: r.badgeTextColor,
+                              backgroundColor: badge.backgroundColor,
+                              textColor: badge.foregroundColor,
                               width: 48,
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 4, vertical: 2),
                               borderRadius: 4,
                               fontSize: 10,
-                              text: r.mode == TransportMode.mtr ? dispNo : shortBadgeLabel(r),
+                              text: badge.text,
                             ),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                '往 ${PlaceNames.instance.display(r.destZh)}',
+                                '往 $shortDest',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 11.5),

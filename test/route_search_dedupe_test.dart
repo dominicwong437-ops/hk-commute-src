@@ -155,6 +155,8 @@ void main() {
     expect(find.text('露坪街坪洲-大嶼山遊艇徑'), findsNothing);
     expect(find.text('3號碼頭'), findsOneWidget);
     expect(find.text('愉景灣'), findsWidgets);
+    expect(find.text('民光街中環三號'), findsOneWidget);
+    expect(find.text('往 大嶼山愉景灣廣場徑愉景灣'), findsOneWidget);
   });
 
   testWidgets('NLB 37M circular variants stay distinct with stop-count differentiator tags',

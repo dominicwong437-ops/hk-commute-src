@@ -1059,8 +1059,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         final isFerry =
             r.mode == TransportMode.ferry || r.mode == TransportMode.starFerry;
         final badge = RouteLabel.badgeSpec(r);
-        final origDisp = PlaceNames.instance.display(r.origZh);
-        final destDisp = PlaceNames.instance.display(r.destZh);
+        final termini = RouteLabel.shortRouteTermini(r, compactList: true);
+        final origDisp = termini.shortOrig;
+        final destDisp = termini.shortDest;
         return Material(
           color: t.surface,
           child: InkWell(
@@ -1127,75 +1128,142 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: r.isCircular
-                                  ? Text.rich(
-                                      TextSpan(
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w600,
-                                          color: t.ink,
-                                        ),
-                                        children: [
-                                          TextSpan(text: origDisp),
-                                          WidgetSpan(
-                                            alignment:
-                                                PlaceholderAlignment.middle,
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 4,
-                                              ),
-                                              child: Icon(
-                                                Icons.loop,
-                                                size: 15,
-                                                color: t.ink,
-                                              ),
-                                            ),
-                                          ),
-                                          TextSpan(text: destDisp),
-                                        ],
-                                      ),
-                                      maxLines: isFerry ? 2 : 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    )
-                                  : Text(
-                                      '$origDisp → $destDisp',
-                                      maxLines: isFerry ? 2 : 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600,
-                                        color: t.ink,
-                                      ),
-                                    ),
-                            ),
-                            if (entry.variantLabel != null) ...[
-                              const SizedBox(width: 6),
+                        if (!badge.hasUsableNumber && !r.isCircular) ...[
+                          Row(
+                            children: [
                               Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
+                                width: 5,
+                                height: 5,
                                 decoration: BoxDecoration(
-                                  color: t.segmentBg,
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: t.border, width: 1),
+                                  shape: BoxShape.circle,
+                                  color: t.subtle,
                                 ),
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
                                 child: Text(
-                                  entry.variantLabel!,
+                                  origDisp,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
                                     color: t.muted,
                                   ),
                                 ),
                               ),
                             ],
-                          ],
-                        ),
+                          ),
+                          const SizedBox(height: 1),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  '往 $destDisp',
+                                  maxLines: isFerry ? 2 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.ink,
+                                  ),
+                                ),
+                              ),
+                              if (entry.variantLabel != null) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: t.segmentBg,
+                                    borderRadius: BorderRadius.circular(4),
+                                    border:
+                                        Border.all(color: t.border, width: 1),
+                                  ),
+                                  child: Text(
+                                    entry.variantLabel!,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: t.muted,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ] else
+                          Row(
+                            children: [
+                              Flexible(
+                                child: r.isCircular
+                                    ? Text.rich(
+                                        TextSpan(
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                            color: t.ink,
+                                          ),
+                                          children: [
+                                            TextSpan(text: origDisp),
+                                            WidgetSpan(
+                                              alignment:
+                                                  PlaceholderAlignment.middle,
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 4,
+                                                ),
+                                                child: Icon(
+                                                  Icons.loop,
+                                                  size: 15,
+                                                  color: t.ink,
+                                                ),
+                                              ),
+                                            ),
+                                            TextSpan(text: destDisp),
+                                          ],
+                                        ),
+                                        maxLines: isFerry ? 2 : 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      )
+                                    : Text(
+                                        '$origDisp → $destDisp',
+                                        maxLines: isFerry ? 2 : 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
+                                          color: t.ink,
+                                        ),
+                                      ),
+                              ),
+                              if (entry.variantLabel != null) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: t.segmentBg,
+                                    borderRadius: BorderRadius.circular(4),
+                                    border:
+                                        Border.all(color: t.border, width: 1),
+                                  ),
+                                  child: Text(
+                                    entry.variantLabel!,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: t.muted,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         if (entry.nearestMeters != null) ...[
                           const SizedBox(height: 2),
                           Text(
