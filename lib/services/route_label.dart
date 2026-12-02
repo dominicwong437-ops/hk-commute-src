@@ -350,7 +350,6 @@ class RouteLabel {
 
   static bool isKaitoFerry(DbRoute r) {
     if (r.mode != TransportMode.ferry) return false;
-    if (r.schedules.any((iv) => iv.length >= 5 && iv[4] is List)) return true;
     final gid = r.gtfsId.trim();
     return gid.startsWith('kaito_') || _kaitoGtfsIds.contains(gid);
   }

@@ -7,6 +7,7 @@ import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/ferry_fare_service.dart';
 import 'package:hk_transit_app/services/route_label.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:hk_transit_app/services/zone_service.dart';
 import 'package:hk_transit_app/theme/app_tokens.dart';
 import 'package:hk_transit_app/widgets/route_option_card.dart';
 
@@ -359,7 +360,59 @@ void main() {
         underivable.add('${r.gtfsId}:${r.routeNo}:${r.bound}');
       }
     }
-    expect(underivable.length, 13); // 11 licensed without ferry_fares + 2 KF4 bounds
+    expect(underivable.length, 21); // 19 licensed without ferry_fares + 2 KF4 bounds
+  });
+
+  test('Real DB: all visible op 9/10 routes and licensed Central routes are never 街渡', () async {
+    await ZoneService.instance.load();
+    final db = TransitDatabase.instance;
+    final visibleFerries = db.routes
+        .where((r) => (r.opCode == 9 || r.opCode == 10) && !db.isRouteHidden(r.idx))
+        .toList();
+    expect(visibleFerries.length, 20); // 4 Star Ferry + 16 Sun Ferry
+
+    for (final r in visibleFerries) {
+      final badge = RouteLabel.badgeSpec(r);
+      final boatType = RouteLabel.boatTypeLabel(r);
+      final nature = RouteLabel.natureTag(r);
+      // ignore: avoid_print
+      print('AUDIT idx=${r.idx} op=${r.opCode} gtfs=${r.gtfsId} bound=${r.bound} '
+          'no=${r.routeNo} opLabel=${badge.operatorLabel} badge=${badge.text} '
+          'boatType=$boatType nature=$nature');
+      expect(badge.operatorLabel, isNot('街渡'), reason: 'idx=${r.idx} ${r.routeNo}');
+      expect(badge.text, isNot('街渡'), reason: 'idx=${r.idx} ${r.routeNo}');
+      expect(boatType, isNot('街渡'), reason: 'idx=${r.idx} ${r.routeNo}');
+      expect(nature, isNot('街渡'), reason: 'idx=${r.idx} ${r.routeNo}');
+    }
+
+    // Licensed Central routes (中環–長洲 both boat types, 中環–梅窩, 中環–坪洲, 中環–南丫島)
+    for (final gid in ['7005', '7006', '7007', '7008', '7009']) {
+      final matches = db.routes.where((r) => r.opCode == 10 && r.gtfsId == gid).toList();
+      expect(matches, isNotEmpty, reason: 'Missing gtfsId=$gid');
+      for (final r in matches) {
+        final leg = RouteLeg(
+          mode: r.mode,
+          routeIdx: r.idx,
+          routeNo: r.routeNo,
+          routeDisplay: '${r.mode.label} ${r.routeNo}',
+          fromName: r.origZh,
+          toName: r.destZh,
+          stopsCount: r.stopIndices.length,
+          durationMin: r.jtMin,
+          adultFare: r.fares.isNotEmpty ? r.fares.first : 0,
+          bound: r.bound,
+          gtfsId: r.gtfsId,
+          note: '',
+        );
+        expect(RouteLabel.badgeSpec(r).text, isNot('街渡'));
+        expect(RouteLabel.badgeSpecForLeg(leg, dbRoute: r).text, isNot('街渡'));
+        expect(RouteLabel.natureTag(r), isNot('街渡'));
+        expect(RouteLabel.boatTypeLabel(r), isNot('街渡'));
+        expect(RouteLabel.boatTypeLabelForLeg(leg, dbRoute: r), isNot('街渡'));
+        expect(RouteLabel.boatTypeLabelForLeg(leg, dbRoute: r, ferryClass: 'Ordinary'), isNot('街渡'));
+        expect(RouteLabel.boatTypeLabelForLeg(leg, dbRoute: r, ferryClass: 'Fast'), isNot('街渡'));
+      }
+    }
   });
 
   test('Official TD/operator boat-type and seat-class terms match RouteLabel single constants', () {
