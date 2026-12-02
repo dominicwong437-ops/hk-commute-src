@@ -1,0 +1,873 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T00:13:35Z",
+  "routes": [
+    {
+      "id": "kaito_skw6_saiwanho_tunglung",
+      "routeName": "碧海船務西灣河至東龍島航線",
+      "operator": "碧海船務 (梁記街渡)",
+      "bounds": [
+        {
+          "bound": "O",
+          "fromPier": "FERRY_101351",
+          "toPier": "FERRY_101352",
+          "departures": [
+            {
+              "dayType": "saturday_sunday_holiday",
+              "times": [
+                "09:00",
+                "09:45",
+                "10:30",
+                "11:15",
+                "12:00",
+                "12:45",
+                "15:15",
+                "16:40"
+              ],
+              "remark": "經東龍洲公眾碼頭後前往東龍洲北碼頭（惡劣天氣除外）；12:00及12:45抵達後提供船上釣魚；年初一、二停航；星期一至五不設服務"
+            }
+          ],
+          "durationMin": 40,
+          "fares": [
+            {
+              "class": "round_trip",
+              "adult": 60.0,
+              "child": 40.0,
+              "elderly": 12.0,
+              "dayType": "saturday_sunday_holiday"
+            },
+            {
+              "class": "resident_round_trip",
+              "adult": 40.0,
+              "child": 40.0,
+              "elderly": 12.0,
+              "dayType": "saturday_sunday_holiday"
+            }
+          ]
+        },
+        {
+          "bound": "I",
+          "fromPier": "FERRY_101352",
+          "toPier": "FERRY_101351",
+          "departures": [
+            {
+              "dayType": "saturday_sunday_holiday",
+              "times": [
+                "09:45",
+                "10:30",
+                "11:15",
+                "12:00",
+                "14:30",
+                "16:00",
+                "16:45",
+                "17:30"
+              ],
+              "remark": "另設單程票往西灣河；年初一、二停航；星期一至五不設服務"
+            }
+          ],
+          "durationMin": 40,
+          "fares": [
+            {
+              "class": "single_inbound_only",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "saturday_sunday_holiday"
+            },
+            {
+              "class": "round_trip",
+              "adult": 60.0,
+              "child": 40.0,
+              "elderly": 12.0,
+              "dayType": "saturday_sunday_holiday"
+            }
+          ]
+        }
+      ],
+      "piers": [
+        {
+          "id": "FERRY_101351",
+          "nameZh": "筲箕灣避風塘十號梯台",
+          "nameEn": "Shau Kei Wan Typhoon Shelter Landing No. 10",
+          "lat": 22.28459,
+          "lng": 114.22519,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101351)"
+        },
+        {
+          "id": "FERRY_101352",
+          "nameZh": "東龍洲公眾碼頭",
+          "nameEn": "Tung Lung Chau Public Pier",
+          "lat": 22.25479,
+          "lng": 114.2887,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101352)"
+        },
+        {
+          "id": "FERRY_101327",
+          "nameZh": "東龍洲北碼頭",
+          "nameEn": "Tung Lung Chau (North) Pier",
+          "lat": 22.25846,
+          "lng": 114.29321,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101327)"
+        }
+      ],
+      "source": {
+        "url": "https://hkferry.fandom.com/zh/wiki/%E7%A2%A7%E6%B5%B7%E8%88%B9%E5%8B%99%E8%A5%BF%E7%81%A3%E6%B2%B3%E8%87%B3%E6%9D%B1%E9%BE%8D%E5%B3%B6%E8%88%AA%E7%B7%9A",
+        "revisionId": 58141,
+        "revisionTimestamp": "2026-07-24T18:08:34Z",
+        "retrievedAt": "2026-12-02T00:13:35Z",
+        "license": "CC-BY-SA 3.0 (Fandom)",
+        "attribution": "香港渡輪大典 (hkferry.fandom.com)"
+      }
+    },
+    {
+      "id": "kaito_tsuiwah_aberdeen_potoi",
+      "routeName": "翠華船務香港仔至蒲台島航線（香港仔線）",
+      "operator": "翠華船務",
+      "bounds": [
+        {
+          "bound": "O",
+          "fromPier": "FERRY_101125",
+          "toPier": "FERRY_101326",
+          "departures": [
+            {
+              "dayType": "tue_thu",
+              "times": [
+                "10:00"
+              ],
+              "remark": "直達蒲台島；逢星期一、三、五不設服務"
+            },
+            {
+              "dayType": "saturday",
+              "times": [
+                "10:00",
+                "15:00"
+              ],
+              "remark": "直達蒲台島；另有13:20由赤柱卜公碼頭開出班次"
+            },
+            {
+              "dayType": "sunday_holiday",
+              "times": [
+                "08:15"
+              ],
+              "remark": "直達蒲台島；另有10:00/11:30/15:30/17:00由赤柱卜公碼頭開出班次"
+            }
+          ],
+          "durationMin": 50,
+          "fares": [
+            {
+              "class": "single_standard",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "monday_to_saturday"
+            },
+            {
+              "class": "single_standard",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "sunday_holiday"
+            },
+            {
+              "class": "single_resident",
+              "adult": 22.0,
+              "child": 22.0,
+              "elderly": 6.0,
+              "dayType": "monday_to_saturday"
+            },
+            {
+              "class": "single_resident",
+              "adult": 24.0,
+              "child": 24.0,
+              "elderly": 6.0,
+              "dayType": "sunday_holiday"
+            }
+          ]
+        },
+        {
+          "bound": "I",
+          "fromPier": "FERRY_101326",
+          "toPier": "FERRY_101125",
+          "departures": [
+            {
+              "dayType": "tue_thu",
+              "times": [
+                "15:30"
+              ],
+              "remark": "直達香港仔"
+            },
+            {
+              "dayType": "saturday",
+              "times": [
+                "14:00",
+                "16:00"
+              ],
+              "remark": "經赤柱（約14:30、16:30）往香港仔（若無人於赤柱下船將直航香港仔）；另有12:40以赤柱為終點站"
+            },
+            {
+              "dayType": "sunday_holiday",
+              "times": [
+                "18:00"
+              ],
+              "remark": "經赤柱（約18:30）往香港仔；另有09:15/10:45/15:00/16:30以赤柱為終點站"
+            }
+          ],
+          "durationMin": 50,
+          "fares": [
+            {
+              "class": "single_standard",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "monday_to_saturday"
+            },
+            {
+              "class": "single_standard",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "sunday_holiday"
+            },
+            {
+              "class": "single_resident",
+              "adult": 22.0,
+              "child": 22.0,
+              "elderly": 6.0,
+              "dayType": "monday_to_saturday"
+            },
+            {
+              "class": "single_resident",
+              "adult": 24.0,
+              "child": 24.0,
+              "elderly": 6.0,
+              "dayType": "sunday_holiday"
+            }
+          ]
+        }
+      ],
+      "piers": [
+        {
+          "id": "FERRY_101125",
+          "nameZh": "香港仔海濱公園旁浮躉",
+          "nameEn": "Aberdeen Pontoon at Aberdeen Promenade",
+          "lat": 22.24705,
+          "lng": 114.15425,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101125)"
+        },
+        {
+          "id": "FERRY_101336",
+          "nameZh": "赤柱卜公碼頭",
+          "nameEn": "Stanley (Blake Pier)",
+          "lat": 22.21739,
+          "lng": 114.21014,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101336)"
+        },
+        {
+          "id": "FERRY_101326",
+          "nameZh": "蒲台公眾碼頭",
+          "nameEn": "Po Toi Public Pier",
+          "lat": 22.16334,
+          "lng": 114.25304,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101326)"
+        }
+      ],
+      "source": {
+        "url": "https://hkferry.fandom.com/zh/wiki/%E7%BF%A0%E8%8F%AF%E8%88%B9%E5%8B%99%E9%A6%99%E6%B8%AF%E4%BB%94%E8%87%B3%E8%92%B2%E5%8F%B0%E5%B3%B6%E8%88%AA%E7%B7%9A",
+        "revisionId": 57410,
+        "revisionTimestamp": "2026-06-01T17:42:48Z",
+        "retrievedAt": "2026-12-02T00:13:35Z",
+        "license": "CC-BY-SA 3.0 (Fandom)",
+        "attribution": "香港渡輪大典 (hkferry.fandom.com)"
+      }
+    },
+    {
+      "id": "kaito_tsuiwah_stanley_potoi",
+      "routeName": "翠華船務香港仔至蒲台島航線（赤柱短途線）",
+      "operator": "翠華船務",
+      "bounds": [
+        {
+          "bound": "O",
+          "fromPier": "FERRY_101336",
+          "toPier": "FERRY_101326",
+          "departures": [
+            {
+              "dayType": "saturday",
+              "times": [
+                "13:20"
+              ],
+              "remark": "由赤柱卜公碼頭開出往蒲台島"
+            },
+            {
+              "dayType": "sunday_holiday",
+              "times": [
+                "10:00",
+                "11:30",
+                "15:30",
+                "17:00"
+              ],
+              "remark": "由赤柱卜公碼頭開出往蒲台島"
+            }
+          ],
+          "durationMin": 30,
+          "fares": [
+            {
+              "class": "single_standard",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "monday_to_saturday"
+            },
+            {
+              "class": "single_standard",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "sunday_holiday"
+            },
+            {
+              "class": "single_resident",
+              "adult": 22.0,
+              "child": 22.0,
+              "elderly": 6.0,
+              "dayType": "monday_to_saturday"
+            },
+            {
+              "class": "single_resident",
+              "adult": 24.0,
+              "child": 24.0,
+              "elderly": 6.0,
+              "dayType": "sunday_holiday"
+            }
+          ]
+        },
+        {
+          "bound": "I",
+          "fromPier": "FERRY_101326",
+          "toPier": "FERRY_101336",
+          "departures": [
+            {
+              "dayType": "saturday",
+              "times": [
+                "12:40",
+                "14:00",
+                "16:00"
+              ],
+              "remark": "12:40以赤柱為終點站；14:00/16:00經赤柱續往香港仔"
+            },
+            {
+              "dayType": "sunday_holiday",
+              "times": [
+                "09:15",
+                "10:45",
+                "15:00",
+                "16:30",
+                "18:00"
+              ],
+              "remark": "09:15/10:45/15:00/16:30以赤柱為終點站；18:00經赤柱續往香港仔"
+            }
+          ],
+          "durationMin": 30,
+          "fares": [
+            {
+              "class": "single_standard",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "monday_to_saturday"
+            },
+            {
+              "class": "single_standard",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "sunday_holiday"
+            },
+            {
+              "class": "single_resident",
+              "adult": 22.0,
+              "child": 22.0,
+              "elderly": 6.0,
+              "dayType": "monday_to_saturday"
+            },
+            {
+              "class": "single_resident",
+              "adult": 24.0,
+              "child": 24.0,
+              "elderly": 6.0,
+              "dayType": "sunday_holiday"
+            }
+          ]
+        }
+      ],
+      "piers": [
+        {
+          "id": "FERRY_101336",
+          "nameZh": "赤柱卜公碼頭",
+          "nameEn": "Stanley (Blake Pier)",
+          "lat": 22.21739,
+          "lng": 114.21014,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101336)"
+        },
+        {
+          "id": "FERRY_101326",
+          "nameZh": "蒲台公眾碼頭",
+          "nameEn": "Po Toi Public Pier",
+          "lat": 22.16334,
+          "lng": 114.25304,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101326)"
+        }
+      ],
+      "source": {
+        "url": "https://hkferry.fandom.com/zh/wiki/%E7%BF%A0%E8%8F%AF%E8%88%B9%E5%8B%99%E9%A6%99%E6%B8%AF%E4%BB%94%E8%87%B3%E8%92%B2%E5%8F%B0%E5%B3%B6%E8%88%AA%E7%B7%9A",
+        "revisionId": 57410,
+        "revisionTimestamp": "2026-06-01T17:42:48Z",
+        "retrievedAt": "2026-12-02T00:13:35Z",
+        "license": "CC-BY-SA 3.0 (Fandom)",
+        "attribution": "香港渡輪大典 (hkferry.fandom.com)"
+      }
+    },
+    {
+      "id": "kaito_singwai_shataukok_kato",
+      "routeName": "聲威實業沙頭角至吉澳航線",
+      "operator": "聲威實業",
+      "bounds": [
+        {
+          "bound": "O",
+          "fromPier": "FERRY_101343",
+          "toPier": "FERRY_101342",
+          "departures": [
+            {
+              "dayType": "wed_to_mon_and_holiday",
+              "times": [
+                "08:30",
+                "10:30",
+                "12:30",
+                "15:15",
+                "17:00"
+              ],
+              "remark": "08:30/12:30經荔枝窩；10:30/15:15經鴨洲；17:00直達吉澳；逢星期二停航；只限持沙頭角禁區紙乘客"
+            }
+          ],
+          "durationMin": 45,
+          "fares": [
+            {
+              "class": "single_standard",
+              "adult": 40.0,
+              "child": 40.0,
+              "elderly": 8.0,
+              "dayType": "daily"
+            }
+          ]
+        },
+        {
+          "bound": "I",
+          "fromPier": "FERRY_101342",
+          "toPier": "FERRY_101343",
+          "departures": [
+            {
+              "dayType": "wed_to_mon_and_holiday",
+              "times": [
+                "09:15",
+                "11:15",
+                "13:15",
+                "16:00",
+                "17:20"
+              ],
+              "remark": "09:15/13:15經鴨洲；11:15/16:00經荔枝窩；17:20吉澳往沙頭角需事先致電預約；逢星期二停航；只限持沙頭角禁區紙乘客"
+            }
+          ],
+          "durationMin": 30,
+          "fares": [
+            {
+              "class": "single_standard",
+              "adult": 40.0,
+              "child": 40.0,
+              "elderly": 8.0,
+              "dayType": "daily"
+            }
+          ]
+        }
+      ],
+      "piers": [
+        {
+          "id": "FERRY_101343",
+          "nameZh": "沙頭角公眾碼頭",
+          "nameEn": "Sha Tau Kok Public Pier",
+          "lat": 22.54132,
+          "lng": 114.22748,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101343)"
+        },
+        {
+          "id": "FERRY_101354",
+          "nameZh": "荔枝窩公眾碼頭",
+          "nameEn": "Lai Chi Wo Public Pier",
+          "lat": 22.52966,
+          "lng": 114.26313,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101354)"
+        },
+        {
+          "id": "FERRY_80000008",
+          "nameZh": "鴨洲公眾碼頭",
+          "nameEn": "Ap Chau Public Pier",
+          "lat": 22.55043,
+          "lng": 114.26979,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_80000008)"
+        },
+        {
+          "id": "FERRY_101342",
+          "nameZh": "吉澳洲碼頭",
+          "nameEn": "Kat O Chau Pier",
+          "lat": 22.55014,
+          "lng": 114.29002,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101342)"
+        }
+      ],
+      "source": {
+        "url": "https://hkferry.fandom.com/zh/wiki/%E8%81%B2%E5%A8%81%E5%AF%A6%E6%A5%AD%E6%B2%99%E9%A0%AD%E8%A7%92%E8%87%B3%E5%90%89%E6%BE%B3%E8%88%AA%E7%B7%9A",
+        "revisionId": 57742,
+        "revisionTimestamp": "2026-06-21T17:14:17Z",
+        "retrievedAt": "2026-12-02T00:13:35Z",
+        "license": "CC-BY-SA 3.0 (Fandom)",
+        "attribution": "香港渡輪大典 (hkferry.fandom.com)"
+      }
+    },
+    {
+      "id": "kaito_singwai_tp17_maliushui_kato_apchau",
+      "routeName": "聲威實業馬料水至吉澳、鴨洲航線",
+      "operator": "聲威實業",
+      "bounds": [
+        {
+          "bound": "O",
+          "fromPier": "FERRY_80000023",
+          "toPier": "FERRY_80000008",
+          "departures": [
+            {
+              "dayType": "saturday_sunday_holiday",
+              "times": [
+                "09:00"
+              ],
+              "remark": "約10:30到達吉澳（前往鴨洲乘客可留在船上），10:45由吉澳開出約11:00到達鴨洲；星期一至五不設服務"
+            }
+          ],
+          "durationMin": 120,
+          "fares": [
+            {
+              "class": "single_standard",
+              "adult": 45.0,
+              "child": 45.0,
+              "elderly": 9.0,
+              "dayType": "saturday_sunday_holiday"
+            },
+            {
+              "class": "round_trip",
+              "adult": 90.0,
+              "child": 90.0,
+              "elderly": 18.0,
+              "dayType": "saturday_sunday_holiday"
+            }
+          ]
+        },
+        {
+          "bound": "I",
+          "fromPier": "FERRY_80000008",
+          "toPier": "FERRY_80000023",
+          "departures": [
+            {
+              "dayType": "saturday_sunday_holiday",
+              "times": [
+                "12:30",
+                "15:30"
+              ],
+              "remark": "12:30由鴨洲開出約12:45抵吉澳（需下船上岸），15:30由吉澳開往馬料水約17:00到達；星期一至五不設服務"
+            }
+          ],
+          "durationMin": 90,
+          "fares": [
+            {
+              "class": "single_standard",
+              "adult": 45.0,
+              "child": 45.0,
+              "elderly": 9.0,
+              "dayType": "saturday_sunday_holiday"
+            },
+            {
+              "class": "round_trip",
+              "adult": 90.0,
+              "child": 90.0,
+              "elderly": 18.0,
+              "dayType": "saturday_sunday_holiday"
+            }
+          ]
+        }
+      ],
+      "piers": [
+        {
+          "id": "FERRY_80000023",
+          "nameZh": "馬料水新渡輪碼頭",
+          "nameEn": "Ma Liu Shui New Ferry Pier",
+          "lat": 22.41474,
+          "lng": 114.21469,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_80000023)"
+        },
+        {
+          "id": "FERRY_101342",
+          "nameZh": "吉澳洲碼頭",
+          "nameEn": "Kat O Chau Pier",
+          "lat": 22.55014,
+          "lng": 114.29002,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101342)"
+        },
+        {
+          "id": "FERRY_80000008",
+          "nameZh": "鴨洲公眾碼頭",
+          "nameEn": "Ap Chau Public Pier",
+          "lat": 22.55043,
+          "lng": 114.26979,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_80000008)"
+        }
+      ],
+      "source": {
+        "url": "https://hkferry.fandom.com/zh/wiki/%E8%81%B2%E5%A8%81%E5%AF%A6%E6%A5%AD%E9%A6%AC%E6%96%99%E6%B0%B4%E8%87%B3%E5%90%89%E6%BE%B3%E3%80%81%E9%B4%A8%E6%B4%B2%E8%88%AA%E7%B7%9A",
+        "revisionId": 57899,
+        "revisionTimestamp": "2026-07-08T15:26:23Z",
+        "retrievedAt": "2026-12-02T00:13:35Z",
+        "license": "CC-BY-SA 3.0 (Fandom)",
+        "attribution": "香港渡輪大典 (hkferry.fandom.com)"
+      }
+    },
+    {
+      "id": "kaito_tsuiwah_tp3_maliushui_tapmun",
+      "routeName": "翠華船務馬料水至塔門航線",
+      "operator": "翠華船務",
+      "bounds": [
+        {
+          "bound": "O",
+          "fromPier": "FERRY_101133",
+          "toPier": "FERRY_101134",
+          "departures": [
+            {
+              "dayType": "weekday",
+              "times": [
+                "08:30",
+                "15:00"
+              ],
+              "remark": "經深涌(09:00/15:30)、荔枝莊(09:15/15:45)；抵達塔門後與塔門至黃石航線直通運行"
+            },
+            {
+              "dayType": "saturday_sunday_holiday",
+              "times": [
+                "08:30",
+                "12:30",
+                "15:00"
+              ],
+              "remark": "經深涌(09:00/13:00/15:30)、荔枝莊(09:15/13:15/15:45)；12:30以塔門為終點站，其餘班次直通運行往黃石"
+            }
+          ],
+          "durationMin": 80,
+          "fares": [
+            {
+              "class": "single_standard",
+              "adult": 20.0,
+              "child": 20.0,
+              "elderly": 4.0,
+              "dayType": "weekday"
+            },
+            {
+              "class": "single_standard",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "saturday_sunday_holiday"
+            }
+          ]
+        },
+        {
+          "bound": "I",
+          "fromPier": "FERRY_101134",
+          "toPier": "FERRY_101133",
+          "departures": [
+            {
+              "dayType": "weekday",
+              "times": [
+                "11:10",
+                "17:30"
+              ],
+              "remark": "由黃石(10:35/16:55)開出直通運行經塔門(11:10/17:30)、荔枝莊(11:40/18:00)、深涌(11:55/18:15)往馬料水"
+            },
+            {
+              "dayType": "saturday_sunday_holiday",
+              "times": [
+                "11:10",
+                "13:45",
+                "17:30"
+              ],
+              "remark": "13:45以塔門為起點經荔枝莊(14:15)、深涌(14:30)；其餘由黃石直通運行"
+            }
+          ],
+          "durationMin": 80,
+          "fares": [
+            {
+              "class": "single_standard",
+              "adult": 20.0,
+              "child": 20.0,
+              "elderly": 4.0,
+              "dayType": "weekday"
+            },
+            {
+              "class": "single_standard",
+              "adult": 30.0,
+              "child": 30.0,
+              "elderly": 6.0,
+              "dayType": "saturday_sunday_holiday"
+            }
+          ]
+        }
+      ],
+      "piers": [
+        {
+          "id": "FERRY_101133",
+          "nameZh": "馬料水渡輪碼頭",
+          "nameEn": "Ma Liu Shui Ferry Pier",
+          "lat": 22.41716,
+          "lng": 114.21442,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101133)"
+        },
+        {
+          "id": "FERRY_101136",
+          "nameZh": "深涌",
+          "nameEn": "Sham Chung",
+          "lat": 22.44078,
+          "lng": 114.28137,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101136)"
+        },
+        {
+          "id": "FERRY_101137",
+          "nameZh": "荔枝莊",
+          "nameEn": "Lai Chi Chong",
+          "lat": 22.45693,
+          "lng": 114.29992,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101137)"
+        },
+        {
+          "id": "FERRY_101134",
+          "nameZh": "塔門碼頭",
+          "nameEn": "Tap Mun Pier",
+          "lat": 22.47039,
+          "lng": 114.35863,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101134)"
+        }
+      ],
+      "source": {
+        "url": "https://hkferry.fandom.com/zh/wiki/%E7%BF%A0%E8%8F%AF%E8%88%B9%E5%8B%99%E9%A6%AC%E6%96%99%E6%B0%B4%E8%87%B3%E5%A1%94%E9%96%80%E8%88%AA%E7%B7%9A",
+        "revisionId": 59240,
+        "revisionTimestamp": "2026-10-14T08:40:53Z",
+        "retrievedAt": "2026-12-02T00:13:35Z",
+        "license": "CC-BY-SA 3.0 (Fandom)",
+        "attribution": "香港渡輪大典 (hkferry.fandom.com)"
+      }
+    },
+    {
+      "id": "kaito_tsuiwah_tp1_maliushui_tungpingchau",
+      "routeName": "翠華船務馬料水至東平洲航線",
+      "operator": "翠華船務",
+      "bounds": [
+        {
+          "bound": "O",
+          "fromPier": "FERRY_101133",
+          "toPier": "FERRY_101132",
+          "departures": [
+            {
+              "dayType": "saturday",
+              "times": [
+                "09:00",
+                "15:30"
+              ],
+              "remark": "星期一至五不設服務；長假期或加開或停開"
+            },
+            {
+              "dayType": "sunday_holiday",
+              "times": [
+                "09:00"
+              ],
+              "remark": "星期一至五不設服務；年初二或停航"
+            }
+          ],
+          "durationMin": 90,
+          "fares": [
+            {
+              "class": "round_trip",
+              "adult": 100.0,
+              "child": 100.0,
+              "elderly": 100.0,
+              "dayType": "saturday_sunday_holiday"
+            },
+            {
+              "class": "resident_round_trip",
+              "adult": 60.0,
+              "child": 60.0,
+              "elderly": 60.0,
+              "dayType": "saturday_sunday_holiday"
+            }
+          ]
+        },
+        {
+          "bound": "I",
+          "fromPier": "FERRY_101132",
+          "toPier": "FERRY_101133",
+          "departures": [
+            {
+              "dayType": "saturday_sunday_holiday",
+              "times": [
+                "17:15"
+              ],
+              "remark": "只設來回船票（樂悠咭單程$50但需同時購買來回票）；星期一至五不設服務"
+            }
+          ],
+          "durationMin": 90,
+          "fares": [
+            {
+              "class": "round_trip",
+              "adult": 100.0,
+              "child": 100.0,
+              "elderly": 100.0,
+              "dayType": "saturday_sunday_holiday"
+            },
+            {
+              "class": "resident_round_trip",
+              "adult": 60.0,
+              "child": 60.0,
+              "elderly": 60.0,
+              "dayType": "saturday_sunday_holiday"
+            }
+          ]
+        }
+      ],
+      "piers": [
+        {
+          "id": "FERRY_101133",
+          "nameZh": "馬料水渡輪碼頭",
+          "nameEn": "Ma Liu Shui Ferry Pier",
+          "lat": 22.41716,
+          "lng": 114.21442,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101133)"
+        },
+        {
+          "id": "FERRY_101132",
+          "nameZh": "東平洲公眾碼頭",
+          "nameEn": "Tung Ping Chau Public Pier",
+          "lat": 22.54508,
+          "lng": 114.43347,
+          "coordSource": "assets/hk_transit_db.bin (FERRY_101132)"
+        }
+      ],
+      "source": {
+        "url": "https://hkferry.fandom.com/zh/wiki/%E7%BF%A0%E8%8F%AF%E8%88%B9%E5%8B%99%E9%A6%AC%E6%96%99%E6%B0%B4%E8%87%B3%E6%9D%B1%E5%B9%B3%E6%B4%B2%E8%88%AA%E7%B7%9A",
+        "revisionId": 57835,
+        "revisionTimestamp": "2026-07-05T07:03:14Z",
+        "retrievedAt": "2026-12-02T00:13:35Z",
+        "license": "CC-BY-SA 3.0 (Fandom)",
+        "attribution": "香港渡輪大典 (hkferry.fandom.com)"
+      }
+    }
+  ]
+}
