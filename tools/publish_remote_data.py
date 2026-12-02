@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import gzip
 import hashlib
 import json
 import pathlib
 import shutil
+import sys
 import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -165,18 +167,80 @@ def _write_db_diff(prev_bytes: bytes | None, new_decoded: dict) -> str:
     return summary
 
 
-def main() -> None:
+def _seed_from_dir(seed_dir: pathlib.Path, out_dir: pathlib.Path) -> None:
+    seed_manifest_path = seed_dir / "manifest.json"
+    if not seed_manifest_path.exists():
+        raise FileNotFoundError(f"Seed manifest not found: {seed_manifest_path}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    seed_manifest = json.loads(seed_manifest_path.read_text(encoding="utf-8"))
+    shutil.copy2(seed_manifest_path, out_dir / "manifest.json")
+    for name, entry in seed_manifest.get("files", {}).items():
+        rel = entry.get("url", name) if isinstance(entry, dict) else name
+        src_file = seed_dir / rel
+        if not src_file.exists():
+            raise FileNotFoundError(f"Seeded file missing in {seed_dir}: {rel}")
+        dst_file = out_dir / rel
+        dst_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_file, dst_file)
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    assets_dir: pathlib.Path | None = None,
+) -> int:
+    parser = argparse.ArgumentParser(
+        description="Build static remote-data bundle (manifest.json + data files)."
+    )
+    parser.add_argument(
+        "--seed-from",
+        type=pathlib.Path,
+        default=None,
+        help="Seed out-dir from an existing remote data directory before building",
+    )
+    parser.add_argument(
+        "--only",
+        default=None,
+        help="Comma-separated list of managed files to recompute from assets/",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=pathlib.Path,
+        default=OUT_DIR,
+        help="Output directory (default: tools/out/remote_data)",
+    )
+    args = parser.parse_args(argv)
+
+    assets = assets_dir or ASSETS
+    out_dir = args.out_dir.expanduser().resolve()
+    manifest_path = out_dir / "manifest.json"
+
+    all_managed = set(MANAGED_FILES) | set(MANAGED_BIN_FILES) | {"holidays.json"}
+    only_set: set[str] | None = None
+    if args.only is not None:
+        only_set = {x.strip() for x in args.only.split(",") if x.strip()}
+        unknown = sorted(only_set - all_managed)
+        if unknown:
+            raise ValueError(f"Unknown --only target(s): {unknown}")
+
+    if args.seed_from is not None:
+        _seed_from_dir(args.seed_from.expanduser().resolve(), out_dir)
+
     prev_manifest: dict = {}
-    if MANIFEST_PATH.exists():
-        prev_manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    if manifest_path.exists():
+        prev_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     prev_files: dict = prev_manifest.get("files", {})
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
     new_files: dict[str, dict] = {}
     row_counts: dict[str, int] = {}
 
     for name in MANAGED_FILES:
-        src = ASSETS / name
+        if only_set is not None and name not in only_set:
+            if name in prev_files:
+                new_files[name] = dict(prev_files[name])
+            continue
+        src = assets / name
         if not src.exists():
             continue
         raw_bytes = src.read_bytes()
@@ -186,7 +250,7 @@ def main() -> None:
         prev_entry = prev_files.get(name, {})
         prev_ver = int(prev_entry.get("version", 0))
         version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
-        shutil.copy2(src, OUT_DIR / name)
+        shutil.copy2(src, out_dir / name)
         new_files[name] = {
             "url": name,
             "sha256": sha,
@@ -195,11 +259,15 @@ def main() -> None:
         }
 
     for name in MANAGED_BIN_FILES:
-        src = ASSETS / name
+        if only_set is not None and name not in only_set:
+            if name in prev_files:
+                new_files[name] = dict(prev_files[name])
+            continue
+        src = assets / name
         if not src.exists():
             continue
         raw_bytes = src.read_bytes()
-        prev_bin_path = OUT_DIR / name
+        prev_bin_path = out_dir / name
         if name == "walk_matrix.bin":
             pair_count = _validate_walk_matrix_bytes(raw_bytes)
             row_counts[name] = pair_count
@@ -225,21 +293,29 @@ def main() -> None:
             "minAppVersion": "1.0.0",
         }
 
-    holidays = _extract_holidays()
-    if holidays is not None:
-        h_bytes = json.dumps(holidays, ensure_ascii=False, indent=2).encode("utf-8")
-        row_counts["holidays.json"] = _validate_file("holidays.json", holidays)
-        sha = hashlib.sha256(h_bytes).hexdigest()
-        prev_entry = prev_files.get("holidays.json", {})
-        prev_ver = int(prev_entry.get("version", 0))
-        version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
-        (OUT_DIR / "holidays.json").write_bytes(h_bytes)
-        new_files["holidays.json"] = {
-            "url": "holidays.json",
-            "sha256": sha,
-            "version": version,
-            "minAppSchema": SCHEMA_VERSION,
-        }
+    if only_set is None or "holidays.json" in only_set:
+        holidays = _extract_holidays()
+        if holidays is not None:
+            h_bytes = json.dumps(holidays, ensure_ascii=False, indent=2).encode("utf-8")
+            row_counts["holidays.json"] = _validate_file("holidays.json", holidays)
+            sha = hashlib.sha256(h_bytes).hexdigest()
+            prev_entry = prev_files.get("holidays.json", {})
+            prev_ver = int(prev_entry.get("version", 0))
+            version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
+            (out_dir / "holidays.json").write_bytes(h_bytes)
+            new_files["holidays.json"] = {
+                "url": "holidays.json",
+                "sha256": sha,
+                "version": version,
+                "minAppSchema": SCHEMA_VERSION,
+            }
+    elif "holidays.json" in prev_files:
+        new_files["holidays.json"] = dict(prev_files["holidays.json"])
+
+    # Always carry over prev entries not produced by this run (e.g. unmanaged files like hk_places.json)
+    for name, entry in prev_files.items():
+        if name not in new_files:
+            new_files[name] = dict(entry)
 
     now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     prev_data_ver = int(prev_manifest.get("dataVersion", 0))
@@ -254,19 +330,23 @@ def main() -> None:
         "generatedAt": now_iso,
         "files": new_files,
     }
-    MANIFEST_PATH.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     added = sorted(set(new_files) - set(prev_files))
     removed = sorted(set(prev_files) - set(new_files))
     changed = sorted(
         k for k in set(new_files) & set(prev_files) if new_files[k]["sha256"] != prev_files[k].get("sha256")
     )
-    print(f"Wrote {OUT_DIR} (dataVersion={data_version}, files={len(new_files)})")
+    print(f"Wrote {out_dir} (dataVersion={prev_data_ver}->{data_version}, files={len(new_files)})")
     print(f"Added: {added or 'none'}")
     print(f"Removed: {removed or 'none'}")
     print(f"Changed: {changed or 'none'}")
     print("Row counts:", json.dumps(row_counts))
+    if removed:
+        print(f"ERROR: Removed entries detected: {removed}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
