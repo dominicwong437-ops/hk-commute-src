@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models/transit_models.dart';
 import '../services/hot_update_service.dart';
 import '../services/transit_database.dart';
+import '../services/walk_matrix.dart';
 
 class WalkBarrierEntry {
   final String zhStop;
@@ -353,14 +354,23 @@ class MtrGuideData {
 
     final crowded = _isCrowdedUrbanCore(midLat, midLng);
     final slope = _isHillsideArea(fromLat, fromLng) || _isHillsideArea(toLat, toLng);
-    final barrierFactor = walkBarrierFactor(fromLat, fromLng, toLat, toLng);
+    final matrixMeters =
+        WalkMatrix.instance.realWalkMeters(fromLat, fromLng, toLat, toLng);
+    final barrierFactor = matrixMeters == null
+        ? walkBarrierFactor(fromLat, fromLng, toLat, toLng)
+        : 1.0;
     final hasBarrier = barrierFactor > 1.0;
 
-    // Street path detour factor (don't inflate very short <50m entrance walks)
-    final detourFactor = hasBarrier
-        ? barrierFactor
-        : (straightM < 50 ? 1.05 : (crowded ? 1.24 : 1.18));
-    final streetMeters = max(15, (straightM * detourFactor).round());
+    // Real OSM walking meters when available; otherwise street path detour factor
+    final int streetMeters;
+    if (matrixMeters != null) {
+      streetMeters = max(15, matrixMeters);
+    } else {
+      final detourFactor = hasBarrier
+          ? barrierFactor
+          : (straightM < 50 ? 1.05 : (crowded ? 1.24 : 1.18));
+      streetMeters = max(15, (straightM * detourFactor).round());
+    }
 
     // Realistic HK pedestrian speed in m/min
     final speedMPerMin = crowded ? 60.0 : 68.0;

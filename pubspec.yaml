@@ -85,6 +85,7 @@ flutter:
     - assets/bbi_rules_config.json
     - assets/dest_wide_access.json
     - assets/walk_barriers.json
+    - assets/walk_matrix.bin
     - assets/images/app_logo.png
 
   # An image asset can refer to one or more resolution-specific "variants", see

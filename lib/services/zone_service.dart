@@ -8,6 +8,7 @@ import '../data/mtr_guide_data.dart';
 import '../models/transit_models.dart';
 import 'remote_data_service.dart';
 import 'transit_database.dart';
+import 'walk_matrix.dart';
 
 class _CircleZone {
   final double lat;
@@ -220,6 +221,7 @@ class ZoneService {
     } catch (_) {}
 
     await MtrGuideData.ensureWalkBarriersLoaded();
+    await WalkMatrix.instance.ensureLoaded();
 
     _loaded = true;
     if (TransitDatabase.instance.isLoaded) {

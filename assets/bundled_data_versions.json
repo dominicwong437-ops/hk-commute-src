@@ -1,4 +1,5 @@
 {
   "hk_transit_db.bin": 12,
-  "search_denylist.json": 1
+  "search_denylist.json": 1,
+  "walk_matrix.bin": 1
 }
