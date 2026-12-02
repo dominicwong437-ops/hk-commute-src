@@ -2,10 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/route_planner.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:hk_transit_app/services/zone_service.dart';
 
 RouteOption _buildOption({
   required TransportMode mode,
   required int boardStopSeq,
+  String? stopId,
   int durationMin = 15,
   int? estimatedWaitMin,
   int? walkMin,
@@ -34,6 +36,7 @@ RouteOption _buildOption({
       durationMin: durationMin,
       adultFare: 6.0,
       note: '',
+      stopId: stopId,
       estimatedWaitMin: estimatedWaitMin,
       boardStopSeq: boardStopSeq,
     ),
@@ -49,6 +52,11 @@ RouteOption _buildOption({
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await ZoneService.instance.load();
+  });
+
   const holidaySet = {'20261201'}; // 2026-12-01 is Tuesday (simulated PH)
 
   test('(a)-(c) GMB mid-route boarding adds +5 peak working day vs +2 off-peak / Sat / PH', () {
@@ -153,5 +161,64 @@ void main() {
     final gmbMid = _buildOption(mode: TransportMode.gmb, boardStopSeq: 3);
     final copied = gmbMid.legs.single.copyWith(durationMin: 18);
     expect(copied.boardStopSeq, 3);
+  });
+
+  test('busy_corridors.json penalizes KMB/CTB mid-route peak (+3), off-peak/first/non-corridor/holiday (+0), GMB unaffected', () {
+    const corridorStop = '001475'; // 海底隧道巴士轉乘站
+    const tmlStop = '003358'; // 屯門公路巴士轉乘站
+    const otherStop = 'NON_CORRIDOR_STOP';
+    final tuePeak = DateTime(2026, 12, 8, 8, 0);
+    final tueOffPeak = DateTime(2026, 12, 8, 12, 0);
+    final phWeekday = DateTime(2026, 12, 1, 8, 0);
+
+    // Direct ZoneService checks
+    expect(ZoneService.instance.busyCorridorPenaltyFor(corridorStop, 0, tuePeak, holidays: holidaySet), 3.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(tmlStop, 5, tuePeak, holidays: holidaySet), 3.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(corridorStop, 0, tueOffPeak, holidays: holidaySet), 0.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(corridorStop, 0, phWeekday, holidays: holidaySet), 0.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(corridorStop, 4, tuePeak, holidays: holidaySet), 0.0);
+
+    final kmbFirst = _buildOption(mode: TransportMode.kmb, boardStopSeq: 1, stopId: corridorStop);
+    final kmbMidCorridor = _buildOption(mode: TransportMode.kmb, boardStopSeq: 3, stopId: corridorStop);
+    final kmbMidOther = _buildOption(mode: TransportMode.kmb, boardStopSeq: 3, stopId: otherStop);
+    final ctbJointMid = _buildOption(mode: TransportMode.kmbCtb, boardStopSeq: 2, stopId: corridorStop);
+    final ctbFirst = _buildOption(mode: TransportMode.kmbCtb, boardStopSeq: 1, stopId: corridorStop);
+
+    final baseKmb = RoutePlanner.perceivedCost(kmbFirst, departureTimeHk: tuePeak, holidays: holidaySet);
+    // Peak weekday mid-route corridor -> +3
+    expect(
+      RoutePlanner.perceivedCost(kmbMidCorridor, departureTimeHk: tuePeak, holidays: holidaySet) - baseKmb,
+      closeTo(3.0, 1e-9),
+    );
+    expect(
+      RoutePlanner.perceivedCost(ctbJointMid, departureTimeHk: tuePeak, holidays: holidaySet) -
+          RoutePlanner.perceivedCost(ctbFirst, departureTimeHk: tuePeak, holidays: holidaySet),
+      closeTo(3.0, 1e-9),
+    );
+    // Non-corridor stop -> +0
+    expect(
+      RoutePlanner.perceivedCost(kmbMidOther, departureTimeHk: tuePeak, holidays: holidaySet) - baseKmb,
+      closeTo(0.0, 1e-9),
+    );
+    // Off-peak -> +0
+    expect(
+      RoutePlanner.perceivedCost(kmbMidCorridor, departureTimeHk: tueOffPeak, holidays: holidaySet) -
+          RoutePlanner.perceivedCost(kmbFirst, departureTimeHk: tueOffPeak, holidays: holidaySet),
+      closeTo(0.0, 1e-9),
+    );
+    // Holiday weekday 08:00 -> +0
+    expect(
+      RoutePlanner.perceivedCost(kmbMidCorridor, departureTimeHk: phWeekday, holidays: holidaySet) -
+          RoutePlanner.perceivedCost(kmbFirst, departureTimeHk: phWeekday, holidays: holidaySet),
+      closeTo(0.0, 1e-9),
+    );
+    // GMB at a corridor stopId does NOT stack with busy_corridors (only GMB penalty +5)
+    final gmbFirst = _buildOption(mode: TransportMode.gmb, boardStopSeq: 1, stopId: corridorStop);
+    final gmbMidCorridor = _buildOption(mode: TransportMode.gmb, boardStopSeq: 2, stopId: corridorStop);
+    expect(
+      RoutePlanner.perceivedCost(gmbMidCorridor, departureTimeHk: tuePeak, holidays: holidaySet) -
+          RoutePlanner.perceivedCost(gmbFirst, departureTimeHk: tuePeak, holidays: holidaySet),
+      closeTo(5.0, 1e-9),
+    );
   });
 }

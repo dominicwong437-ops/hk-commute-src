@@ -3477,6 +3477,51 @@ class RoutePlanner {
                     ? kGmbMidRouteBoardPeakPenaltyMin
                     : kGmbMidRouteBoardOffPeakPenaltyMin;
           }
+        } else if (leg.mode == TransportMode.kmb ||
+            leg.mode == TransportMode.ctb ||
+            leg.mode == TransportMode.kmbCtb) {
+          int? stopSeq = leg.boardStopSeq;
+          if (stopSeq == null &&
+              db.isLoaded &&
+              leg.routeIdx != null &&
+              leg.stopIdx != null &&
+              leg.routeIdx! >= 0 &&
+              leg.routeIdx! < db.routes.length) {
+            final pos =
+                db.routes[leg.routeIdx!].stopIndices.indexOf(leg.stopIdx!);
+            if (pos >= 0) stopSeq = pos + 1;
+          }
+          if (stopSeq != null && stopSeq > 1) {
+            final stopId = leg.stopId ??
+                ((db.isLoaded &&
+                        leg.stopIdx != null &&
+                        leg.stopIdx! >= 0 &&
+                        leg.stopIdx! < db.stops.length)
+                    ? db.stops[leg.stopIdx!].stopId
+                    : null);
+            final int opCode;
+            if (db.isLoaded &&
+                leg.routeIdx != null &&
+                leg.routeIdx! >= 0 &&
+                leg.routeIdx! < db.routes.length) {
+              opCode = db.routes[leg.routeIdx!].opCode;
+            } else if (leg.mode == TransportMode.kmb) {
+              opCode = 0;
+            } else if (leg.mode == TransportMode.ctb) {
+              opCode = 1;
+            } else {
+              opCode = 5;
+            }
+            if (stopId != null && stopId.isNotEmpty) {
+              final boardHk = refTime.add(Duration(minutes: boardOffsetMin));
+              midRouteGmbPenalty += ZoneService.instance.busyCorridorPenaltyFor(
+                stopId,
+                opCode,
+                boardHk,
+                holidays: hols,
+              );
+            }
+          }
         }
       }
     }

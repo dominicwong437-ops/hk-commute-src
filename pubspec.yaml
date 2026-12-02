@@ -84,6 +84,7 @@ flutter:
     - assets/ferry_fares.json
     - assets/bbi_rules_config.json
     - assets/dest_wide_access.json
+    - assets/busy_corridors.json
     - assets/walk_barriers.json
     - assets/walk_matrix.bin
     - assets/images/app_logo.png

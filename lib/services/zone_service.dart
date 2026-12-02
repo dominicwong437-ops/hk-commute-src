@@ -110,6 +110,14 @@ class ZoneService {
     (zh: '香港中文大學', radiusM: 1000.0, unverifiedWalkFactor: 2.5),
     (zh: '中文大學', radiusM: 1000.0, unverifiedWalkFactor: 2.5),
   ];
+  List<
+      ({
+        String name,
+        Set<int> operators,
+        Set<String> stopIds,
+        double peakPenaltyMin,
+        double offPeakPenaltyMin,
+      })> _busyCorridors = const [];
   Uint8List _stopZone = Uint8List(0);
   Uint8List _stopAreaFlags = Uint8List(0);
   bool _precomputed = false;
@@ -142,6 +150,7 @@ class ZoneService {
   void resetForTest() {
     _loaded = false;
     _hkiPolygon = [];
+    _busyCorridors = const [];
   }
 
   Future<void> load() async {
@@ -227,6 +236,43 @@ class ZoneService {
       if (parsed.isNotEmpty) {
         _destWideAccess = parsed;
       }
+    } catch (_) {}
+
+    try {
+      final bcStr =
+          await rootBundle.loadString('assets/busy_corridors.json');
+      final bcJson = jsonDecode(bcStr) as Map<String, dynamic>;
+      final rawCorridors = bcJson['corridors'] as List<dynamic>? ?? const [];
+      final parsedCorridors = <({
+        String name,
+        Set<int> operators,
+        Set<String> stopIds,
+        double peakPenaltyMin,
+        double offPeakPenaltyMin,
+      })>[];
+      for (final c in rawCorridors) {
+        if (c is! Map<String, dynamic>) continue;
+        final name = (c['name'] ?? '').toString().trim();
+        final ops = (c['operators'] as List<dynamic>? ?? const [])
+            .whereType<num>()
+            .map((e) => e.toInt())
+            .toSet();
+        final stops = (c['stopIds'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString().trim())
+            .where((s) => s.isNotEmpty)
+            .toSet();
+        final peak = (c['peakPenaltyMin'] as num?)?.toDouble() ?? 0.0;
+        final offPeak = (c['offPeakPenaltyMin'] as num?)?.toDouble() ?? 0.0;
+        if (name.isEmpty || ops.isEmpty || stops.isEmpty) continue;
+        parsedCorridors.add((
+          name: name,
+          operators: ops,
+          stopIds: stops,
+          peakPenaltyMin: peak,
+          offPeakPenaltyMin: offPeak,
+        ));
+      }
+      _busyCorridors = parsedCorridors;
     } catch (_) {}
 
     await MtrGuideData.ensureWalkBarriersLoaded();
@@ -354,6 +400,31 @@ class ZoneService {
       }
     }
     return factor;
+  }
+
+  /// Penalty (minutes) for mid-route KMB/CTB boarding at a busy corridor stop.
+  /// Peak applies on HK working days (`isHkWorkingDay`) at 07:00<=t<09:00 or
+  /// 18:00<=t<20:00 HK local time; otherwise returns the corridor's offPeak penalty.
+  /// Returns the maximum penalty across any matching corridors.
+  double busyCorridorPenaltyFor(
+    String? stopId,
+    int operatorCode,
+    DateTime depTime, {
+    Set<String>? holidays,
+  }) {
+    if (stopId == null || stopId.isEmpty || _busyCorridors.isEmpty) return 0.0;
+    final minOfDay = depTime.hour * 60 + depTime.minute;
+    final isPeak = isHkWorkingDay(depTime, holidays: holidays) &&
+        ((minOfDay >= 7 * 60 && minOfDay < 9 * 60) ||
+            (minOfDay >= 18 * 60 && minOfDay < 20 * 60));
+    double maxPenalty = 0.0;
+    for (final c in _busyCorridors) {
+      if (!c.operators.contains(operatorCode)) continue;
+      if (!c.stopIds.contains(stopId)) continue;
+      final penalty = isPeak ? c.peakPenaltyMin : c.offPeakPenaltyMin;
+      if (penalty > maxPenalty) maxPenalty = penalty;
+    }
+    return maxPenalty;
   }
 
   static bool _pointInPolygon(
