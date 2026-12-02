@@ -61,3 +61,10 @@ To publish `assets/hk_places.json` via `RemoteDataService`:
    python3 tools/verify_manifest.py /path/to/hk_transit_app/docs/manifest.json --pub <publicKeyBase64>
    ```
 4. Commit and push `docs/hk_transit_db.bin`, `docs/manifest.json`, and `docs/manifest.json.sig` to `hk_transit_app`.
+
+## Precomputing `assets/walk_matrix.bin` (OSM Walking Distances)
+
+Requires Docker and internet access to download Geofabrik's Hong Kong PBF extract:
+```bash
+python3 tools/build_walk_matrix.py --workdir /tmp/hk_osrm_walk
+```
