@@ -1254,3 +1254,15 @@ class TransitDatabase {
     }
   }
 }
+
+/// Returns true if [hkTime] (Asia/Hong_Kong local time) is a working day:
+/// Monday–Friday and not a public holiday in [holidays].
+bool isHkWorkingDay(DateTime hkTime, {Set<String>? holidays}) {
+  if (hkTime.weekday < DateTime.monday || hkTime.weekday > DateTime.friday) {
+    return false;
+  }
+  final hols = holidays ?? TransitDatabase.instance.holidays;
+  final yyyymmdd =
+      '${hkTime.year}${hkTime.month.toString().padLeft(2, "0")}${hkTime.day.toString().padLeft(2, "0")}';
+  return !hols.contains(yyyymmdd);
+}

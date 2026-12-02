@@ -1852,6 +1852,7 @@ class RoutePlanner {
         estimatedWaitMin: wait1Min,
         headwayHint: _legHeadwayHint(r, boardTime, db.holidays),
         usesHolidayFare: r.usesHolidayFareAt(depTime, db.holidays),
+        boardStopSeq: bestI + 1,
       ));
 
       if (dDest > 45) {
@@ -2202,6 +2203,7 @@ class RoutePlanner {
                 estimatedWaitMin: wait1Min,
                 headwayHint: _legHeadwayHint(r, board1Time, db.holidays),
                 usesHolidayFare: r.usesHolidayFareAt(depTime, db.holidays),
+                boardStopSeq: boardPos + 1,
               ));
               final exitSuffix =
                   bestTransferExit != null ? '（${bestTransferExit.code} 出口）' : '';
@@ -2580,6 +2582,7 @@ class RoutePlanner {
                 gtfsId: r.gtfsId,
                 note: '於 ${sBoard.nameZh} 轉乘往 ${r.destZh}',
                 usesHolidayFare: r.usesHolidayFareAt(depTime, db.holidays),
+                boardStopSeq: bestBoardPos + 1,
               ));
               if (alightWalk > 45) {
                 legs.add(_makeRealisticWalkLeg(
@@ -2867,6 +2870,7 @@ class RoutePlanner {
               estimatedWaitMin: wait1Min,
               headwayHint: _legHeadwayHint(r1, board1Time, db.holidays),
               usesHolidayFare: r1.usesHolidayFareAt(depTime, db.holidays),
+              boardStopSeq: board1 + 1,
             ));
             // Explicit transparent transfer / waiting leg so sum(legs) == totalTimeMin!
             final xferEst = xferWalkM > 35
@@ -2967,6 +2971,7 @@ class RoutePlanner {
               gtfsId: r2.gtfsId,
               note: '於 ${sBoard2.nameZh} 轉乘往 ${r2.destZh}（${m.$3 - m.$2} 站）',
               usesHolidayFare: r2.usesHolidayFareAt(depTime, db.holidays),
+              boardStopSeq: m.$2 + 1,
             ));
             if (walk2 > 45) {
               legs.add(_makeRealisticWalkLeg(
@@ -3098,7 +3103,15 @@ class RoutePlanner {
     int effectiveTotalMin(RouteOption r) => r.effectiveTotalTimeMin();
 
     final byBalanced = [...candidates]
-      ..sort((a, b) => perceivedCost(a).compareTo(perceivedCost(b)));
+      ..sort((a, b) => perceivedCost(
+            a,
+            departureTimeHk: depTime,
+            holidays: db.holidays,
+          ).compareTo(perceivedCost(
+            b,
+            departureTimeHk: depTime,
+            holidays: db.holidays,
+          )));
 
     final byFastest = [...candidates]
       ..sort((a, b) {
@@ -3106,13 +3119,29 @@ class RoutePlanner {
         final tb = effectiveTotalMin(b);
         return ta != tb
             ? ta.compareTo(tb)
-            : perceivedCost(a).compareTo(perceivedCost(b));
+            : perceivedCost(
+                a,
+                departureTimeHk: depTime,
+                holidays: db.holidays,
+              ).compareTo(perceivedCost(
+                b,
+                departureTimeHk: depTime,
+                holidays: db.holidays,
+              ));
       });
 
     final byCheapest = [...candidates]
       ..sort((a, b) => a.discountedAdultFare != b.discountedAdultFare
           ? a.discountedAdultFare.compareTo(b.discountedAdultFare)
-          : perceivedCost(a).compareTo(perceivedCost(b)));
+          : perceivedCost(
+              a,
+              departureTimeHk: depTime,
+              holidays: db.holidays,
+            ).compareTo(perceivedCost(
+              b,
+              departureTimeHk: depTime,
+              holidays: db.holidays,
+            )));
 
     pickTop(byBalanced, 4);
     // ALWAYS preserve the best pure-MTR route(s) across ALL 10 MTR lines so cross-line
@@ -3239,8 +3268,8 @@ class RoutePlanner {
     // Re-sort enriched candidates AFTER live ETAs and transfer waits are populated
     // so routes with long real-time wait times are ranked accurately behind soon-arriving routes.
     enriched.sort((a, b) {
-      final sa = perceivedCost(a);
-      final sb = perceivedCost(b);
+      final sa = perceivedCost(a, departureTimeHk: depTime, holidays: db.holidays);
+      final sb = perceivedCost(b, departureTimeHk: depTime, holidays: db.holidays);
       if ((sa - sb).abs() > 0.05) return sa.compareTo(sb);
       return effectiveTotalMin(a).compareTo(effectiveTotalMin(b));
     });
@@ -3259,6 +3288,8 @@ class RoutePlanner {
   static const double kWaitWeightStandard = 1.5;
   static const double kWaitWeightGmbNoEta = 2.0;
   static const double kGmbNoEtaFixedPenaltyMin = 2.0;
+  static const double kGmbMidRouteBoardPeakPenaltyMin = 5.0;
+  static const double kGmbMidRouteBoardOffPeakPenaltyMin = 2.0;
   static const double kSameSystemTransferPenaltyMin = 5.0;
   static const double kCrossModeTransferPenaltyMin = 8.0;
   static const double kFareCostWeight = 1.3;
@@ -3366,13 +3397,24 @@ class RoutePlanner {
   /// - base time (`effectiveTotalTimeMin`, already 1x walk + 1x wait + ride)
   /// - walk leg extra weight: first 10 min x1.5 (+0.5x), beyond 10 min x2.5 (+1.5x)
   /// - wait extra weight: x1.5 (+0.5x) standard, x2.0 (+1.0x) + 2 min fixed for GMB without live ETA
+  /// - GMB mid-route boarding penalty (1-based stop > 1): +5 min peak (working day 07:00-09:00/18:00-20:00), +2 min otherwise
   /// - transfer penalty: 5 min same-system (MTR↔MTR, bus↔bus), 8 min cross-mode
   /// - fare: 1.3 per HKD
-  static double perceivedCost(RouteOption r) {
+  static double perceivedCost(
+    RouteOption r, {
+    DateTime? departureTimeHk,
+    Set<String>? holidays,
+  }) {
+    final refTime = departureTimeHk ?? TransitDatabase.nowHongKong();
+    final hols = holidays ?? TransitDatabase.instance.holidays;
+    final db = TransitDatabase.instance;
     final baseMin = r.effectiveTotalTimeMin().toDouble();
     double walkExtra = 0.0;
     double waitExtra = 0.0;
+    double midRouteGmbPenalty = 0.0;
     int? pendingTransferWait;
+    int cumulativeMin = 0;
+    bool seenFirstTransit = false;
     final transitLegs = <RouteLeg>[];
 
     for (final leg in r.legs) {
@@ -3382,6 +3424,7 @@ class RoutePlanner {
         final late = max(0, w - kWalkThresholdMin);
         walkExtra += early * (kWalkEarlyWeight - 1.0) +
             late * (kWalkLateWeight - 1.0);
+        cumulativeMin += max(0, leg.durationMin);
         if (leg.isTransferLeg && leg.estimatedWaitMin != null) {
           pendingTransferWait = leg.estimatedWaitMin;
         }
@@ -3391,12 +3434,49 @@ class RoutePlanner {
           0,
           leg.liveWaitMin ?? leg.estimatedWaitMin ?? pendingTransferWait ?? 0,
         );
+        final int boardOffsetMin;
+        if (leg.arriveStopMin != null) {
+          boardOffsetMin = leg.arriveStopMin! + waitMin;
+          cumulativeMin = leg.arriveStopMin! + max(0, leg.durationMin);
+        } else if (!seenFirstTransit || pendingTransferWait == null) {
+          boardOffsetMin = cumulativeMin + waitMin;
+          cumulativeMin += max(0, leg.durationMin) + waitMin;
+        } else {
+          boardOffsetMin = cumulativeMin;
+          cumulativeMin += max(0, leg.durationMin);
+        }
+        seenFirstTransit = true;
         pendingTransferWait = null;
+
         if (leg.mode == TransportMode.gmb && leg.liveWaitMin == null) {
           waitExtra += waitMin * (kWaitWeightGmbNoEta - 1.0) +
               kGmbNoEtaFixedPenaltyMin;
         } else {
           waitExtra += waitMin * (kWaitWeightStandard - 1.0);
+        }
+
+        if (leg.mode == TransportMode.gmb) {
+          int? stopSeq = leg.boardStopSeq;
+          if (stopSeq == null &&
+              db.isLoaded &&
+              leg.routeIdx != null &&
+              leg.stopIdx != null &&
+              leg.routeIdx! >= 0 &&
+              leg.routeIdx! < db.routes.length) {
+            final pos =
+                db.routes[leg.routeIdx!].stopIndices.indexOf(leg.stopIdx!);
+            if (pos >= 0) stopSeq = pos + 1;
+          }
+          if (stopSeq != null && stopSeq > 1) {
+            final boardHk = refTime.add(Duration(minutes: boardOffsetMin));
+            final minOfDay = boardHk.hour * 60 + boardHk.minute;
+            final isPeakHour = (minOfDay >= 7 * 60 && minOfDay < 9 * 60) ||
+                (minOfDay >= 18 * 60 && minOfDay < 20 * 60);
+            midRouteGmbPenalty +=
+                (isHkWorkingDay(boardHk, holidays: hols) && isPeakHour)
+                    ? kGmbMidRouteBoardPeakPenaltyMin
+                    : kGmbMidRouteBoardOffPeakPenaltyMin;
+          }
         }
       }
     }
@@ -3413,6 +3493,7 @@ class RoutePlanner {
     return baseMin +
         walkExtra +
         waitExtra +
+        midRouteGmbPenalty +
         transferPenalty +
         r.discountedAdultFare * kFareCostWeight;
   }

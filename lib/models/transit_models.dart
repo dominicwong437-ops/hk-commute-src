@@ -1298,6 +1298,8 @@ class RouteLeg {
   final int? rideMin;
   final int? arriveStopMin;
   final bool usesHolidayFare;
+  /// 1-based boarding stop sequence within [routeIdx] (`1` = terminus/first stop).
+  final int? boardStopSeq;
 
   RouteLeg({
     required this.mode,
@@ -1333,6 +1335,7 @@ class RouteLeg {
     this.rideMin,
     this.arriveStopMin,
     this.usesHolidayFare = false,
+    this.boardStopSeq,
   }) : fullAdultFare = fullAdultFare ?? adultFare;
 
   RouteLeg copyWith({
@@ -1353,6 +1356,7 @@ class RouteLeg {
     int? rideMin,
     int? arriveStopMin,
     bool? usesHolidayFare,
+    int? boardStopSeq,
   }) {
     return RouteLeg(
       mode: mode,
@@ -1388,6 +1392,7 @@ class RouteLeg {
       rideMin: rideMin ?? this.rideMin,
       arriveStopMin: arriveStopMin ?? this.arriveStopMin,
       usesHolidayFare: usesHolidayFare ?? this.usesHolidayFare,
+      boardStopSeq: boardStopSeq ?? this.boardStopSeq,
     );
   }
 
