@@ -941,69 +941,42 @@ class RouteLegTimeline extends StatelessWidget {
         ? leg.etas.where((e) => e.minutes >= minEta).take(3).toList()
         : const <EtaEntry>[];
 
-    final bool hasLiveWait =
-        !isCustomDeparture && legLiveWait != null && legMatchedEta != null;
-
     Widget content;
     if (catchableEtas.isNotEmpty) {
       final first = catchableEtas.first;
       final rest = catchableEtas.skip(1).toList();
-      final target = legMatchedEta == 0
-          ? '趕上即將到站班次'
-          : '趕上 $legMatchedEta 分鐘後班次';
-      final tightStr = isLegTight ? ' · 時間緊迫' : '';
-      final waitLabel = hasLiveWait
-          ? '實際候車：約 $legLiveWait 分鐘（$target$tightStr）'
-          : null;
-      content = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      content = Row(
         children: [
-          Row(
-            children: [
-              Text(
-                '即時',
-                style: TextStyle(fontSize: 12, color: tokens.muted),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                '${first.minutes}',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: tokens.positive,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              for (final e in rest) ...[
-                Text(
-                  ' · ${e.minutes}',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.muted,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-              const SizedBox(width: 4),
-              Text(
-                '分鐘',
-                style: TextStyle(fontSize: 13, color: tokens.muted),
-              ),
-            ],
+          Text(
+            '下個班次',
+            style: TextStyle(fontSize: 12, color: tokens.muted),
           ),
-          if (waitLabel != null) ...[
-            const SizedBox(height: 4),
+          const SizedBox(width: 10),
+          Text(
+            '${first.minutes}',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+              color: tokens.positive,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          for (final e in rest) ...[
             Text(
-              waitLabel,
+              ' · ${e.minutes}',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 15,
                 fontWeight: FontWeight.w700,
-                color: isLegTight ? tokens.warnInk : tokens.positive,
+                color: tokens.muted,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],
+          const SizedBox(width: 4),
+          Text(
+            '分鐘',
+            style: TextStyle(fontSize: 13, color: tokens.muted),
+          ),
         ],
       );
     } else {
