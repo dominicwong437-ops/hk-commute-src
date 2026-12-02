@@ -1216,19 +1216,71 @@ class RoutePlanner {
     final destNearby = db.findNearbyStops(dest.lat, dest.lng, radius);
 
     // Outlying islands often place landmark coordinates >1 km from the single
-    // pier; progressively widen (1000 -> 2000 -> 3000 m) for ferry stops only
-    // when no regular stop exists within `radius` and ferry mode is enabled.
+    // pier; progressively widen (1000 -> 1500 -> 2000 -> 3000 m) for ferry stops
+    // only when no regular stop exists within `radius` and ferry mode is enabled.
+    // Beyond 1500 m, require the pier name to match the place's island keyword
+    // so coastal points never snap across water to another island's pier.
     const ferryStopMask = 256 | 512; // starFerry (op 9) | ferry (op 10)
     final ferryEnabled = enabledModes == null ||
         enabledModes.isEmpty ||
         enabledModes.contains(TransportMode.ferry) ||
         enabledModes.contains(TransportMode.starFerry);
-    List<(int, double)> findWidenedFerryStops(double lat, double lng) {
-      for (final w in const [1000.0, 2000.0, 3000.0]) {
+
+    String? islandKeywordForPlace(TransitPlace place) {
+      final zh = '${place.nameZh} ${place.subtitle}';
+      const zhMap = <(String, String)>[
+        ('蒲台', '蒲台'),
+        ('東龍洲', '東龍'),
+        ('東龍島', '東龍'),
+        ('吉澳', '吉澳'),
+        ('鴨洲', '鴨洲'),
+        ('塔門', '塔門'),
+        ('東平洲', '東平洲'),
+        ('平洲', '東平洲'),
+        ('坪洲', '坪洲'),
+        ('南丫', '南丫'),
+        ('榕樹灣', '榕樹灣'),
+        ('索罟灣', '索罟灣'),
+        ('長洲', '長洲'),
+        ('梅窩', '梅窩'),
+        ('大澳', '大澳'),
+        ('愉景灣', '愉景灣'),
+        ('喜靈洲', '喜靈洲'),
+        ('馬灣', '馬灣'),
+      ];
+      for (final (pat, kw) in zhMap) {
+        if (zh.contains(pat)) return kw;
+      }
+      final en = place.nameEn.toLowerCase();
+      const enMap = <(String, String)>[
+        ('po toi', '蒲台'),
+        ('tung lung', '東龍'),
+        ('kat o', '吉澳'),
+        ('ap chau', '鴨洲'),
+        ('tap mun', '塔門'),
+        ('tung ping chau', '東平洲'),
+        ('peng chau', '坪洲'),
+        ('lamma', '南丫'),
+        ('cheung chau', '長洲'),
+      ];
+      for (final (pat, kw) in enMap) {
+        if (en.contains(pat)) return kw;
+      }
+      return null;
+    }
+
+    List<(int, double)> findWidenedFerryStops(TransitPlace place) {
+      final islandKw = islandKeywordForPlace(place);
+      for (final w in const [1000.0, 1500.0, 2000.0, 3000.0]) {
         if (w <= radius) continue;
+        if (w > 1500.0 && islandKw == null) break;
         final hits = [
-          for (final e in db.findNearbyStops(lat, lng, w))
-            if ((db.stops[e.$1].mask & ferryStopMask) != 0) e,
+          for (final e in db.findNearbyStops(place.lat, place.lng, w))
+            if ((db.stops[e.$1].mask & ferryStopMask) != 0 &&
+                (e.$2 <= 1500.0 ||
+                    (islandKw != null &&
+                        db.stops[e.$1].nameZh.contains(islandKw))))
+              e,
         ];
         if (hits.isNotEmpty) return hits;
       }
@@ -1237,11 +1289,11 @@ class RoutePlanner {
 
     final origFerryFallback =
         (origNearby.isEmpty && origin.dbStopIdx == null && ferryEnabled)
-            ? findWidenedFerryStops(origin.lat, origin.lng)
+            ? findWidenedFerryStops(origin)
             : const <(int, double)>[];
     final destFerryFallback =
         (destNearby.isEmpty && dest.dbStopIdx == null && ferryEnabled)
-            ? findWidenedFerryStops(dest.lat, dest.lng)
+            ? findWidenedFerryStops(dest)
             : const <(int, double)>[];
 
     final origDistMap = <int, double>{
