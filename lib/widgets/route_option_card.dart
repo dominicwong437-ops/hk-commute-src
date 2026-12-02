@@ -639,6 +639,31 @@ class RouteOptionCard extends StatelessWidget {
                                 ),
                               ],
                             ),
+                          if (transitLegs.any((l) {
+                            if (l.usesHolidayFare) return true;
+                            if (l.routeIdx != null &&
+                                TransitDatabase.instance.isLoaded &&
+                                l.routeIdx! >= 0 &&
+                                l.routeIdx! < TransitDatabase.instance.routes.length) {
+                              return TransitDatabase.instance.routes[l.routeIdx!]
+                                  .usesHolidayFareAt(
+                                depTime,
+                                TransitDatabase.instance.holidays,
+                              );
+                            }
+                            return false;
+                          }))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                '星期日及公眾假期車費',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.brand,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ],

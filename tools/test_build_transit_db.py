@@ -661,6 +661,37 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(out['routes'][2][8], [50.0, 50.0])
         self.assertEqual(out['routes'][3][8], [0.0])
 
+    def test_nlb_holiday_fares_r11_additive_and_prefix_identity(self):
+        hb, base = self._sample_inputs()
+        base['stops'].extend([
+            ['NLB_100', '梅窩碼頭', 'Mui Wo', 22.265, 114.001, 256],
+            ['NLB_101', '長沙', 'Cheung Sha', 22.235, 113.952, 256],
+            ['NLB_102', '大澳', 'Tai O', 22.253, 113.862, 256],
+        ])
+        base['routes'].append(
+            [8, '1', 'O', '1', '梅窩碼頭', '大澳', 45, [2, 3, 4], [12.7, 6.2, 0.0], '9001', [[127, 360, 1380]]],
+        )
+        nlb_holiday_data = {
+            'routes': [
+                {
+                    'routeId': '1',
+                    'routeNo': '1',
+                    'routeNameC': '梅窩碼頭>大澳',
+                    'stops': [
+                        {'stopName': '梅窩碼頭', 'fare': 12.7, 'fareHoliday': 21.4},
+                        {'stopName': '長沙', 'fare': 6.2, 'fareHoliday': 9.8},
+                        {'stopName': '大澳', 'fare': 0.0, 'fareHoliday': 0.0},
+                    ],
+                },
+            ],
+        }
+        out, stats = build_db(hb, base, nlb_holiday_data=nlb_holiday_data)
+        self.assertEqual(stats['nlb_holiday_updated'], 1)
+        nlb_rec = out['routes'][2]
+        # Weekday fares in r[8] unchanged, holiday section fares stored additively in r[11]
+        self.assertEqual(nlb_rec[8], [12.7, 6.2, 0.0])
+        self.assertEqual(nlb_rec[11], [21.4, 9.8, 0.0])
+
 
 if __name__ == '__main__':
     unittest.main()

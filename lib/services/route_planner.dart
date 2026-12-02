@@ -122,8 +122,9 @@ class RoutePlanner {
     TransitDatabase db,
     DbRoute r,
     int boardPos,
-    int alightPos,
-  ) {
+    int alightPos, {
+    DateTime? boardTime,
+  }) {
     if (r.mode == TransportMode.lrt &&
         boardPos >= 0 &&
         boardPos < r.stopIndices.length &&
@@ -136,8 +137,14 @@ class RoutePlanner {
         return (tuple.adult, tuple.adult, tuple);
       }
     }
-    final fare = r.fareAtPosition(boardPos);
-    final full = r.fares.isNotEmpty ? r.fares.first : fare;
+    final fare = r.fareAtPosition(
+      boardPos,
+      hkTime: boardTime,
+      holidays: db.holidays,
+    );
+    final full = r.hasHolidayFares
+        ? r.fullFareAt(hkTime: boardTime, holidays: db.holidays)
+        : (r.fares.isNotEmpty ? r.fares.first : fare);
     return (fare, full, null);
   }
 
@@ -1761,8 +1768,13 @@ class RoutePlanner {
       }
 
       final rideMin = _segmentRideMinutes(db, r, bestI, bestJ);
-      final (fare, fullFare, lrtTuple) =
-          _resolveDbLegFare(db, r, bestI, bestJ);
+      final (fare, fullFare, lrtTuple) = _resolveDbLegFare(
+        db,
+        r,
+        bestI,
+        bestJ,
+        boardTime: depTime,
+      );
       if (fare <= 0 &&
           r.mode != TransportMode.ferry &&
           r.mode != TransportMode.starFerry) {
@@ -1818,6 +1830,7 @@ class RoutePlanner {
             : '往 ${r.destZh}（途經 ${bestJ - bestI} 個站 · ${_legHeadwayHint(r, boardTime, db.holidays)}）',
         estimatedWaitMin: wait1Min,
         headwayHint: _legHeadwayHint(r, boardTime, db.holidays),
+        usesHolidayFare: r.usesHolidayFareAt(depTime, db.holidays),
       ));
 
       if (dDest > 45) {
@@ -1874,7 +1887,7 @@ class RoutePlanner {
           final d = origDistMap[sIdx];
           if (d == null) continue;
           final sc = scoreWithFare
-              ? d / 55.0 + r.fareAtPosition(i) * 1.1
+              ? d / 55.0 + r.fareAtPosition(i, hkTime: depTime, holidays: db.holidays) * 1.1
               : d;
           if (sc < bestScore) {
             bestScore = sc;
@@ -1897,7 +1910,7 @@ class RoutePlanner {
           final d = origDistMap[sIdx];
           if (d == null) continue;
           final sc = scoreWithFare
-              ? d / 55.0 + r.fareAtPosition(i) * 1.1
+              ? d / 55.0 + r.fareAtPosition(i, hkTime: depTime, holidays: db.holidays) * 1.1
               : d;
           if (sc < bestScore) {
             bestScore = sc;
@@ -1958,8 +1971,13 @@ class RoutePlanner {
           final modeKey = _busModeDedupKey(db, r);
           for (final (boardPos, boardWalk) in findBoardPositions(r, scoreWithFare: false)) {
             final sFrom = db.stops[r.stopIndices[boardPos]];
-            final (fare1, fullFare1, lrtTuple1) =
-                _resolveDbLegFare(db, r, boardPos, r.stopIndices.length - 1);
+            final (fare1, fullFare1, lrtTuple1) = _resolveDbLegFare(
+              db,
+              r,
+              boardPos,
+              r.stopIndices.length - 1,
+              boardTime: depTime,
+            );
             if (fare1 <= 0 &&
                 r.mode != TransportMode.ferry &&
                 r.mode != TransportMode.starFerry) {
@@ -2136,6 +2154,7 @@ class RoutePlanner {
                 note: '往 ${r.destZh}，於 ${sAlight.nameZh} 落車轉港鐵',
                 estimatedWaitMin: wait1Min,
                 headwayHint: _legHeadwayHint(r, board1Time, db.holidays),
+                usesHolidayFare: r.usesHolidayFareAt(depTime, db.holidays),
               ));
               final exitSuffix =
                   bestTransferExit != null ? '（${bestTransferExit.code} 出口）' : '';
@@ -2397,8 +2416,13 @@ class RoutePlanner {
 
               final sBoard = db.stops[r.stopIndices[bestBoardPos]];
               final mtrAlightStop = db.stops[bestMtrIdx];
-              final (fare2, fullFare2, lrtTuple2) =
-                  _resolveDbLegFare(db, r, bestBoardPos, alightPos);
+              final (fare2, fullFare2, lrtTuple2) = _resolveDbLegFare(
+                db,
+                r,
+                bestBoardPos,
+                alightPos,
+                boardTime: depTime,
+              );
               if (fare2 <= 0 &&
                   r.mode != TransportMode.ferry &&
                   r.mode != TransportMode.starFerry) {
@@ -2508,6 +2532,7 @@ class RoutePlanner {
                 serviceType: r.serviceType,
                 gtfsId: r.gtfsId,
                 note: '於 ${sBoard.nameZh} 轉乘往 ${r.destZh}',
+                usesHolidayFare: r.usesHolidayFareAt(depTime, db.holidays),
               ));
               if (alightWalk > 45) {
                 legs.add(_makeRealisticWalkLeg(
@@ -2584,8 +2609,13 @@ class RoutePlanner {
         final r1 = db.routes[r1Idx];
 
         for (final (board1, walk1) in findBoardPositions(r1, scoreWithFare: true)) {
-          final (fare1, fullFare1, lrtTuple1) =
-              _resolveDbLegFare(db, r1, board1, r1.stopIndices.length - 1);
+          final (fare1, fullFare1, lrtTuple1) = _resolveDbLegFare(
+            db,
+            r1,
+            board1,
+            r1.stopIndices.length - 1,
+            boardTime: depTime,
+          );
           if (fare1 <= 0 &&
               r1.mode != TransportMode.ferry &&
               r1.mode != TransportMode.starFerry) {
@@ -2678,8 +2708,16 @@ class RoutePlanner {
             final pickedR2 = <int>{};
             final byCheapestR2 = [...nonBbiMatches]
               ..sort((a, b) {
-                final fa = db.routes[a.$1].fareAtPosition(a.$2);
-                final fb = db.routes[b.$1].fareAtPosition(b.$2);
+                final fa = db.routes[a.$1].fareAtPosition(
+                  a.$2,
+                  hkTime: depTime,
+                  holidays: db.holidays,
+                );
+                final fb = db.routes[b.$1].fareAtPosition(
+                  b.$2,
+                  hkTime: depTime,
+                  holidays: db.holidays,
+                );
                 final cmp = fa.compareTo(fb);
                 return cmp != 0 ? cmp : (a.$3 - a.$2).compareTo(b.$3 - b.$2);
               });
@@ -2698,8 +2736,13 @@ class RoutePlanner {
             final r2 = db.routes[m.$1];
 
             final ride2 = _segmentRideMinutes(db, r2, m.$2, m.$3);
-            final (fare2, fullFare2, lrtTuple2) =
-                _resolveDbLegFare(db, r2, m.$2, m.$3);
+            final (fare2, fullFare2, lrtTuple2) = _resolveDbLegFare(
+              db,
+              r2,
+              m.$2,
+              m.$3,
+              boardTime: depTime,
+            );
             if (fare2 <= 0 &&
                 r2.mode != TransportMode.ferry &&
                 r2.mode != TransportMode.starFerry) {
@@ -2774,6 +2817,7 @@ class RoutePlanner {
               note: '往 ${r1.destZh}（${k - board1} 站）',
               estimatedWaitMin: wait1Min,
               headwayHint: _legHeadwayHint(r1, board1Time, db.holidays),
+              usesHolidayFare: r1.usesHolidayFareAt(depTime, db.holidays),
             ));
             // Explicit transparent transfer / waiting leg so sum(legs) == totalTimeMin!
             final xferEst = xferWalkM > 35
@@ -2873,6 +2917,7 @@ class RoutePlanner {
               serviceType: r2.serviceType,
               gtfsId: r2.gtfsId,
               note: '於 ${sBoard2.nameZh} 轉乘往 ${r2.destZh}（${m.$3 - m.$2} 站）',
+              usesHolidayFare: r2.usesHolidayFareAt(depTime, db.holidays),
             ));
             if (walk2 > 45) {
               legs.add(_makeRealisticWalkLeg(

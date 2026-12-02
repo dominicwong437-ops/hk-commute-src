@@ -1,0 +1,5657 @@
+{
+  "source": "https://rt.data.gov.hk/v2/transport/nlb/",
+  "routes": [
+    {
+      "routeId": 1,
+      "routeNo": "1",
+      "routeNameC": "梅窩碼頭 > 大澳",
+      "stops": [
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "梅窩熟食市場",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "銀灣邨",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "梅窩街市",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "銀景中心",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "銀鑛灣濾水廠",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 11.9,
+          "fareHoliday": 20.0
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 11.9,
+          "fareHoliday": 20.0
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 11.9,
+          "fareHoliday": 20.0
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 11.9,
+          "fareHoliday": 20.0
+        },
+        {
+          "stopName": "牛坳園",
+          "fare": 11.9,
+          "fareHoliday": 20.0
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "塘福懲教所",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "麻埔坪村",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "水口村",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "沙咀懲教所",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "石壁坳引水道通道",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "深屈道",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "法華苑",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "三緣精舍",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "成輝果園",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "觀音寺",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "龍仔",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "羌山管理站",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "新鳳村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "靈隱寺",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "坑尾",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "佛教筏可紀念中學",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "龍田邨",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "大澳",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 2,
+      "routeNo": "1",
+      "routeNameC": "大澳 > 梅窩碼頭",
+      "stops": [
+        {
+          "stopName": "大澳",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "龍田邨",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "坑尾",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "靈隱寺",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "新鳳村",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "羌山管理站",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "龍仔",
+          "fare": 12.7,
+          "fareHoliday": 21.4
+        },
+        {
+          "stopName": "成輝果園",
+          "fare": 11.9,
+          "fareHoliday": 20.0
+        },
+        {
+          "stopName": "三緣精舍",
+          "fare": 11.9,
+          "fareHoliday": 20.0
+        },
+        {
+          "stopName": "法華苑",
+          "fare": 11.9,
+          "fareHoliday": 20.0
+        },
+        {
+          "stopName": "深屈道",
+          "fare": 11.9,
+          "fareHoliday": 20.0
+        },
+        {
+          "stopName": "石壁坳引水道通道",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "沙咀懲教所",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 9.4,
+          "fareHoliday": 16.3
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "水口村",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "禮智園墳場",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "梅窩警署",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "梅窩熟食市場",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "銀灣邨",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "梅窩街市",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "銀景中心",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 13,
+      "routeNo": "11",
+      "routeNameC": "東涌站巴士總站 > 大澳",
+      "stops": [
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "富東廣場",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "裕東苑",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "北大嶼山醫院(北行), 逸東邨美逸樓",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "北大嶼山醫院(南行)",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "裕泰苑(松仁路)",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "塘福懲教所",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "麻埔坪村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "水口村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 5.2,
+          "fareHoliday": 7.8
+        },
+        {
+          "stopName": "沙咀懲教所",
+          "fare": 5.2,
+          "fareHoliday": 7.8
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 5.2,
+          "fareHoliday": 7.8
+        },
+        {
+          "stopName": "石壁坳引水道通道",
+          "fare": 5.2,
+          "fareHoliday": 7.8
+        },
+        {
+          "stopName": "深屈道",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "法華苑",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "三緣精舍",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "成輝果園",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "觀音寺",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "龍仔",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "羌山管理站",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "新鳳村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "靈隱寺",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "坑尾",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "佛教筏可紀念中學",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "龍田邨",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "大澳",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 14,
+      "routeNo": "11",
+      "routeNameC": "大澳 > 東涌站巴士總站",
+      "stops": [
+        {
+          "stopName": "大澳",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "龍田邨",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "坑尾",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "靈隱寺",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "新鳳村",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "羌山管理站",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "龍仔",
+          "fare": 14.0,
+          "fareHoliday": 23.3
+        },
+        {
+          "stopName": "成輝果園",
+          "fare": 12.7,
+          "fareHoliday": 21.2
+        },
+        {
+          "stopName": "三緣精舍",
+          "fare": 12.7,
+          "fareHoliday": 21.2
+        },
+        {
+          "stopName": "法華苑",
+          "fare": 12.7,
+          "fareHoliday": 21.2
+        },
+        {
+          "stopName": "深屈道",
+          "fare": 12.7,
+          "fareHoliday": 21.2
+        },
+        {
+          "stopName": "石壁坳引水道通道",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "沙咀懲教所",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "水口村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "塘福懲教所",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "麻埔坪村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "東涌道",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "馬灣新村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "北大嶼山醫院(北行), 逸東邨美逸樓",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "北大嶼山醫院(南行)",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 17,
+      "routeNo": "11",
+      "routeNameC": "大澳 (沙咀開) > 東涌站巴士總站",
+      "stops": [
+        {
+          "stopName": "沙咀懲教所",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "水口村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "塘福懲教所",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "麻埔坪村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "東涌道",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "馬灣新村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 18,
+      "routeNo": "11",
+      "routeNameC": "大澳 (水口開) > 東涌站巴士總站",
+      "stops": [
+        {
+          "stopName": "水口村(東)",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "東涌道",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "馬灣新村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 15,
+      "routeNo": "11A",
+      "routeNameC": "東涌站巴士總站 > 石壁",
+      "stops": [
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "富東廣場",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "裕東苑",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 7.1,
+          "fareHoliday": 13.3
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 7.1,
+          "fareHoliday": 13.3
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 7.1,
+          "fareHoliday": 13.3
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 7.1,
+          "fareHoliday": 13.3
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 7.1,
+          "fareHoliday": 13.3
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 7.1,
+          "fareHoliday": 13.3
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 7.1,
+          "fareHoliday": 13.3
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 7.1,
+          "fareHoliday": 13.3
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "塘福懲教所",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "麻埔坪村",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "水口村",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 4.2,
+          "fareHoliday": 6.0
+        },
+        {
+          "stopName": "沙咀懲教所",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 16,
+      "routeNo": "11A",
+      "routeNameC": "石壁 > 東涌站巴士總站",
+      "stops": [
+        {
+          "stopName": "沙咀懲教所",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 10.1,
+          "fareHoliday": 17.6
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "水口村",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "塘福懲教所",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "麻埔坪村",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "東涌道",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 7.1,
+          "fareHoliday": 14.3
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "馬灣新村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 3,
+      "routeNo": "1R",
+      "routeNameC": "紅磡 (紅鸞道)  > 昂坪",
+      "stops": [
+        {
+          "stopName": "紅磡 (紅鸞道)",
+          "fare": 0.0,
+          "fareHoliday": 56.5
+        },
+        {
+          "stopName": "尖東港鐵站",
+          "fare": 0.0,
+          "fareHoliday": 56.5
+        },
+        {
+          "stopName": "九龍公園",
+          "fare": 0.0,
+          "fareHoliday": 56.5
+        },
+        {
+          "stopName": "奶路臣街",
+          "fare": 0.0,
+          "fareHoliday": 56.5
+        },
+        {
+          "stopName": "太子港鐵站",
+          "fare": 0.0,
+          "fareHoliday": 56.5
+        },
+        {
+          "stopName": "欽州街",
+          "fare": 0.0,
+          "fareHoliday": 56.5
+        },
+        {
+          "stopName": "怡閣苑",
+          "fare": 0.0,
+          "fareHoliday": 56.5
+        },
+        {
+          "stopName": "東涌達東路巴士總站",
+          "fare": 0.0,
+          "fareHoliday": 37.1
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 0.0,
+          "fareHoliday": 37.1
+        },
+        {
+          "stopName": "昂坪",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 4,
+      "routeNo": "2",
+      "routeNameC": "梅窩碼頭  > 昂坪",
+      "stops": [
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "銀鑛灣濾水廠",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "牛坳園",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "水口村",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 9.2,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 9.2,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "石壁坳引水道通道",
+          "fare": 9.2,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "深屈道口",
+          "fare": 5.6,
+          "fareHoliday": 12.6
+        },
+        {
+          "stopName": "山海亭",
+          "fare": 5.6,
+          "fareHoliday": 12.6
+        },
+        {
+          "stopName": "昂坪",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 5,
+      "routeNo": "2",
+      "routeNameC": "昂坪 > 梅窩碼頭",
+      "stops": [
+        {
+          "stopName": "昂坪",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "山海亭",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "深屈道口",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "石壁坳引水道通道",
+          "fare": 10.9,
+          "fareHoliday": 20.5
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 10.9,
+          "fareHoliday": 20.5
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 10.9,
+          "fareHoliday": 20.5
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "水口村",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 5.6,
+          "fareHoliday": 9.3
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 5.6,
+          "fareHoliday": 9.3
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 5.6,
+          "fareHoliday": 9.3
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 5.6,
+          "fareHoliday": 9.3
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 5.6,
+          "fareHoliday": 9.3
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 5.6,
+          "fareHoliday": 9.3
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 5.6,
+          "fareHoliday": 9.3
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 5.6,
+          "fareHoliday": 9.3
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 5.6,
+          "fareHoliday": 9.3
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 5.6,
+          "fareHoliday": 9.3
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 4.4,
+          "fareHoliday": 7.6
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 4.4,
+          "fareHoliday": 7.6
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 4.4,
+          "fareHoliday": 7.6
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 4.4,
+          "fareHoliday": 7.6
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 4.4,
+          "fareHoliday": 7.6
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 4.4,
+          "fareHoliday": 7.6
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 4.4,
+          "fareHoliday": 7.6
+        },
+        {
+          "stopName": "禮智園墳場",
+          "fare": 4.4,
+          "fareHoliday": 7.6
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 4.4,
+          "fareHoliday": 7.6
+        },
+        {
+          "stopName": "梅窩警署",
+          "fare": 4.4,
+          "fareHoliday": 7.6
+        },
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 19,
+      "routeNo": "21",
+      "routeNameC": "昂坪 > 大澳",
+      "stops": [
+        {
+          "stopName": "昂坪",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "山海亭",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "深屈道口",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "法華苑",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "三緣精舍",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "成輝果園",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "觀音寺",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "龍仔",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "羌山管理站",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "新鳳村",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "靈隱寺",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "坑尾",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "佛教筏可紀念中學",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "龍田邨",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "大澳",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 20,
+      "routeNo": "21",
+      "routeNameC": "大澳 > 昂坪",
+      "stops": [
+        {
+          "stopName": "大澳",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "龍田邨",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "坑尾",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "靈隱寺",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "新鳳村",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "羌山管理站",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "龍仔",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "成輝果園",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "三緣精舍",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "法華苑",
+          "fare": 7.9,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "深屈道",
+          "fare": 5.6,
+          "fareHoliday": 12.6
+        },
+        {
+          "stopName": "山海亭",
+          "fare": 5.6,
+          "fareHoliday": 12.6
+        },
+        {
+          "stopName": "昂坪市集",
+          "fare": 5.6,
+          "fareHoliday": 12.6
+        },
+        {
+          "stopName": "昂坪",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 21,
+      "routeNo": "23",
+      "routeNameC": "東涌達東路巴士總站 > 昂坪",
+      "stops": [
+        {
+          "stopName": "東涌達東路巴士總站",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "裕東苑",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "水口村",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 8.0,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 8.0,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "石壁坳引水道通道",
+          "fare": 8.0,
+          "fareHoliday": 19.2
+        },
+        {
+          "stopName": "深屈道口",
+          "fare": 5.6,
+          "fareHoliday": 12.6
+        },
+        {
+          "stopName": "山海亭",
+          "fare": 5.6,
+          "fareHoliday": 12.6
+        },
+        {
+          "stopName": "昂坪市集",
+          "fare": 5.6,
+          "fareHoliday": 12.6
+        },
+        {
+          "stopName": "昂坪",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 22,
+      "routeNo": "23",
+      "routeNameC": "昂坪 > 東涌達東路巴士總站",
+      "stops": [
+        {
+          "stopName": "昂坪",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "山海亭",
+          "fare": 20.4,
+          "fareHoliday": 37.0
+        },
+        {
+          "stopName": "深屈道口",
+          "fare": 13.3,
+          "fareHoliday": 25.3
+        },
+        {
+          "stopName": "石壁坳引水道通道",
+          "fare": 10.9,
+          "fareHoliday": 20.5
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 10.9,
+          "fareHoliday": 20.5
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 10.9,
+          "fareHoliday": 20.5
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "水口村",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "東涌道",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 7.3,
+          "fareHoliday": 17.0
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "馬灣新村",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 2.8,
+          "fareHoliday": 6.5
+        },
+        {
+          "stopName": "東涌達東路巴士總站",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 71,
+      "routeNo": "34S",
+      "routeNameC": "東涌達東路巴士總站 > 十八區墳場 (循環線)",
+      "stops": [
+        {
+          "stopName": "東涌達東路巴士總站",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "富東廣場",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "裕東苑",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "北大嶼山醫院(北行), 逸東邨美逸樓",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "逸東邨",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "北大嶼山醫院(南行)",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "裕泰苑",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "馬灣新村",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "北大嶼山醫院(北行), 逸東邨美逸樓",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "逸東邨",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "北大嶼山醫院(南行)",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 0.0,
+          "fareHoliday": 5.1
+        },
+        {
+          "stopName": "東涌達東路巴士總站",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 6,
+      "routeNo": "3M",
+      "routeNameC": "東涌站巴士總站 > 梅窩碼頭",
+      "stops": [
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "富東廣場",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "裕東苑",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "北大嶼山醫院(北行), 逸東邨美逸樓",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "北大嶼山醫院(南行)",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "裕泰苑(松仁路)",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 6.6,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "禮智園墳場",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "梅窩警署",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "梅窩熟食市場",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "銀灣邨",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "梅窩街市",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "銀景中心",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 7,
+      "routeNo": "3M",
+      "routeNameC": "梅窩碼頭 > 東涌站巴士總站",
+      "stops": [
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "梅窩熟食市場",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "銀灣邨",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "梅窩街市",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "銀景中心",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "銀鑛灣濾水廠",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 12.5,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 10.2,
+          "fareHoliday": 16.9
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 10.2,
+          "fareHoliday": 16.9
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 10.2,
+          "fareHoliday": 16.9
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 10.2,
+          "fareHoliday": 16.9
+        },
+        {
+          "stopName": "牛坳園",
+          "fare": 10.2,
+          "fareHoliday": 16.9
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "東涌道",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 7.1,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "馬灣新村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "北大嶼山醫院(北行), 逸東邨美逸樓",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "北大嶼山醫院(南行)",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 9,
+      "routeNo": "4",
+      "routeNameC": "梅窩碼頭  > 塘福",
+      "stops": [
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "銀鑛灣濾水廠",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "牛坳園",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "塘福",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 10,
+      "routeNo": "4",
+      "routeNameC": "塘福 > 梅窩碼頭",
+      "stops": [
+        {
+          "stopName": "塘福",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "禮智園墳場",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "梅窩警署",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "梅窩熟食市場",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "銀灣邨",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "梅窩街市",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "銀景中心",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 11,
+      "routeNo": "4",
+      "routeNameC": "塘福 (水口開) > 梅窩碼頭",
+      "stops": [
+        {
+          "stopName": "水口村(東)",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "禮智園墳場",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "梅窩警署",
+          "fare": 3.7,
+          "fareHoliday": 6.1
+        },
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 12,
+      "routeNo": "4",
+      "routeNameC": "梅窩碼頭  > 塘福 (至水口)",
+      "stops": [
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "梅窩熟食市場",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "銀灣邨",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "梅窩街市",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "銀景中心",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "銀鑛灣濾水廠",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 6.7,
+          "fareHoliday": 13.0
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "牛坳園",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 5.0,
+          "fareHoliday": 7.4
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "塘福懲教所",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "麻埔坪村",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 2.8,
+          "fareHoliday": 5.6
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 70,
+      "routeNo": "7S",
+      "routeNameC": "梅窩碼頭  > 禮智園墳場",
+      "stops": [
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 0.0,
+          "fareHoliday": 6.4
+        },
+        {
+          "stopName": "梅窩熟食市場",
+          "fare": 0.0,
+          "fareHoliday": 6.4
+        },
+        {
+          "stopName": "銀灣邨",
+          "fare": 0.0,
+          "fareHoliday": 6.4
+        },
+        {
+          "stopName": "梅窩街市",
+          "fare": 0.0,
+          "fareHoliday": 6.4
+        },
+        {
+          "stopName": "銀景中心",
+          "fare": 0.0,
+          "fareHoliday": 6.4
+        },
+        {
+          "stopName": "禮智園墳場",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 72,
+      "routeNo": "7S",
+      "routeNameC": "禮智園墳場 > 梅窩碼頭",
+      "stops": [
+        {
+          "stopName": "禮智園墳場",
+          "fare": 0.0,
+          "fareHoliday": 6.4
+        },
+        {
+          "stopName": "梅窩熟食市場",
+          "fare": 0.0,
+          "fareHoliday": 6.4
+        },
+        {
+          "stopName": "銀灣邨",
+          "fare": 0.0,
+          "fareHoliday": 6.4
+        },
+        {
+          "stopName": "梅窩街市",
+          "fare": 0.0,
+          "fareHoliday": 6.4
+        },
+        {
+          "stopName": "銀景中心",
+          "fare": 0.0,
+          "fareHoliday": 6.4
+        },
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 90,
+      "routeNo": "A35",
+      "routeNameC": "梅窩碼頭 > 大橋香港口岸",
+      "stops": [
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "梅窩熟食市場",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "銀灣邨",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "梅窩街市",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "銀景中心",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "銀鑛灣濾水廠",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "牛坳園",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 17.5,
+          "fareHoliday": 26.9
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "東涌道",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 13.6,
+          "fareHoliday": 21.9
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 9.7,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 9.7,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 9.7,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 9.7,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 9.7,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 9.7,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "馬灣新村",
+          "fare": 9.7,
+          "fareHoliday": 14.2
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 6.5,
+          "fareHoliday": 10.2
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 6.5,
+          "fareHoliday": 10.2
+        },
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 6.5,
+          "fareHoliday": 10.2
+        },
+        {
+          "stopName": "飛機燃料庫",
+          "fare": 6.5,
+          "fareHoliday": 10.2
+        },
+        {
+          "stopName": "國泰城",
+          "fare": 6.5,
+          "fareHoliday": 10.2
+        },
+        {
+          "stopName": "二號檢查閘",
+          "fare": 6.5,
+          "fareHoliday": 10.2
+        },
+        {
+          "stopName": "機場(客運大樓)",
+          "fare": 6.5,
+          "fareHoliday": 10.2
+        },
+        {
+          "stopName": "航天城交通總匯",
+          "fare": 6.5,
+          "fareHoliday": 10.2
+        },
+        {
+          "stopName": "大橋香港口岸旅檢大樓",
+          "fare": 6.5,
+          "fareHoliday": 10.2
+        },
+        {
+          "stopName": "大橋香港口岸",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 91,
+      "routeNo": "A35",
+      "routeNameC": "大橋香港口岸 > 梅窩碼頭",
+      "stops": [
+        {
+          "stopName": "大橋香港口岸",
+          "fare": 20.0,
+          "fareHoliday": 32.4
+        },
+        {
+          "stopName": "機場(客運大樓)",
+          "fare": 17.8,
+          "fareHoliday": 30.0
+        },
+        {
+          "stopName": "暢達路",
+          "fare": 17.8,
+          "fareHoliday": 30.0
+        },
+        {
+          "stopName": "富豪機場酒店",
+          "fare": 17.8,
+          "fareHoliday": 30.0
+        },
+        {
+          "stopName": "航天城交通總匯",
+          "fare": 17.8,
+          "fareHoliday": 30.0
+        },
+        {
+          "stopName": "國泰城",
+          "fare": 17.8,
+          "fareHoliday": 30.0
+        },
+        {
+          "stopName": "飛機燃料庫",
+          "fare": 17.8,
+          "fareHoliday": 30.0
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "富東廣場",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "裕東苑",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "裕泰苑",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 13.4,
+          "fareHoliday": 22.1
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 7.3,
+          "fareHoliday": 15.0
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 7.3,
+          "fareHoliday": 15.0
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 7.3,
+          "fareHoliday": 15.0
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 7.3,
+          "fareHoliday": 15.0
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 5.6,
+          "fareHoliday": 8.1
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 5.6,
+          "fareHoliday": 8.1
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 5.6,
+          "fareHoliday": 8.1
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 5.6,
+          "fareHoliday": 8.1
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 5.6,
+          "fareHoliday": 8.1
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 5.6,
+          "fareHoliday": 8.1
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 5.6,
+          "fareHoliday": 8.1
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 5.6,
+          "fareHoliday": 8.1
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 5.6,
+          "fareHoliday": 8.1
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 5.6,
+          "fareHoliday": 8.1
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "禮智園墳場",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "梅窩警署",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "梅窩熟食市場",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "銀灣邨",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "梅窩街市",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "銀景中心",
+          "fare": 4.4,
+          "fareHoliday": 6.7
+        },
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 40,
+      "routeNo": "N1",
+      "routeNameC": "梅窩碼頭  > 大澳",
+      "stops": [
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 19.2,
+          "fareHoliday": 32.8
+        },
+        {
+          "stopName": "銀鑛灣濾水廠",
+          "fare": 19.2,
+          "fareHoliday": 32.8
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 19.2,
+          "fareHoliday": 32.8
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 19.2,
+          "fareHoliday": 32.8
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 19.2,
+          "fareHoliday": 32.8
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 19.2,
+          "fareHoliday": 32.8
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 16.8,
+          "fareHoliday": 29.7
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 16.8,
+          "fareHoliday": 29.7
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 16.8,
+          "fareHoliday": 29.7
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 16.8,
+          "fareHoliday": 29.7
+        },
+        {
+          "stopName": "牛坳園",
+          "fare": 16.8,
+          "fareHoliday": 29.7
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 13.8,
+          "fareHoliday": 24.2
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 9.6,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 9.6,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "麻埔坪道口",
+          "fare": 9.6,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "南大嶼山海底電纜站",
+          "fare": 9.6,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "上橫壟",
+          "fare": 9.6,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "下橫壟",
+          "fare": 9.6,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "水口村(東)",
+          "fare": 9.6,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "水口村",
+          "fare": 9.6,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "四眼馬",
+          "fare": 9.6,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "水口直升機場",
+          "fare": 9.6,
+          "fareHoliday": 19.6
+        },
+        {
+          "stopName": "石壁警崗",
+          "fare": 7.2,
+          "fareHoliday": 11.7
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 7.2,
+          "fareHoliday": 11.7
+        },
+        {
+          "stopName": "石壁坳引水道通道",
+          "fare": 7.2,
+          "fareHoliday": 11.7
+        },
+        {
+          "stopName": "深屈道",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "法華苑",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "三緣精舍",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "成輝果園",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "觀音寺",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "龍仔",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "羌山管理站",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "新鳳村",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "靈隱寺",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "坑尾",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "佛教筏可紀念中學",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "龍田邨",
+          "fare": 3.2,
+          "fareHoliday": 8.0
+        },
+        {
+          "stopName": "大澳",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 92,
+      "routeNo": "N35",
+      "routeNameC": "梅窩碼頭 > 大橋香港口岸",
+      "stops": [
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 34.2,
+          "fareHoliday": 47.9
+        },
+        {
+          "stopName": "銀鑛灣濾水廠",
+          "fare": 34.2,
+          "fareHoliday": 47.9
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 34.2,
+          "fareHoliday": 47.9
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 34.2,
+          "fareHoliday": 47.9
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 34.2,
+          "fareHoliday": 47.9
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 34.2,
+          "fareHoliday": 47.9
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "牛坳園",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 29.9,
+          "fareHoliday": 41.5
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "東涌道",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 24.8,
+          "fareHoliday": 35.1
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 19.2,
+          "fareHoliday": 24.5
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 19.2,
+          "fareHoliday": 24.5
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 19.2,
+          "fareHoliday": 24.5
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 19.2,
+          "fareHoliday": 24.5
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 19.2,
+          "fareHoliday": 24.5
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 19.2,
+          "fareHoliday": 24.5
+        },
+        {
+          "stopName": "馬灣新村",
+          "fare": 19.2,
+          "fareHoliday": 24.5
+        },
+        {
+          "stopName": "北大嶼山醫院(北行), 逸東邨美逸樓",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "北大嶼山醫院(南行)",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "赤鱲角南路",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "亞洲空運中心",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "機場空運中心",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "香港空運貨站",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "國泰城",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "二號檢查閘",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "機場(客運大樓)",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "大橋香港口岸旅檢大樓",
+          "fare": 9.0,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "大橋香港口岸",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 93,
+      "routeNo": "N35",
+      "routeNameC": "大橋香港口岸 > 梅窩碼頭",
+      "stops": [
+        {
+          "stopName": "大橋香港口岸",
+          "fare": 34.2,
+          "fareHoliday": 47.9
+        },
+        {
+          "stopName": "機場(客運大樓)",
+          "fare": 25.1,
+          "fareHoliday": 38.7
+        },
+        {
+          "stopName": "暢達路",
+          "fare": 25.1,
+          "fareHoliday": 38.7
+        },
+        {
+          "stopName": "富豪機場酒店",
+          "fare": 25.1,
+          "fareHoliday": 38.7
+        },
+        {
+          "stopName": "國泰城",
+          "fare": 25.1,
+          "fareHoliday": 38.7
+        },
+        {
+          "stopName": "駿運南路",
+          "fare": 25.1,
+          "fareHoliday": 38.7
+        },
+        {
+          "stopName": "機場空運中心",
+          "fare": 25.1,
+          "fareHoliday": 38.7
+        },
+        {
+          "stopName": "亞洲空運中心",
+          "fare": 25.1,
+          "fareHoliday": 38.7
+        },
+        {
+          "stopName": "赤鱲角南路",
+          "fare": 25.1,
+          "fareHoliday": 38.7
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "東涌站巴士總站",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "富東廣場",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "裕東苑",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "北大嶼山醫院(北行), 逸東邨美逸樓",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "北大嶼山醫院(南行)",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "裕泰苑",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "東涌鄉事委員會",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "上嶺皮",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "下嶺皮",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "黃家圍",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "龍井頭",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "石門甲道",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "十八區墳場",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "東涌坳管理站",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "長沙引水道",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 17.9,
+          "fareHoliday": 28.4
+        },
+        {
+          "stopName": "塘福村",
+          "fare": 10.1,
+          "fareHoliday": 20.6
+        },
+        {
+          "stopName": "塘福海灘",
+          "fare": 10.1,
+          "fareHoliday": 20.6
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 10.1,
+          "fareHoliday": 20.6
+        },
+        {
+          "stopName": "長沙大橋",
+          "fare": 10.1,
+          "fareHoliday": 20.6
+        },
+        {
+          "stopName": "蝶崗",
+          "fare": 7.5,
+          "fareHoliday": 12.1
+        },
+        {
+          "stopName": "麗濱別墅",
+          "fare": 7.5,
+          "fareHoliday": 12.1
+        },
+        {
+          "stopName": "長沙消防局",
+          "fare": 7.5,
+          "fareHoliday": 12.1
+        },
+        {
+          "stopName": "長沙下村",
+          "fare": 7.5,
+          "fareHoliday": 12.1
+        },
+        {
+          "stopName": "長沙警署",
+          "fare": 7.5,
+          "fareHoliday": 12.1
+        },
+        {
+          "stopName": "長沙上村",
+          "fare": 7.5,
+          "fareHoliday": 12.1
+        },
+        {
+          "stopName": "散石灣迴旋處",
+          "fare": 7.5,
+          "fareHoliday": 12.1
+        },
+        {
+          "stopName": "女青年會梁紹榮度假村",
+          "fare": 7.5,
+          "fareHoliday": 12.1
+        },
+        {
+          "stopName": "散石灣村",
+          "fare": 7.5,
+          "fareHoliday": 12.1
+        },
+        {
+          "stopName": "散石灣中蘆",
+          "fare": 7.5,
+          "fareHoliday": 12.1
+        },
+        {
+          "stopName": "羅屋村",
+          "fare": 6.3,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "新圍村",
+          "fare": 6.3,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "老圍村",
+          "fare": 6.3,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "貝澳油站",
+          "fare": 6.3,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "太古職員宿舍",
+          "fare": 6.3,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "南山營地",
+          "fare": 6.3,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "南山三屋村",
+          "fare": 6.3,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "禮智園墳場",
+          "fare": 6.3,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "荔枝園",
+          "fare": 6.3,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "梅窩警署",
+          "fare": 6.3,
+          "fareHoliday": 9.1
+        },
+        {
+          "stopName": "梅窩碼頭",
+          "fare": 0.0,
+          "fareHoliday": 0.0
+        }
+      ]
+    },
+    {
+      "routeId": 108,
+      "routeNo": "X11R",
+      "routeNameC": "東涌世茂喜來登酒店 > 大澳",
+      "stops": [
+        {
+          "stopName": "東涌世茂喜來登酒店",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "大澳",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        }
+      ]
+    },
+    {
+      "routeId": 109,
+      "routeNo": "X11R",
+      "routeNameC": "大澳 > 東涌世茂喜來登酒店",
+      "stops": [
+        {
+          "stopName": "大澳",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "沙咀",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "上長沙泳灘",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "伯公坳",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "東涌消防局",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "東涌纜車站",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        },
+        {
+          "stopName": "東涌世茂喜來登酒店",
+          "fare": 31.5,
+          "fareHoliday": 43.9
+        }
+      ]
+    }
+  ]
+}

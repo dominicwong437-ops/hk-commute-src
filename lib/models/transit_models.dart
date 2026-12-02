@@ -341,6 +341,7 @@ class DbRoute {
   final int jtMin;
   final List<int> stopIndices;
   final List<double> fares;
+  final List<double> holidayFares;
   final String gtfsId;
   /// Compressed operating intervals:
   /// `[dayMask, startMin, endMin]`, `[..., headwayMin]`, or
@@ -360,15 +361,49 @@ class DbRoute {
     required this.jtMin,
     required this.stopIndices,
     required this.fares,
+    this.holidayFares = const [],
     required this.gtfsId,
     this.schedules = const [],
   });
 
-  double fareAtPosition(int pos) {
-    if (fares.isEmpty) return 0.0;
-    if (fares.length == 1) return fares[0];
-    if (pos >= 0 && pos < fares.length) return fares[pos];
-    return fares.first;
+  bool get hasHolidayFares => holidayFares.isNotEmpty;
+
+  static bool isHolidayFareDay(DateTime hkDate, Set<String> holidays) =>
+      _dayBitForDate(hkDate, holidays) == 0;
+
+  bool usesHolidayFareAt(DateTime hkDate, Set<String> holidays) =>
+      holidayFares.isNotEmpty && isHolidayFareDay(hkDate, holidays);
+
+  List<double> activeFaresAt({
+    DateTime? hkTime,
+    Set<String>? holidays,
+  }) {
+    if (holidayFares.isNotEmpty &&
+        hkTime != null &&
+        isHolidayFareDay(hkTime, holidays ?? const <String>{})) {
+      return holidayFares;
+    }
+    return fares;
+  }
+
+  double fullFareAt({
+    DateTime? hkTime,
+    Set<String>? holidays,
+  }) {
+    final active = activeFaresAt(hkTime: hkTime, holidays: holidays);
+    return active.isNotEmpty ? active.first : 0.0;
+  }
+
+  double fareAtPosition(
+    int pos, {
+    DateTime? hkTime,
+    Set<String>? holidays,
+  }) {
+    final active = activeFaresAt(hkTime: hkTime, holidays: holidays);
+    if (active.isEmpty) return 0.0;
+    if (active.length == 1) return active[0];
+    if (pos >= 0 && pos < active.length) return active[pos];
+    return active.first;
   }
 
   Color get badgeColor => mode == TransportMode.mtr
@@ -379,11 +414,17 @@ class DbRoute {
       ? TransportModeX.mtrLineTextColor(routeNo)
       : mode.textColor;
 
-  bool get hasSectionFares {
-    if (mode == TransportMode.mtr || fares.length <= 1) return false;
-    final full = fares.first;
-    return fares.any((f) => f > 0 && f < full - 0.05);
+  bool hasSectionFaresAt({
+    DateTime? hkTime,
+    Set<String>? holidays,
+  }) {
+    final active = activeFaresAt(hkTime: hkTime, holidays: holidays);
+    if (mode == TransportMode.mtr || active.length <= 1) return false;
+    final full = active.first;
+    return active.any((f) => f > 0 && f < full - 0.05);
   }
+
+  bool get hasSectionFares => hasSectionFaresAt();
 
   // Dart weekday: Mon=1..Sat=6, Sun=7 -> bit index: Sun/PH=0, Mon=1..Sat=6
   static int _dayBitForDate(DateTime hkDate, Set<String> holidays) {
@@ -1143,6 +1184,7 @@ class RouteLeg {
   final bool isTightConnection;
   final int? rideMin;
   final int? arriveStopMin;
+  final bool usesHolidayFare;
 
   RouteLeg({
     required this.mode,
@@ -1177,6 +1219,7 @@ class RouteLeg {
     this.isTightConnection = false,
     this.rideMin,
     this.arriveStopMin,
+    this.usesHolidayFare = false,
   }) : fullAdultFare = fullAdultFare ?? adultFare;
 
   RouteLeg copyWith({
@@ -1196,6 +1239,7 @@ class RouteLeg {
     bool? isTightConnection,
     int? rideMin,
     int? arriveStopMin,
+    bool? usesHolidayFare,
   }) {
     return RouteLeg(
       mode: mode,
@@ -1230,6 +1274,7 @@ class RouteLeg {
       isTightConnection: isTightConnection ?? this.isTightConnection,
       rideMin: rideMin ?? this.rideMin,
       arriveStopMin: arriveStopMin ?? this.arriveStopMin,
+      usesHolidayFare: usesHolidayFare ?? this.usesHolidayFare,
     );
   }
 

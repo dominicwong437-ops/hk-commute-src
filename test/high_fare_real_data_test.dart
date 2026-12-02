@@ -1,8 +1,17 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../lib/controllers/planner_controller.dart';
 import '../lib/models/transit_models.dart';
+import '../lib/screens/route_detail_screen.dart';
+import '../lib/services/app_prefs.dart';
 import '../lib/services/route_planner.dart';
 import '../lib/services/transit_database.dart';
 import '../lib/services/zone_service.dart';
+import '../lib/theme/app_theme.dart';
+import '../lib/widgets/route_option_card.dart';
 
 TransitPlace _p(String nameZh, double lat, double lng) => TransitPlace(
       id: nameZh,
@@ -494,6 +503,184 @@ void main() {
 
       expect(offResults, isNotEmpty);
       expect(onResults, isNotEmpty);
+    });
+  });
+
+  group('NLB weekday vs Sunday/PH holiday fares (v10 DB)', () {
+    test('bundled_data_versions.json bumped hk_transit_db.bin to 10', () async {
+      final raw = await rootBundle.loadString('assets/bundled_data_versions.json');
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      expect(decoded['hk_transit_db.bin'], 10);
+    });
+
+    test('Real DB resolves distinct Mon-Sat vs Sun/PH full & section fares for NLB 1, 2, 11', () {
+      final db = TransitDatabase.instance;
+      DbRoute findNlb(String no, String destSub) => db.routes.firstWhere(
+            (r) =>
+                r.opCode == 8 &&
+                r.routeNo == no &&
+                r.hasHolidayFares &&
+                r.destZh.contains(destSub),
+          );
+
+      final r1 = findNlb('1', '大澳');
+      final r2 = findNlb('2', '昂坪');
+      final r11 = findNlb('11', '大澳');
+
+      final monday = DateTime(2026, 6, 1, 10, 0);
+      final sunday = DateTime(2026, 5, 31, 10, 0);
+
+      expect(r1.fullFareAt(hkTime: monday, holidays: db.holidays), closeTo(12.7, 0.1));
+      expect(r1.fullFareAt(hkTime: sunday, holidays: db.holidays), closeTo(21.4, 0.1));
+      expect(r2.fullFareAt(hkTime: monday, holidays: db.holidays), closeTo(20.4, 0.1));
+      expect(r2.fullFareAt(hkTime: sunday, holidays: db.holidays), closeTo(37.0, 0.1));
+      expect(r11.fullFareAt(hkTime: monday, holidays: db.holidays), closeTo(14.0, 0.1));
+      expect(r11.fullFareAt(hkTime: sunday, holidays: db.holidays), closeTo(23.3, 0.1));
+
+      // Section fares exist and holiday section fares exceed weekday section fares
+      expect(r1.hasSectionFaresAt(hkTime: monday, holidays: db.holidays), isTrue);
+      expect(r1.hasSectionFaresAt(hkTime: sunday, holidays: db.holidays), isTrue);
+      final midPos = r1.stopIndices.length ~/ 2;
+      expect(
+        r1.fareAtPosition(midPos, hkTime: sunday, holidays: db.holidays),
+        greaterThan(r1.fareAtPosition(midPos, hkTime: monday, holidays: db.holidays)),
+      );
+
+      // Public holiday on a weekday also triggers holiday fares
+      final phWeekday = DateTime(2026, 1, 1, 10, 0);
+      expect(r1.usesHolidayFareAt(phWeekday, {'20260101'}), isTrue);
+      expect(
+        r1.fullFareAt(hkTime: phWeekday, holidays: {'20260101'}),
+        closeTo(21.4, 0.1),
+      );
+      expect(r1.usesHolidayFareAt(monday, db.holidays), isFalse);
+    });
+
+    test('RoutePlanner resolves NLB 11 Tung Chung -> Tai O weekday vs Sunday fare', () async {
+      final db = TransitDatabase.instance;
+      final r11 = db.routes.firstWhere(
+        (r) => r.opCode == 8 && r.routeNo == '11' && r.hasHolidayFares && r.origZh.contains('東涌'),
+      );
+      final origStop = db.stops[r11.stopIndices.first];
+      final destStop = db.stops[r11.stopIndices.last];
+      final orig = _p(origStop.nameZh, origStop.lat, origStop.lng);
+      final dest = _p(destStop.nameZh, destStop.lat, destStop.lng);
+
+      final mondayOpts = await RoutePlanner.planRoutes(
+        orig,
+        dest,
+        departureTimeHk: DateTime(2026, 6, 1, 10, 0),
+        fetchLiveEta: false,
+      );
+      final sundayOpts = await RoutePlanner.planRoutes(
+        orig,
+        dest,
+        departureTimeHk: DateTime(2026, 5, 31, 10, 0),
+        fetchLiveEta: false,
+      );
+
+      final monLeg = mondayOpts
+          .expand((o) => o.legs)
+          .firstWhere((l) => l.mode == TransportMode.nlb && l.routeNo == '11');
+      final sunLeg = sundayOpts
+          .expand((o) => o.legs)
+          .firstWhere((l) => l.mode == TransportMode.nlb && l.routeNo == '11');
+
+      expect(monLeg.adultFare, closeTo(14.0, 0.1));
+      expect(monLeg.usesHolidayFare, isFalse);
+      expect(sunLeg.adultFare, closeTo(23.3, 0.1));
+      expect(sunLeg.usesHolidayFare, isTrue);
+    });
+
+    testWidgets('RouteDetailScreen and RouteOptionCard show 星期日及公眾假期車費 on Sunday/PH only', (tester) async {
+      final db = TransitDatabase.instance;
+      await tester.runAsync(() async {
+        SharedPreferences.setMockInitialValues({});
+        await AppPrefs.instance.ensureLoaded();
+        await AppPrefs.instance.setEcoDataSaver(true);
+      });
+
+      final r1 = db.routes.firstWhere(
+        (r) => r.opCode == 8 && r.routeNo == '1' && r.hasHolidayFares,
+      );
+
+      // 1) RouteDetailScreen on Monday (no holiday note) vs Sunday (with holiday note & fare)
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: RouteDetailScreen(
+            route: r1,
+            nowHkProvider: () => DateTime(2026, 6, 1, 10, 0),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('星期日及公眾假期車費'), findsNothing);
+      expect(find.text('\$12.7'), findsWidgets);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: RouteDetailScreen(
+            route: r1,
+            nowHkProvider: () => DateTime(2026, 5, 31, 10, 0),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('星期日及公眾假期車費'), findsWidgets);
+      expect(find.text('\$21.4'), findsWidgets);
+
+      // 2) RouteOptionCard + expanded RouteLegTimeline for NLB holiday option
+      final sunDep = DateTime(2026, 5, 31, 10, 0);
+      final leg = RouteLeg(
+        mode: TransportMode.nlb,
+        routeIdx: r1.idx,
+        stopIdx: r1.stopIndices.first,
+        routeNo: r1.routeNo,
+        routeDisplay: '嶼巴 1',
+        fromName: db.stops[r1.stopIndices.first].nameZh,
+        toName: db.stops[r1.stopIndices.last].nameZh,
+        stopsCount: r1.stopIndices.length - 1,
+        durationMin: 40,
+        adultFare: 21.4,
+        fullAdultFare: 21.4,
+        note: '往大澳',
+        usesHolidayFare: true,
+      );
+      final opt = RouteOption(
+        id: 'nlb-1-sun',
+        title: '嶼巴 1',
+        legs: [leg],
+        totalTimeMin: 40,
+        originalAdultFare: 21.4,
+        discountedAdultFare: 21.4,
+      );
+      final ctrl = PlannerController()
+        ..customDepartureHk = sunDep
+        ..toggleExpanded(opt.id);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: RouteOptionCard(
+                route: opt,
+                controller: ctrl,
+                isCheapest: true,
+                isFastest: true,
+                isPrimary: true,
+                onRefreshLiveEta: () {},
+                onPickPlaceForPlanner: (_, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('星期日及公眾假期車費'), findsNWidgets(2));
+      expect(find.textContaining('\$21.4'), findsWidgets);
     });
   });
 }

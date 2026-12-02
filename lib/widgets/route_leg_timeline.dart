@@ -681,10 +681,17 @@ class RouteLegTimeline extends StatelessWidget {
         : (isFerry ? ferryBadge!.text : '${l.mode.label} ${l.routeNo}');
     final String? headerLineName =
         isFerry ? RouteLabel.shortFerryLineName(l) : null;
+    final bool usesHolidayFare = l.usesHolidayFare ||
+        (dbRoute?.usesHolidayFareAt(
+              depTime,
+              TransitDatabase.instance.holidays,
+            ) ??
+            false);
     final dirParts = <String>[
       if (dirLabel != null && dirLabel.isNotEmpty) '往$dirLabel',
       legDurationLabel,
       if (ferryDayNote != null) ferryDayNote,
+      if (usesHolidayFare) '星期日及公眾假期車費',
     ];
     final String dirAndDurationText = dirParts.join(' · ');
 

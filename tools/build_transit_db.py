@@ -472,12 +472,127 @@ def verify_prefix_identity(
         )
 
 
+def _compact_fare_list(fares: list[float]) -> list[float]:
+    if not fares:
+        return []
+    rounded = [round(float(x), 1) for x in fares]
+    if len(set(rounded)) == 1:
+        return [rounded[0]]
+    return rounded
+
+
+def _attach_nlb_holiday_fares(
+    final_routes: list[list[Any]],
+    final_stops: list[list[Any]],
+    nlb_holiday_data: dict[str, Any],
+) -> int:
+    """Attaches additive r[11] holidayFares to op=8 NLB routes from official NLB data."""
+    by_no: dict[str, list[dict[str, Any]]] = {}
+    for entry in nlb_holiday_data.get('routes') or []:
+        rno = str(entry.get('routeNo') or '').strip()
+        stops = entry.get('stops') or []
+        if not rno or not stops:
+            continue
+        if not any(
+            float(s.get('fareHoliday') or 0) > 0.05
+            and abs(float(s.get('fareHoliday') or 0) - float(s.get('fare') or 0)) > 0.05
+            for s in stops
+        ):
+            continue
+        by_no.setdefault(rno, []).append(entry)
+
+    updated = 0
+    for rec in final_routes:
+        if int(rec[0]) != 8:
+            continue
+        rno = str(rec[1]).strip()
+        stop_indices = rec[7]
+        raw_fares = [round(float(x), 1) for x in (rec[8] or [])]
+        if not stop_indices or not raw_fares or max(raw_fares, default=0.0) <= 0.0:
+            continue
+        cands = by_no.get(rno)
+        if not cands:
+            continue
+
+        orig = str(rec[4]).strip()
+        dest = str(rec[5]).strip()
+        db_snames = [
+            str(final_stops[si][1]).strip() if 0 <= si < len(final_stops) else ''
+            for si in stop_indices
+        ]
+        # Expand compacted base fares along stop sequence if length 1
+        wk_fares = (
+            [raw_fares[0]] * len(db_snames)
+            if len(raw_fares) == 1
+            else (
+                raw_fares
+                if len(raw_fares) == len(db_snames)
+                else (raw_fares + [raw_fares[-1]] * (len(db_snames) - len(raw_fares)))[:len(db_snames)]
+            )
+        )
+
+        best_entry = max(
+            cands,
+            key=lambda item: (
+                (100 if len(item['stops']) == len(db_snames) else 0)
+                + (25 if len(str(item.get('routeNameC', '')).split('>')) == 2 and str(item['routeNameC']).split('>')[0].strip()[:2] == orig[:2] else 0)
+                + (25 if len(str(item.get('routeNameC', '')).split('>')) == 2 and str(item['routeNameC']).split('>')[1].strip()[:2] == dest[:2] else 0)
+                + sum(1 for sn in db_snames if sn in {str(s.get('stopName') or '').strip() for s in item['stops']})
+            ),
+        )
+        astops = best_entry['stops']
+        if len(astops) == len(db_snames) and all(
+            db_snames[k][:2] == str(astops[k].get('stopName') or '').strip()[:2]
+            for k in range(len(db_snames))
+        ):
+            hol_fares = [round(float(s.get('fareHoliday') or 0), 1) for s in astops]
+        else:
+            name_wk_to_hol: dict[tuple[str, float], float] = {}
+            wk_to_hol: dict[float, float] = {}
+            name_to_hol: dict[str, float] = {}
+            for s in astops:
+                sn = str(s.get('stopName') or '').strip()
+                wf = round(float(s.get('fare') or 0), 1)
+                hf = round(float(s.get('fareHoliday') or 0), 1)
+                if hf > 0:
+                    name_to_hol.setdefault(sn, hf)
+                    if wf > 0:
+                        name_wk_to_hol[(sn, wf)] = hf
+                        wk_to_hol.setdefault(wf, hf)
+            hol_fares = [
+                name_wk_to_hol.get((sn, wf))
+                or wk_to_hol.get(wf)
+                or name_to_hol.get(sn)
+                or 0.0
+                for sn, wf in zip(db_snames, wk_fares)
+            ]
+
+        if hol_fares and hol_fares[-1] <= 0.0:
+            hol_fares[-1] = hol_fares[0] if wk_fares[-1] > 0.0 else 0.0
+
+        if any(h <= 0.0 for h in hol_fares[:-1]):
+            continue
+        if not any(abs(h - w) > 0.05 for h, w in zip(hol_fares, wk_fares)):
+            continue
+
+        compact_hol = _compact_fare_list(hol_fares)
+        while len(rec) < 11:
+            rec.append([])
+        if len(rec) == 11:
+            rec.append(compact_hol)
+        else:
+            rec[11] = compact_hol
+        updated += 1
+    return updated
+
+
 def build_db(
     hb: dict[str, Any],
     base: dict[str, Any],
     *,
     include_headway: bool = True,
     kaito_data: dict[str, Any] | None = None,
+    nlb_holiday_data: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Builds the index-stable hk_transit_db dict from hkbus JSON + base .bin."""
     base_stops = base['stops']
@@ -841,6 +956,8 @@ def build_db(
             gtfs_id,
             schedules,
         ]
+        if base_skey_match is not None and len(base_skey_match) > 11 and base_skey_match[11]:
+            route_rec.append([float(f) for f in base_skey_match[11]])
         return route_rec, stop_ids
 
     # Keep all base routes at exact original indices; absent/stale routes stay in place
@@ -866,6 +983,8 @@ def build_db(
             str(r[9] or ''),
             scheds,
         ]
+        if len(r) > 11 and r[11]:
+            route_rec.append([float(f) for f in r[11]])
         ordered_routes_tmp.append((route_rec, stop_ids))
 
     # Append brand-new routes in deterministic order after the base prefix
@@ -1022,6 +1141,12 @@ def build_db(
                 stop_masks[idx] or OP_STOP_MASK[10],
             ])
 
+    nlb_holiday_updated = (
+        _attach_nlb_holiday_fares(final_routes, final_stops, nlb_holiday_data)
+        if nlb_holiday_data
+        else 0
+    )
+
     remapped_bbi, unmapped_bbi = remap_kmb_bbi(
         base.get('kmbBbi', {}),
         base_routes,
@@ -1064,6 +1189,7 @@ def build_db(
         'kaito_skipped': kaito_skipped,
         'kaito_refreshed': len(kaito_refreshed_indices),
         'kaito_appended': len(kaito_appended_tmp),
+        'nlb_holiday_updated': nlb_holiday_updated,
         'fallback_a_count': sum(fallback_a_by_op.values()),
         'fallback_b_count': sum(fallback_b_by_op.values()),
         'fallback_c_count': sum(fallback_c_by_op.values()),
@@ -1101,6 +1227,7 @@ def main() -> int:
     parser.add_argument('--hb', default='/tmp/routeFareList.min.json', help='Path to routeFareList.min.json')
     parser.add_argument('--base', default='assets/hk_transit_db.bin', help='Path to current hk_transit_db.bin')
     parser.add_argument('--kaito', default=None, help='Optional curated kaito ferry JSON path')
+    parser.add_argument('--nlb-fares', default=None, help='Optional NLB holiday fares JSON path')
     parser.add_argument('--out', default='/tmp/hk_transit_db.new.bin', help='Output .bin path')
     parser.add_argument('--no-headway', action='store_true', help='Omit iv[3] headwayMin (emit length-3 intervals only)')
     args = parser.parse_args()
@@ -1122,11 +1249,17 @@ def main() -> int:
         if args.kaito
         else None
     )
+    nlb_holiday_data = (
+        json.loads(Path(args.nlb_fares).read_text(encoding='utf-8'))
+        if args.nlb_fares
+        else None
+    )
     out_data, stats = build_db(
         hb,
         base,
         include_headway=not args.no_headway,
         kaito_data=kaito_data,
+        nlb_holiday_data=nlb_holiday_data,
     )
     for skipped_id in stats.get('kaito_skipped') or []:
         print(f'SKIP kaito route (Closed Area permit): {skipped_id}')

@@ -238,6 +238,9 @@ class TransitDatabase {
       final opCode = (r[0] as num).toInt();
       final stopIndices = (r[7] as List<dynamic>).map((e) => (e as num).toInt()).toList();
       final fares = (r[8] as List<dynamic>).map((e) => (e as num).toDouble()).toList();
+      final holidayFares = r.length > 11 && r[11] is List
+          ? (r[11] as List<dynamic>).map((e) => (e as num).toDouble()).toList()
+          : const <double>[];
       final rawSched = r.length > 10 ? (r[10] as List<dynamic>? ?? const []) : const [];
       final schedules = rawSched.map((iv) {
         final row = iv as List<dynamic>;
@@ -274,6 +277,7 @@ class TransitDatabase {
         jtMin: (r[6] as num).toInt(),
         stopIndices: stopIndices,
         fares: fares,
+        holidayFares: holidayFares,
         gtfsId: r[9] as String,
         schedules: schedules,
       );

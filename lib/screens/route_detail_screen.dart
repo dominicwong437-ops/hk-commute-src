@@ -398,7 +398,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       toName: r.destZh,
       stopsCount: 1,
       durationMin: 1,
-      adultFare: r.fareAtPosition(pos),
+      adultFare: r.fareAtPosition(
+        pos,
+        hkTime: widget.nowHkProvider?.call() ?? TransitDatabase.nowHongKong(),
+        holidays: db.holidays,
+      ),
       note: '',
       stopId: s.stopId,
       bound: r.bound,
@@ -430,14 +434,25 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   List<(int displayIdx, String stopName, double fare)> _extractSectionFares(
     DbRoute r,
-    List<({int rawPos, DbStop stop})> displayStops,
-  ) {
-    if (r.mode == TransportMode.mtr || r.fares.length <= 1) return [];
+    List<({int rawPos, DbStop stop})> displayStops, {
+    DateTime? hkTime,
+    Set<String>? holidays,
+  }) {
+    final active = r.activeFaresAt(hkTime: hkTime, holidays: holidays);
+    if (r.mode == TransportMode.mtr || active.length <= 1) return [];
     if (displayStops.isEmpty) return [];
     final out = <(int, String, double)>[];
-    double prev = r.fareAtPosition(displayStops.first.rawPos);
+    double prev = r.fareAtPosition(
+      displayStops.first.rawPos,
+      hkTime: hkTime,
+      holidays: holidays,
+    );
     for (int i = 1; i < displayStops.length; i++) {
-      final f = r.fareAtPosition(displayStops[i].rawPos);
+      final f = r.fareAtPosition(
+        displayStops[i].rawPos,
+        hkTime: hkTime,
+        holidays: holidays,
+      );
       if (f > 0 && f < prev - 0.05) {
         out.add((i, displayStops[i].stop.nameZh, f));
         prev = f;
@@ -537,22 +552,31 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     final bbiItems = _cachedBbiItems;
-    final sectionTiers = _extractSectionFares(r, displayStops);
+    final nowHk = widget.nowHkProvider?.call() ?? TransitDatabase.nowHongKong();
+    final sectionTiers = _extractSectionFares(
+      r,
+      displayStops,
+      hkTime: nowHk,
+      holidays: db.holidays,
+    );
     final sectionStartPositions = {for (final t in sectionTiers) t.$1: t.$3};
     final colorScheme = Theme.of(context).colorScheme;
-    final fullFare = r.fares.isNotEmpty ? r.fares.first : 0.0;
-    final nowHk = widget.nowHkProvider?.call() ?? TransitDatabase.nowHongKong();
+    final fullFare = r.fullFareAt(hkTime: nowHk, holidays: db.holidays);
+    final isHolidayFareActive = r.usesHolidayFareAt(nowHk, db.holidays);
     final isNowRunning = db.isRouteOperating(r, nowHk);
     final statusBanner = r.statusAndScheduleBanner(nowHk, db.holidays);
     final dayNote = RouteLabel.routeDayNote(r);
-    final String headerStatus;
-    if (!r.operatesOnDay(nowHk, db.holidays) && dayNote != null) {
-      headerStatus = '今日無服務 · $dayNote（${r.serviceHoursRange}）';
-    } else if (dayNote != null) {
-      headerStatus = '$statusBanner · $dayNote';
-    } else {
-      headerStatus = statusBanner;
-    }
+    final fareDayNote = isHolidayFareActive ? '星期日及公眾假期車費' : null;
+    final headerParts = <String>[
+      if (!r.operatesOnDay(nowHk, db.holidays) && dayNote != null)
+        '今日無服務 · $dayNote（${r.serviceHoursRange}）'
+      else ...[
+        statusBanner,
+        if (dayNote != null) dayNote,
+      ],
+      if (fareDayNote != null) fareDayNote,
+    ].where((s) => s.isNotEmpty).toList();
+    final headerStatus = headerParts.join(' · ');
 
     final initialView = RouteDetailScreen.resolveInitialMapView(
       points,
@@ -817,7 +841,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                               final isSelected = _selectedStopPos == rawPos;
                               final isBoarding = boardingDisplayIdx == i;
                               final isAlighting = alightingDisplayIdx == i;
-                              final fare = r.fareAtPosition(rawPos);
+                              final fare = r.fareAtPosition(
+                                rawPos,
+                                hkTime: nowHk,
+                                holidays: db.holidays,
+                              );
                               final isSection = r.mode != TransportMode.mtr &&
                                   fullFare > fare + 0.05 &&
                                   fare > 0;
@@ -1114,6 +1142,24 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   '共 ${stops.length} 站',
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
+                if (isHolidayFareActive) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppTokens.of(context).infoBg,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      '星期日及公眾假期車費',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppTokens.of(context).infoInk,
+                      ),
+                    ),
+                  ),
+                ],
                 const Spacer(),
                 if (opposite != null)
                   FilledButton.tonalIcon(
@@ -1175,6 +1221,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       points[i],
                       r,
                       fullFare,
+                      hkTime: nowHk,
                       isBoarding: boardingDisplayIdx == i,
                       isAlighting: alightingDisplayIdx == i,
                       isInitialFocus: focusDisplayIdx == i,
@@ -1526,16 +1573,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     LatLng point,
     DbRoute r,
     double fullFare, {
+    DateTime? hkTime,
     bool isBoarding = false,
     bool isAlighting = false,
     bool isInitialFocus = false,
   }) {
+    final db = TransitDatabase.instance;
     final isSelected = _selectedStopPos == rawPos || isInitialFocus;
-    final fare = r.fareAtPosition(rawPos);
+    final fare = r.fareAtPosition(
+      rawPos,
+      hkTime: hkTime,
+      holidays: db.holidays,
+    );
     final isSection = r.mode != TransportMode.mtr && fullFare > fare + 0.05 && fare > 0;
     final etas = _stopEtas[rawPos];
     final loadingEta = _loadingEtaPos.contains(rawPos);
-    final db = TransitDatabase.instance;
 
     const boardColor = Color(0xFF0D9488);
     const alightColor = Color(0xFF9333EA);
