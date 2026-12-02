@@ -1351,6 +1351,10 @@ class RouteLeg {
   final bool usesHolidayFare;
   /// 1-based boarding stop sequence within [routeIdx] (`1` = terminus/first stop).
   final int? boardStopSeq;
+  final double? fromLat;
+  final double? fromLng;
+  final double? toLat;
+  final double? toLng;
 
   RouteLeg({
     required this.mode,
@@ -1387,7 +1391,14 @@ class RouteLeg {
     this.arriveStopMin,
     this.usesHolidayFare = false,
     this.boardStopSeq,
+    this.fromLat,
+    this.fromLng,
+    this.toLat,
+    this.toLng,
   }) : fullAdultFare = fullAdultFare ?? adultFare;
+
+  bool get hasWalkCoords =>
+      fromLat != null && fromLng != null && toLat != null && toLng != null;
 
   RouteLeg copyWith({
     int? durationMin,
@@ -1444,6 +1455,10 @@ class RouteLeg {
       arriveStopMin: arriveStopMin ?? this.arriveStopMin,
       usesHolidayFare: usesHolidayFare ?? this.usesHolidayFare,
       boardStopSeq: boardStopSeq ?? this.boardStopSeq,
+      fromLat: fromLat,
+      fromLng: fromLng,
+      toLat: toLat,
+      toLng: toLng,
     );
   }
 

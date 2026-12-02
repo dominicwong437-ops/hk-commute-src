@@ -381,6 +381,10 @@ class RoutePlanner {
       walkMin: est.minutes,
       walkMeters: est.walkMeters,
       walkDetailExtra: est.tagSummary,
+      fromLat: fromLat,
+      fromLng: fromLng,
+      toLat: toLat,
+      toLng: toLng,
     );
   }
 
@@ -2243,6 +2247,10 @@ class RoutePlanner {
                 walkDetailExtra: xferWalkLeg.walkDetailExtra,
                 estimatedWaitMin: mtrWaitMin,
                 headwayHint: '港鐵班次',
+                fromLat: xferWalkLeg.fromLat,
+                fromLng: xferWalkLeg.fromLng,
+                toLat: xferWalkLeg.toLat,
+                toLng: xferWalkLeg.toLng,
               ));
               int mtrSegElapsed =
                   legs.fold<int>(0, (s, l) => s + l.durationMin) + wait1Min;
@@ -2564,6 +2572,10 @@ class RoutePlanner {
                 walkDetailExtra: xferWalkLeg.walkDetailExtra,
                 estimatedWaitMin: wait2Min,
                 headwayHint: headwayHint,
+                fromLat: xferWalkLeg.fromLat,
+                fromLng: xferWalkLeg.fromLng,
+                toLat: xferWalkLeg.toLat,
+                toLng: xferWalkLeg.toLng,
               ));
 
               legs.add(RouteLeg(
@@ -2930,6 +2942,10 @@ class RoutePlanner {
                 walkDetailExtra: xferEst.tagSummary,
                 estimatedWaitMin: wait2Min,
                 headwayHint: headwayHint2,
+                fromLat: midStop.lat,
+                fromLng: midStop.lng,
+                toLat: sBoard2.lat,
+                toLng: sBoard2.lng,
               ));
             } else {
               legs.add(RouteLeg(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/transit_models.dart';
 import '../screens/route_detail_screen.dart';
+import '../screens/walk_leg_map_screen.dart';
 import '../services/fare_calculator.dart';
 import '../services/ferry_fare_service.dart';
 import '../services/place_names.dart';
@@ -518,6 +519,7 @@ class RouteLegTimeline extends StatelessWidget {
                       isLegTight: isLegTight,
                     )
                   : _buildWalkOrTransferContent(
+                      context: context,
                       tokens: tokens,
                       l: l,
                       isLegTight: isLegTight,
@@ -530,6 +532,7 @@ class RouteLegTimeline extends StatelessWidget {
   }
 
   Widget _buildWalkOrTransferContent({
+    required BuildContext context,
     required AppPaletteTokens tokens,
     required RouteLeg l,
     required bool isLegTight,
@@ -537,6 +540,19 @@ class RouteLegTimeline extends StatelessWidget {
     final fromClean = _cleanStop(l.fromName);
     final toClean = _cleanStop(l.toName);
     final xferMatch = RegExp(r'^於\s+.+?\s+轉乘往\s+(.+)$').firstMatch(l.note);
+
+    Widget wrapIfTappable(Widget content) {
+      if (!l.hasWalkCoords) return content;
+      return Semantics(
+        button: true,
+        label: '查看步行路線',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => _openWalkLegMap(context, l),
+          child: content,
+        ),
+      );
+    }
 
     if (l.isTransferLeg) {
       final isZeroMin = (l.walkMin ?? l.durationMin) <= 0;
@@ -546,7 +562,7 @@ class RouteLegTimeline extends StatelessWidget {
       final hint = xferMatch != null
           ? '往 ${xferMatch.group(1)!.trim()}'
           : (l.note.isNotEmpty ? l.note : '站內步行轉乘');
-      return Column(
+      return wrapIfTappable(Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -594,7 +610,7 @@ class RouteLegTimeline extends StatelessWidget {
             ],
           ),
         ],
-      );
+      ));
     }
 
     final metersPart = (l.walkMeters != null && l.walkMeters! > 0)
@@ -603,7 +619,7 @@ class RouteLegTimeline extends StatelessWidget {
     final targetPart = toClean.isNotEmpty && toClean != fromClean
         ? ' → $toClean'
         : '';
-    return Column(
+    return wrapIfTappable(Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
@@ -624,7 +640,7 @@ class RouteLegTimeline extends StatelessWidget {
           ),
         ),
       ],
-    );
+    ));
   }
 
   Widget _buildTransitContent({
@@ -1037,6 +1053,16 @@ class RouteLegTimeline extends StatelessWidget {
           boardingStopName: leg.fromName,
           alightingStopName: leg.toName,
         ),
+      ),
+    );
+  }
+
+  void _openWalkLegMap(BuildContext context, RouteLeg leg) {
+    if (!leg.hasWalkCoords) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WalkLegMapScreen(leg: leg),
       ),
     );
   }
