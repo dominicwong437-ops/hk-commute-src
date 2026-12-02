@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import '../models/transit_models.dart';
 import 'remote_data_service.dart';
@@ -141,14 +142,24 @@ class FerryFareService {
   }
 
   Future<void>? _loading;
+  Zone? _loadingZone;
 
   Future<void> ensureLoaded({RemoteDataService? remoteDataService}) {
     if (_loaded) return Future.value();
-    if (_loading != null) return _loading!;
-    _loading = _doLoad(remoteDataService: remoteDataService).whenComplete(() {
-      _loading = null;
+    final curZone = Zone.current;
+    if (_loading != null && identical(_loadingZone, curZone)) {
+      return _loading!;
+    }
+    _loadingZone = curZone;
+    late final Future<void> f;
+    f = _doLoad(remoteDataService: remoteDataService).whenComplete(() {
+      if (identical(_loading, f)) {
+        _loading = null;
+        _loadingZone = null;
+      }
     });
-    return _loading!;
+    _loading = f;
+    return f;
   }
 
   Future<void> _doLoad({RemoteDataService? remoteDataService}) async {

@@ -585,14 +585,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final fareDayNote = isHolidayFareActive ? '星期日及公眾假期車費' : null;
     final headerParts = <String>[
       if (!r.operatesOnDay(nowHk, db.holidays) && dayNote != null)
-        '今日無服務 · $dayNote（${r.serviceHoursRange}）'
-      else ...[
+        '今日無服務 · ${r.serviceHoursRange}'
+      else
         statusBanner,
-        if (dayNote != null) dayNote,
-      ],
       if (fareDayNote != null) fareDayNote,
     ].where((s) => s.isNotEmpty).toList();
     final headerStatus = headerParts.join(' · ');
+    final hasDayNote = dayNote != null && dayNote.isNotEmpty;
 
     final initialView = RouteDetailScreen.resolveInitialMapView(
       points,
@@ -604,7 +603,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       onPointerDown: (_) => _onUserInteraction(),
       child: Scaffold(
       appBar: AppBar(
-        toolbarHeight: 64,
+        toolbarHeight: hasDayNote ? 84 : 64,
         titleSpacing: 0,
         title: Builder(builder: (context) {
           final tokens = AppTokens.of(context);
@@ -739,17 +738,36 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   ),
                   const SizedBox(width: 5),
                   Expanded(
-                    child: Text(
-                      headerStatus,
-                      key: const ValueKey('route_detail_header_status'),
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.25,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                      maxLines: 2,
-                      softWrap: true,
-                      overflow: TextOverflow.ellipsis,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          headerStatus,
+                          key: const ValueKey('route_detail_header_status'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.25,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          maxLines: 3,
+                          softWrap: true,
+                        ),
+                        if (hasDayNote) ...[
+                          const SizedBox(height: 1),
+                          Text(
+                            dayNote,
+                            key: const ValueKey('route_detail_header_day_note'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.25,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            maxLines: 2,
+                            softWrap: true,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ],

@@ -4,7 +4,9 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/route_detail_screen.dart';
+import 'package:hk_transit_app/screens/route_search_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/ferry_fare_service.dart';
 import 'package:hk_transit_app/services/route_label.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:latlong2/latlong.dart';
@@ -35,6 +37,7 @@ void main() {
       await AppPrefs.instance.ensureLoaded();
       await AppPrefs.instance.setEcoDataSaver(true);
       await TransitDatabase.instance.ensureLoaded();
+      await FerryFareService.instance.ensureLoaded();
     });
     addTearDown(() async {
       await tester.runAsync(() => AppPrefs.instance.setEcoDataSaver(false));
@@ -77,6 +80,7 @@ void main() {
       await AppPrefs.instance.ensureLoaded();
       await AppPrefs.instance.setEcoDataSaver(true);
       await TransitDatabase.instance.ensureLoaded();
+      await FerryFareService.instance.ensureLoaded();
     });
     addTearDown(() async {
       await tester.runAsync(() => AppPrefs.instance.setEcoDataSaver(false));
@@ -169,6 +173,7 @@ void main() {
       await TransitDatabase.instance.ensureLoaded();
       await AppPrefs.instance.ensureLoaded();
       await AppPrefs.instance.setEcoDataSaver(true);
+      await FerryFareService.instance.ensureLoaded();
     });
 
     tester.view.physicalSize = const Size(360, 800);
@@ -223,11 +228,15 @@ void main() {
 
       final expectedDayNote = RouteLabel.routeDayNote(r);
       if (expectedDayNote != null) {
-        final statusText = tester.widget<Text>(
-          find.byKey(const ValueKey('route_detail_header_status')),
+        final dayNoteWidget = tester.widget<Text>(
+          find.byKey(const ValueKey('route_detail_header_day_note')),
         );
-        expect(statusText.data, contains(expectedDayNote));
+        expect(dayNoteWidget.data, contains(expectedDayNote));
       }
+      final statusRp = tester.renderObject<RenderParagraph>(
+        find.byKey(const ValueKey('route_detail_header_status')),
+      );
+      expect(statusRp.didExceedMaxLines, isFalse);
     }
   });
 
@@ -287,6 +296,183 @@ void main() {
         rp.didExceedMaxLines,
         isFalse,
         reason: 'Header status truncated at 360dp for ${mode.name} ${route.routeNo}: "${rp.text.toPlainText()}"',
+      );
+    }
+  });
+
+  testWidgets('Item 4: Non-daily day note renders on second line without truncating status in RouteSearchTab, RouteDetailScreen, and per-boat-type ferry rows', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.runAsync(() async {
+      await TransitDatabase.instance.ensureLoaded();
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+      await FerryFareService.instance.ensureLoaded();
+    });
+
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final db = TransitDatabase.instance;
+    final poToi = db.routes.firstWhere(
+      (r) =>
+          (r.origZh.contains('蒲台') || r.destZh.contains('蒲台')) &&
+          RouteLabel.routeDayNote(r) != null,
+    );
+    final tungLung = db.routes.firstWhere(
+      (r) =>
+          (r.origZh.contains('東龍洲') || r.destZh.contains('東龍洲')) &&
+          RouteLabel.routeDayNote(r) != null,
+    );
+    final monFriBus = db.routes.firstWhere(
+      (r) =>
+          (r.mode == TransportMode.kmb || r.mode == TransportMode.ctb) &&
+          r.combinedDayMask == 62,
+    );
+    expect(RouteLabel.routeDayNote(monFriBus), '星期一至五');
+    final dailyBus = db.routes.firstWhere(
+      (r) =>
+          (r.mode == TransportMode.kmb || r.mode == TransportMode.ctb) &&
+          r.combinedDayMask == 127,
+    );
+    expect(RouteLabel.routeDayNote(dailyBus), isNull);
+
+    final testNow = DateTime(2026, 6, 1, 10, 0); // Monday
+
+    for (final r in [poToi, tungLung, monFriBus, dailyBus]) {
+      final expectedNote = RouteLabel.routeDayNote(r);
+
+      // 1) RouteSearchTab header card
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RouteSearchTab(
+              key: ValueKey('search_${r.idx}'),
+              userGpsLocation: null,
+              onPickPlaceForPlanner: (_, _) {},
+              overrideRoutes: [r],
+              overrideStops: db.stops,
+              overrideStopEtas: const {},
+              nowHkProvider: () => testNow,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: 'RouteSearchTab exception on ${r.routeNo}');
+
+      final searchStatusFinder =
+          find.byKey(const ValueKey('route_search_header_status'));
+      expect(searchStatusFinder, findsOneWidget);
+      expect(
+        tester.renderObject<RenderParagraph>(searchStatusFinder).didExceedMaxLines,
+        isFalse,
+        reason: 'RouteSearchTab status truncated on ${r.routeNo}',
+      );
+
+      if (expectedNote != null) {
+        final noteFinder =
+            find.byKey(const ValueKey('route_search_header_day_note'));
+        expect(noteFinder, findsOneWidget);
+        expect(tester.widget<Text>(noteFinder).data, expectedNote);
+        expect(
+          tester.renderObject<RenderParagraph>(noteFinder).didExceedMaxLines,
+          isFalse,
+        );
+      } else {
+        expect(
+          find.byKey(const ValueKey('route_search_header_day_note')),
+          findsNothing,
+        );
+      }
+
+      // 2) RouteDetailScreen AppBar header
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RouteDetailScreen(
+            key: ValueKey('detail_${r.idx}'),
+            route: r,
+            onPickPlaceForPlanner: (_, _) {},
+            nowHkProvider: () => testNow,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull, reason: 'RouteDetailScreen exception on ${r.routeNo}');
+
+      final detailStatusFinder =
+          find.byKey(const ValueKey('route_detail_header_status'));
+      expect(detailStatusFinder, findsOneWidget);
+      expect(
+        tester.renderObject<RenderParagraph>(detailStatusFinder).didExceedMaxLines,
+        isFalse,
+        reason: 'RouteDetailScreen status truncated on ${r.routeNo}',
+      );
+
+      if (expectedNote != null) {
+        final noteFinder =
+            find.byKey(const ValueKey('route_detail_header_day_note'));
+        expect(noteFinder, findsOneWidget);
+        expect(tester.widget<Text>(noteFinder).data, expectedNote);
+        expect(
+          tester.renderObject<RenderParagraph>(noteFinder).didExceedMaxLines,
+          isFalse,
+        );
+      } else {
+        expect(
+          find.byKey(const ValueKey('route_detail_header_day_note')),
+          findsNothing,
+        );
+      }
+    }
+
+    // 3) Per-boat-type differing day patterns (屯門–大澳: Ordinary Sat/Sun/PH vs Fast daily)
+    final tmTaiO = db.routes.firstWhere(
+      (r) =>
+          r.mode == TransportMode.ferry &&
+          r.opCode == 10 &&
+          r.routeNo == '屯門Ｄ泊位-大嶼山大澳海' &&
+          r.bound == 'O',
+    );
+    for (final useDetail in [false, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: useDetail
+              ? RouteDetailScreen(
+                  route: tmTaiO,
+                  onPickPlaceForPlanner: (_, _) {},
+                  nowHkProvider: () => testNow,
+                )
+              : Scaffold(
+                  body: RouteSearchTab(
+                    userGpsLocation: null,
+                    onPickPlaceForPlanner: (_, _) {},
+                    overrideRoutes: [tmTaiO],
+                    overrideStops: db.stops,
+                    overrideStopEtas: const {},
+                    nowHkProvider: () => testNow,
+                  ),
+                ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('ferry_timetable_day_note_Ordinary')))
+            .data,
+        '逢星期六、日及公眾假期',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('ferry_timetable_day_note_Fast')))
+            .data,
+        '每日',
       );
     }
   });
