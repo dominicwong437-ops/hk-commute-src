@@ -158,8 +158,35 @@ class PlaceNames {
     return clean(raw);
   }
 
+  /// Cleans raw `|` alternate-name separators in ferry route/stop display strings
+  /// without mutating underlying DB keys.
+  static String cleanFerryDisplay(String raw) {
+    if (!raw.contains('|')) return raw;
+    if (raw.contains('-')) {
+      return raw.split('-').map(_cleanFerryPipeSegment).join('-');
+    }
+    return _cleanFerryPipeSegment(raw);
+  }
+
+  static String _cleanFerryPipeSegment(String seg) {
+    if (!seg.contains('|')) return seg.trim();
+    final parts = seg
+        .split('|')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '';
+    if (parts.length == 1) return parts.first;
+    final first = parts[0];
+    final second = parts[1];
+    if (second.startsWith(first) && first.length <= 4) {
+      return second;
+    }
+    return first;
+  }
+
   static _PlaceNameEntry _computeFallback(String original) {
-    final cleaned = clean(original);
+    final cleaned = clean(cleanFerryDisplay(original));
     final isCirc = original.contains('循環');
 
     final viaParts = <String>[];

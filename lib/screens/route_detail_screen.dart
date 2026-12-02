@@ -557,20 +557,25 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           children: [
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: r.badgeColor,
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    r.mode == TransportMode.mtr
-                        ? db.routeDisplayName(r)
-                        : '${r.mode.label} ${r.routeNo}',
-                    style: TextStyle(
-                      color: r.badgeTextColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 160),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: r.badgeColor,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      r.mode == TransportMode.mtr
+                          ? db.routeDisplayName(r)
+                          : '${r.mode.label} ${PlaceNames.cleanFerryDisplay(r.routeNo)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: r.badgeTextColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),

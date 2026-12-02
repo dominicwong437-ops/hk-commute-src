@@ -152,7 +152,7 @@ void main() {
     expect(find.text('3 條結果'), findsOneWidget);
     expect(find.text('民光街中環三-大嶼山愉景灣'), findsOneWidget);
     expect(find.text('大嶼山遊艇徑-大嶼山梅窩路'), findsOneWidget);
-    expect(find.text('露坪街坪洲|-大嶼山遊艇徑'), findsOneWidget);
+    expect(find.text('露坪街坪洲-大嶼山遊艇徑'), findsOneWidget);
   });
 
   testWidgets('NLB 37M circular variants stay distinct with stop-count differentiator tags',
@@ -189,5 +189,50 @@ void main() {
     expect(find.text('2 條結果'), findsOneWidget);
     expect(find.text('10 站'), findsOneWidget);
     expect(find.text('12 站'), findsOneWidget);
+  });
+
+  testWidgets('Long ferry route at 360dp cleans pipe names and wraps status without ellipsis',
+      (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final db = TransitDatabase.instance;
+    final potoi = db.routes.firstWhere(
+      (r) => r.opCode == 10 && r.routeNo == '香港仔|香港-蒲台島蒲台',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            key: const ValueKey('ferry_360dp'),
+            userGpsLocation: null,
+            onPickPlaceForPlanner: _noopPick,
+            overrideRoutes: [potoi],
+            overrideStops: db.stops,
+            overrideStopEtas: const {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('|'), findsNothing);
+    expect(find.text('香港仔-蒲台島蒲台'), findsOneWidget);
+    expect(find.text('香港仔海濱公園旁浮躉 → 蒲台島蒲台公眾碼頭'), findsOneWidget);
+
+    final statusFinder = find.textContaining('${potoi.stopIndices.length} 站 ·');
+    expect(statusFinder, findsOneWidget);
+    final statusWidget = tester.widget<Text>(statusFinder);
+    expect(statusWidget.overflow, isNot(TextOverflow.ellipsis));
+    expect(statusWidget.maxLines, 2);
   });
 }

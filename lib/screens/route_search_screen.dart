@@ -1110,8 +1110,11 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       itemBuilder: (context, i) {
         final entry = _resultEntries[i];
         final r = entry.primary;
-        final routeLabel =
-            r.mode == TransportMode.mtr ? db.routeDisplayName(r) : r.routeNo;
+        final isFerry =
+            r.mode == TransportMode.ferry || r.mode == TransportMode.starFerry;
+        final routeLabel = r.mode == TransportMode.mtr
+            ? db.routeDisplayName(r)
+            : (isFerry ? PlaceNames.cleanFerryDisplay(r.routeNo) : r.routeNo);
         final origDisp = PlaceNames.instance.display(r.origZh);
         final destDisp = PlaceNames.instance.display(r.destZh);
         return Material(
@@ -1123,7 +1126,10 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
               child: Row(
                 children: [
                   Container(
-                    constraints: const BoxConstraints(minWidth: 52),
+                    constraints: BoxConstraints(
+                      minWidth: 52,
+                      maxWidth: isFerry ? 116 : 96,
+                    ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 4,
@@ -1135,8 +1141,11 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                     alignment: Alignment.center,
                     child: Text(
                       routeLabel,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: routeLabel.length > 6 ? 12 : 15,
                         fontWeight: FontWeight.w900,
                         color: _routeOperatorFg(r),
                         fontFeatures: const [FontFeature.tabularFigures()],
@@ -1180,12 +1189,12 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                                           TextSpan(text: destDisp),
                                         ],
                                       ),
-                                      maxLines: 1,
+                                      maxLines: isFerry ? 2 : 1,
                                       overflow: TextOverflow.ellipsis,
                                     )
                                   : Text(
                                       '$origDisp → $destDisp',
-                                      maxLines: 1,
+                                      maxLines: isFerry ? 2 : 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 15,
@@ -1323,8 +1332,111 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final dirLabel = r.isCircular ? '循環線' : '往 $destDisp';
     final nowHk = DateTime.now().toUtc().add(const Duration(hours: 8));
     final statusBanner = r.statusAndScheduleBanner(nowHk, db.holidays);
-    final routeLabel =
-        r.mode == TransportMode.mtr ? db.routeDisplayName(r) : r.routeNo;
+    final isFerry =
+        r.mode == TransportMode.ferry || r.mode == TransportMode.starFerry;
+    final routeLabel = r.mode == TransportMode.mtr
+        ? db.routeDisplayName(r)
+        : (isFerry ? PlaceNames.cleanFerryDisplay(r.routeNo) : r.routeNo);
+    final isLongLabel = routeLabel.length > 6;
+
+    Widget buildTitleBlock() {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (r.isCircular)
+            Text.rich(
+              TextSpan(
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: opFg,
+                ),
+                children: [
+                  TextSpan(text: origDisp),
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      child: Icon(
+                        Icons.loop,
+                        size: 17,
+                        color: opFg,
+                      ),
+                    ),
+                  ),
+                  TextSpan(text: destDisp),
+                ],
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            )
+          else
+            Text(
+              '$origDisp → $destDisp',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: opFg,
+              ),
+            ),
+          const SizedBox(height: 2),
+          Text(
+            '${r.mode.label} · $dirLabel',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              color: opFg.withValues(alpha: 0.85),
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            statusBanner.isNotEmpty
+                ? '${displayStops.length} 站 · $statusBanner'
+                : '${displayStops.length} 站',
+            maxLines: isLongLabel ? 2 : 1,
+            overflow: isLongLabel ? null : TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: opFg.withValues(alpha: 0.8),
+            ),
+          ),
+        ],
+      );
+    }
+
+    Widget buildFavButton() {
+      return Semantics(
+        button: true,
+        label: isFav ? AppStrings.removeFavorite : AppStrings.favoriteRoute,
+        child: Tooltip(
+          message: isFav ? AppStrings.removeFavorite : AppStrings.favoriteRoute,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => AppPrefs.instance.toggleFavoriteRoute(r),
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: opFg.withValues(alpha: 0.5),
+                  width: 1,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                isFav ? Icons.star : Icons.star_border,
+                size: 20,
+                color: opFg,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Material(
       color: opBg,
@@ -1343,133 +1455,81 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              if (_resultEntries.length > 1) ...[
-                IconButton(
-                  tooltip: '返回路線列表',
-                  icon: Icon(Icons.arrow_back, size: 20, color: opFg),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
-                  onPressed: () => setState(() => _selectedRoute = null),
-                ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                routeLabel,
-                style: TextStyle(
-                  fontSize: routeLabel.length > 4 ? 26 : 38,
-                  fontWeight: FontWeight.w900,
-                  height: 1.0,
-                  letterSpacing: -1,
-                  color: opFg,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
+          child: isLongLabel
+              ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (r.isCircular)
-                      Text.rich(
-                        TextSpan(
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: opFg,
-                          ),
-                          children: [
-                            TextSpan(text: origDisp),
-                            WidgetSpan(
-                              alignment: PlaceholderAlignment.middle,
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 5),
-                                child: Icon(
-                                  Icons.loop,
-                                  size: 17,
-                                  color: opFg,
-                                ),
-                              ),
+                    Row(
+                      children: [
+                        if (_resultEntries.length > 1) ...[
+                          IconButton(
+                            tooltip: '返回路線列表',
+                            icon: Icon(Icons.arrow_back, size: 20, color: opFg),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 36,
                             ),
-                            TextSpan(text: destDisp),
-                          ],
+                            onPressed: () =>
+                                setState(() => _selectedRoute = null),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Text(
+                            routeLabel,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
+                              height: 1.15,
+                              letterSpacing: -0.5,
+                              color: opFg,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      )
-                    else
-                      Text(
-                        '$origDisp → $destDisp',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: opFg,
-                        ),
+                        const SizedBox(width: 12),
+                        buildFavButton(),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    buildTitleBlock(),
+                  ],
+                )
+              : Row(
+                  children: [
+                    if (_resultEntries.length > 1) ...[
+                      IconButton(
+                        tooltip: '返回路線列表',
+                        icon: Icon(Icons.arrow_back, size: 20, color: opFg),
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 32, minHeight: 36),
+                        onPressed: () => setState(() => _selectedRoute = null),
                       ),
-                    const SizedBox(height: 2),
+                      const SizedBox(width: 6),
+                    ],
                     Text(
-                      '${r.mode.label} · $dirLabel',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      routeLabel,
                       style: TextStyle(
-                        fontSize: 13,
-                        color: opFg.withValues(alpha: 0.85),
+                        fontSize: routeLabel.length > 4 ? 26 : 38,
+                        fontWeight: FontWeight.w900,
+                        height: 1.0,
+                        letterSpacing: -1,
+                        color: opFg,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    const SizedBox(height: 1),
-                    Text(
-                      statusBanner.isNotEmpty
-                          ? '${displayStops.length} 站 · $statusBanner'
-                          : '${displayStops.length} 站',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: opFg.withValues(alpha: 0.8),
-                      ),
-                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: buildTitleBlock()),
+                    const SizedBox(width: 12),
+                    buildFavButton(),
                   ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              Semantics(
-                button: true,
-                label: isFav
-                    ? AppStrings.removeFavorite
-                    : AppStrings.favoriteRoute,
-                child: Tooltip(
-                  message: isFav
-                      ? AppStrings.removeFavorite
-                      : AppStrings.favoriteRoute,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => AppPrefs.instance.toggleFavoriteRoute(r),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: opFg.withValues(alpha: 0.5),
-                          width: 1,
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        isFav ? Icons.star : Icons.star_border,
-                        size: 20,
-                        color: opFg,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -1631,7 +1691,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              entry.stop.nameZh,
+                              PlaceNames.cleanFerryDisplay(entry.stop.nameZh),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
