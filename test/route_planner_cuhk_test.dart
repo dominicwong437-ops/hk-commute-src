@@ -244,4 +244,70 @@ void main() {
       greaterThan(RoutePlanner.perceivedCost(direct)),
     );
   });
+
+  test('pruneSlowTransferRoutes drops transfers not >=8 min faster while preserving mode-filter & ferry exemptions', () {
+    RouteLeg leg(TransportMode mode, String no, int min) => RouteLeg(
+          mode: mode,
+          routeNo: no,
+          routeDisplay: no,
+          fromName: 'A',
+          toName: 'B',
+          stopsCount: 2,
+          durationMin: min,
+          adultFare: 5.0,
+          note: '',
+        );
+
+    final directKmb = RouteOption(
+      id: 'direct-kmb',
+      title: 'KMB direct',
+      legs: [leg(TransportMode.kmb, '72', 30)],
+      totalTimeMin: 30,
+      originalAdultFare: 5.0,
+      discountedAdultFare: 5.0,
+    );
+    final slowXfer = RouteOption(
+      id: 'slow-xfer',
+      title: 'MTR+GMB (-5m)',
+      legs: [leg(TransportMode.mtr, 'EAL', 18), leg(TransportMode.gmb, '814', 7)],
+      totalTimeMin: 25, // only 5 min faster (< 8 min)
+      originalAdultFare: 8.0,
+      discountedAdultFare: 8.0,
+    );
+    final fastXfer = RouteOption(
+      id: 'fast-xfer',
+      title: 'MTR+GMB (-8m)',
+      legs: [leg(TransportMode.mtr, 'EAL', 15), leg(TransportMode.gmb, '814', 7)],
+      totalTimeMin: 22, // exactly 8 min faster
+      originalAdultFare: 8.0,
+      discountedAdultFare: 8.0,
+    );
+    final ferryXfer = RouteOption(
+      id: 'ferry-xfer',
+      title: 'Ferry+Bus',
+      legs: [leg(TransportMode.ferry, 'SF', 35), leg(TransportMode.kmb, '1', 10)],
+      totalTimeMin: 45,
+      originalAdultFare: 20.0,
+      discountedAdultFare: 20.0,
+    );
+
+    final pruned = RoutePlanner.pruneSlowTransferRoutes(
+      [directKmb, slowXfer, fastXfer, ferryXfer],
+    );
+    expect(pruned.map((o) => o.id), ['direct-kmb', 'fast-xfer', 'ferry-xfer']);
+
+    // Mode filter keeps sole GMB option even if not >=8 min faster
+    final keptSoleMode = RoutePlanner.pruneSlowTransferRoutes(
+      [directKmb, slowXfer],
+      enabledModes: {TransportMode.kmb, TransportMode.gmb},
+    );
+    expect(keptSoleMode.map((o) => o.id), ['direct-kmb', 'slow-xfer']);
+
+    // Island-exempt keeps all options
+    final keptExempt = RoutePlanner.pruneSlowTransferRoutes(
+      [directKmb, slowXfer],
+      isExempt: true,
+    );
+    expect(keptExempt.map((o) => o.id), ['direct-kmb', 'slow-xfer']);
+  });
 }

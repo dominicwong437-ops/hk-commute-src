@@ -3157,7 +3157,7 @@ class RoutePlanner {
 
     // F. ENRICH WITH LIVE DATA.GOV.HK ETAs (including merged KMB+CTB joint ETAs!)
     if (!isNowQuery || !fetchLiveEta) {
-      return selected
+      final offline = selected
           .map(
             (opt) => recalculateRouteTimeline(
               opt,
@@ -3166,6 +3166,11 @@ class RoutePlanner {
             ),
           )
           .toList();
+      return pruneSlowTransferRoutes(
+        offline,
+        enabledModes: enabledModes,
+        isExempt: isExempt,
+      );
     }
 
     String legEtaKey(RouteLeg leg) =>
@@ -3240,7 +3245,12 @@ class RoutePlanner {
       return effectiveTotalMin(a).compareTo(effectiveTotalMin(b));
     });
 
-    return mergeDuplicateRouteOptions(enriched).take(maxUiResults).toList();
+    final deduped = mergeDuplicateRouteOptions(enriched);
+    return pruneSlowTransferRoutes(
+      deduped,
+      enabledModes: enabledModes,
+      isExempt: isExempt,
+    ).take(maxUiResults).toList();
   }
 
   static const int kWalkThresholdMin = 10;
@@ -3252,6 +3262,80 @@ class RoutePlanner {
   static const double kSameSystemTransferPenaltyMin = 5.0;
   static const double kCrossModeTransferPenaltyMin = 8.0;
   static const double kFareCostWeight = 1.3;
+  static const int kDominatedTransferMinSavings = 8;
+
+  /// Drops transfer routes (`transfers >= 1`) when a non-ferry direct route
+  /// (`transfers == 0`) exists and the transfer route is not at least
+  /// [kDominatedTransferMinSavings] minutes faster in total time.
+  /// Preserves ferry/island-exempt routes and never drops the sole option for
+  /// any user-selected mode in [enabledModes].
+  static List<RouteOption> pruneSlowTransferRoutes(
+    List<RouteOption> options, {
+    Set<TransportMode>? enabledModes,
+    bool isExempt = false,
+  }) {
+    if (isExempt || options.length <= 1) return options;
+    bool isFerryRoute(RouteOption o) => o.legs.any(
+          (l) =>
+              l.mode == TransportMode.ferry ||
+              l.mode == TransportMode.starFerry,
+        );
+    final directNonFerry =
+        options.where((o) => o.transfers == 0 && !isFerryRoute(o)).toList();
+    if (directNonFerry.isEmpty) return options;
+
+    final bestDirectMin =
+        directNonFerry.map((d) => d.effectiveTotalTimeMin()).reduce(min);
+
+    final activeFilterModes =
+        (enabledModes != null && enabledModes.isNotEmpty)
+            ? enabledModes
+            : const <TransportMode>{};
+    final modeCounts = <TransportMode, int>{};
+    if (activeFilterModes.isNotEmpty) {
+      for (final o in options) {
+        final seenModes = <TransportMode>{};
+        for (final l in o.legs) {
+          if (activeFilterModes.contains(l.mode) && seenModes.add(l.mode)) {
+            modeCounts[l.mode] = (modeCounts[l.mode] ?? 0) + 1;
+          }
+        }
+      }
+    }
+
+    final kept = <RouteOption>[];
+    for (final opt in options) {
+      if (opt.transfers == 0 ||
+          isFerryRoute(opt) ||
+          opt.effectiveTotalTimeMin() <=
+              bestDirectMin - kDominatedTransferMinSavings) {
+        kept.add(opt);
+        continue;
+      }
+      bool isSoleOptionForSelectedMode = false;
+      if (activeFilterModes.isNotEmpty) {
+        final optModes = opt.legs
+            .map((l) => l.mode)
+            .where(activeFilterModes.contains)
+            .toSet();
+        for (final m in optModes) {
+          if ((modeCounts[m] ?? 0) <= 1) {
+            isSoleOptionForSelectedMode = true;
+            break;
+          }
+        }
+        if (!isSoleOptionForSelectedMode) {
+          for (final m in optModes) {
+            modeCounts[m] = (modeCounts[m] ?? 1) - 1;
+          }
+        }
+      }
+      if (isSoleOptionForSelectedMode) {
+        kept.add(opt);
+      }
+    }
+    return kept;
+  }
 
   static String _transitSystemGroup(TransportMode mode) {
     switch (mode) {
