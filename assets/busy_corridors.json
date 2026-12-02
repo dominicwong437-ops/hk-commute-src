@@ -28,13 +28,13 @@
       "id": "7A95C545D0393126",
       "name": "啟隧轉車站-啟福道",
       "corridor": "啟隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "B568727F49CD11A3",
       "name": "啟隧轉車站-啟福道",
       "corridor": "啟隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "BE27F066CF40DF7D",
@@ -70,13 +70,13 @@
       "id": "32F5F33FA68B77D6",
       "name": "城門隧道轉車站",
       "corridor": "城門",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "442D174C28C1A121",
       "name": "城門隧道轉車站",
       "corridor": "城門",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "5FDA47671B5557B3",
@@ -250,7 +250,7 @@
       "id": "30D564180B68ECA8",
       "name": "大老山隧道",
       "corridor": "大老山",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "3114213F8975F536",
@@ -346,7 +346,7 @@
       "id": "E0BAA3364D0CE860",
       "name": "將軍澳隧道轉車站",
       "corridor": "將軍澳",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "4B5144408E60BF11",
