@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/route_search_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/ferry_fare_service.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
 
 void _noopPick(TransitPlace _, bool _) {}
@@ -13,6 +14,7 @@ void main() {
 
   setUpAll(() async {
     await TransitDatabase.instance.ensureLoaded();
+    await FerryFareService.instance.ensureLoaded();
   });
 
   testWidgets('XB2 collapses O/I pair to 1 row with direction toggle and 258D stays 1 row',
@@ -235,6 +237,94 @@ void main() {
     expect(find.text('香港仔海濱公園旁浮躉 → 蒲台島蒲台公眾碼頭'), findsOneWidget);
 
     final statusFinder = find.textContaining('${potoi.stopIndices.length} 站 ·');
+    expect(statusFinder, findsOneWidget);
+    final statusWidget = tester.widget<Text>(statusFinder);
+    expect(statusWidget.overflow, isNot(TextOverflow.ellipsis));
+    expect(statusWidget.maxLines, 2);
+  });
+
+  testWidgets('360dp list renders ferry, kaito, tram, MTR, bus, and minibus with equal badge widths and no overflow',
+      (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+
+    tester.view.physicalSize = const Size(360, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final db = TransitDatabase.instance;
+    final longFerry = db.routes.firstWhere(
+      (r) => r.opCode == 10 && r.gtfsId == '7015' && r.bound == 'O',
+    );
+    final kaitoFerry = db.routes.firstWhere(
+      (r) => r.opCode == 10 && r.gtfsId == '7057' && r.bound == 'O',
+    );
+    final tramRoute = db.routes.firstWhere((r) => r.opCode == 11);
+    final mtrRoute = db.routes.firstWhere(
+      (r) => r.opCode == 2 && r.routeNo == 'EAL',
+    );
+    final busRoute = db.routes.firstWhere(
+      (r) => r.opCode == 0 && r.routeNo == '235',
+    );
+    final gmbRoute = db.routes.firstWhere((r) => r.opCode == 4);
+
+    final sample = [
+      longFerry,
+      kaitoFerry,
+      tramRoute,
+      mtrRoute,
+      busRoute,
+      gmbRoute,
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            key: const ValueKey('all_modes_360dp'),
+            userGpsLocation: null,
+            onPickPlaceForPlanner: _noopPick,
+            overrideRoutes: sample,
+            overrideStops: db.stops,
+            overrideStopEtas: const {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('6 條結果'), findsOneWidget);
+
+    // Every mode badge has identical fixed left width (68dp).
+    final widths = [
+      for (final r in sample)
+        tester.getSize(find.byKey(ValueKey('route_badge_${r.idx}'))).width,
+    ];
+    expect(widths.toSet(), {68.0});
+
+    // Multi-stop ferry (>2 stops) shows first -> last destination cleanly, plus nature tags.
+    expect(find.text('往 新興海傍街長洲'), findsOneWidget);
+    expect(find.text('街渡'), findsWidgets);
+    expect(find.text('普通渡輪'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('route_badge_${tramRoute.idx}')),
+        matching: find.text('電車'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('EAL'), findsOneWidget);
+
+    // Tap kaito row and confirm header status line wraps without ellipsis at 360dp.
+    await tester.tap(find.byKey(ValueKey('route_badge_${kaitoFerry.idx}')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final statusFinder =
+        find.textContaining('${kaitoFerry.stopIndices.length} 站 ·');
     expect(statusFinder, findsOneWidget);
     final statusWidget = tester.widget<Text>(statusFinder);
     expect(statusWidget.overflow, isNot(TextOverflow.ellipsis));

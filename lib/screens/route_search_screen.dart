@@ -1097,6 +1097,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
               child: Row(
                 children: [
                   Container(
+                    key: ValueKey('route_badge_${r.idx}'),
                     width: 68,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,
