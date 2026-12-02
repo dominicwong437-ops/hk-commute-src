@@ -1,133 +1,778 @@
 {
   "v": 1,
-  "corridors": [
+  "operators": [
+    0,
+    1,
+    5
+  ],
+  "peakPenaltyMin": 3.0,
+  "offPeakPenaltyMin": 0.0,
+  "morning": {
+    "start": "07:00",
+    "end": "09:00",
+    "directionRule": "toCity"
+  },
+  "evening": {
+    "start": "18:00",
+    "end": "20:00",
+    "directionRule": "both"
+  },
+  "stops": [
     {
-      "name": "紅磡海底隧道",
-      "operators": [
-        0,
-        1,
-        5
-      ],
-      "stopIds": [
-        "001475",
-        "001476",
-        "032C7D86DF9ED3AC",
-        "06C9926B2E2B304F",
-        "11B2034DDF30617A",
-        "153D32217234A0F0",
-        "4D3CBBDB95447F2E",
-        "5029C93BB80545B1",
-        "6418176FB389E363",
-        "6DD60A482B4CDAF6",
-        "6EDDBD4E965874D7",
-        "79AFB35F9DBD485A",
-        "C160C8F46BBBEF99",
-        "C564EDC91AFD7D04",
-        "E3825DF066FCABC4"
-      ],
-      "peakPenaltyMin": 3.0,
-      "offPeakPenaltyMin": 0.0
+      "id": "416B7606A9A5FEEB",
+      "name": "啟隧轉車站 - 啟成街",
+      "corridor": "啟隧",
+      "toCity": false
     },
     {
+      "id": "7A95C545D0393126",
+      "name": "啟隧轉車站-啟福道",
+      "corridor": "啟隧",
+      "toCity": false
+    },
+    {
+      "id": "B568727F49CD11A3",
+      "name": "啟隧轉車站-啟福道",
+      "corridor": "啟隧",
+      "toCity": false
+    },
+    {
+      "id": "BE27F066CF40DF7D",
+      "name": "啟隧轉車站-啟福道",
+      "corridor": "啟隧",
+      "toCity": false
+    },
+    {
+      "id": "F90ED764C7A95649",
+      "name": "啟隧轉車站 - 宏展街",
+      "corridor": "啟隧",
+      "toCity": false
+    },
+    {
+      "id": "09B4297CB90AF3EC",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "0E61C7B5C90B8CAF",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "26D2833891C00F40",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "32F5F33FA68B77D6",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "442D174C28C1A121",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "5FDA47671B5557B3",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "620E14F31DA31490",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "81B719F7DC3F0FAD",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "9E8E99C5BB698AC2",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "C27FCAD44F743B0B",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "C8276DF869656712",
+      "name": "城門隧道轉車站",
+      "corridor": "城門",
+      "toCity": false
+    },
+    {
+      "id": "001972",
+      "name": "大欖隧道巴士轉乘站",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "001973",
+      "name": "大欖隧道巴士轉乘站",
+      "corridor": "大欖",
+      "toCity": true
+    },
+    {
+      "id": "0D7A1D0AECA1D999",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "0E129862160C8DAD",
+      "name": "八鄉路總站 (大欖隧道轉車站)",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "131A8DDFC3837AD7",
+      "name": "八鄉路總站 (大欖隧道轉車站)",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "189AC37A164008A6",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "211D93217331B040",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": true
+    },
+    {
+      "id": "34AD4356DEF0E0BD",
+      "name": "八鄉路總站 (大欖隧道轉車站)",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "3ECEF3B735084236",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": true
+    },
+    {
+      "id": "447C1D79A10C83E2",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": true
+    },
+    {
+      "id": "52241C2AEB38627B",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "5CB4727570240308",
+      "name": "八鄉路總站 (大欖隧道轉車站)",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "643D73028E9E8490",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "7E2E1F1269E520DE",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": true
+    },
+    {
+      "id": "878E5C4AF6C4B0D4",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": true
+    },
+    {
+      "id": "D127A33746CCDB16",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": true
+    },
+    {
+      "id": "E16B85415973C1A2",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "E3B0A57678CFD140",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "E481F7170B1F6FC3",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "E55FA660A59AB64A",
+      "name": "大欖隧道轉車站",
+      "corridor": "大欖",
+      "toCity": false
+    },
+    {
+      "id": "001985",
+      "name": "大老山隧道巴士轉乘站",
+      "corridor": "大老山",
+      "toCity": false
+    },
+    {
+      "id": "001986",
+      "name": "大老山隧道巴士轉乘站",
+      "corridor": "大老山",
+      "toCity": false
+    },
+    {
+      "id": "30D564180B68ECA8",
+      "name": "大老山隧道",
+      "corridor": "大老山",
+      "toCity": false
+    },
+    {
+      "id": "3114213F8975F536",
+      "name": "大老山隧道",
+      "corridor": "大老山",
+      "toCity": true
+    },
+    {
+      "id": "7BFC2AE979358DA7",
+      "name": "大老山隧道",
+      "corridor": "大老山",
+      "toCity": false
+    },
+    {
+      "id": "9274EF6791CA3ED8",
+      "name": "大老山隧道",
+      "corridor": "大老山",
+      "toCity": false
+    },
+    {
+      "id": "9961C7ED914E87DD",
+      "name": "大老山隧道",
+      "corridor": "大老山",
+      "toCity": false
+    },
+    {
+      "id": "C57C924EEB5463E5",
+      "name": "大老山隧道",
+      "corridor": "大老山",
+      "toCity": false
+    },
+    {
+      "id": "FFBEBD7068E01EA4",
+      "name": "大老山隧道",
+      "corridor": "大老山",
+      "toCity": true
+    },
+    {
+      "id": "0E8140AF4317BDAE",
+      "name": "將藍隧道轉車站",
+      "corridor": "將藍",
+      "toCity": false
+    },
+    {
+      "id": "E721A2E3853D636D",
+      "name": "將藍隧道轉車站",
+      "corridor": "將藍",
+      "toCity": false
+    },
+    {
+      "id": "003589",
+      "name": "將軍澳隧道巴士轉乘站",
+      "corridor": "將軍澳",
+      "toCity": false
+    },
+    {
+      "id": "003595",
+      "name": "將軍澳隧道巴士轉乘站",
+      "corridor": "將軍澳",
+      "toCity": false
+    },
+    {
+      "id": "3EB5320C2212F52F",
+      "name": "將軍澳隧道轉車站",
+      "corridor": "將軍澳",
+      "toCity": false
+    },
+    {
+      "id": "5BEC0CCDD7EE4A8C",
+      "name": "將軍澳隧道轉車站",
+      "corridor": "將軍澳",
+      "toCity": true
+    },
+    {
+      "id": "9762FC524B26C4A7",
+      "name": "將軍澳隧道轉車站",
+      "corridor": "將軍澳",
+      "toCity": true
+    },
+    {
+      "id": "97D1981DE7ECBCE7",
+      "name": "將軍澳隧道轉車站",
+      "corridor": "將軍澳",
+      "toCity": false
+    },
+    {
+      "id": "9ACC26CD04287102",
+      "name": "將軍澳隧道轉車站",
+      "corridor": "將軍澳",
+      "toCity": false
+    },
+    {
+      "id": "E0BAA3364D0CE860",
+      "name": "將軍澳隧道轉車站",
+      "corridor": "將軍澳",
+      "toCity": false
+    },
+    {
+      "id": "4B5144408E60BF11",
+      "name": "屯門赤鱲角隧道轉車站",
+      "corridor": "屯赤",
+      "toCity": false
+    },
+    {
+      "id": "4F3D6BA55D5FFFE1",
+      "name": "屯門赤鱲角隧道轉車站",
+      "corridor": "屯赤",
+      "toCity": false
+    },
+    {
+      "id": "003358",
+      "name": "屯門公路巴士轉乘站, 屯門公路",
+      "corridor": "屯門公路",
+      "toCity": true
+    },
+    {
+      "id": "003359",
+      "name": "屯門公路巴士轉乘站(上層), 屯門公路",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "003363",
+      "name": "屯門公路巴士轉乘站, 青山公路",
+      "corridor": "屯門公路",
+      "toCity": true
+    },
+    {
+      "id": "003364",
+      "name": "屯門公路巴士轉乘站(下層), 青山公路",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "0269A1F9D98C737E",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "0CF05B00D82FECB2",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "18C9D0216996D75A",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "1D5D89F395EA4948",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "212BFF5737D0116C",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "21FC719DAF5F9D28",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": true
+    },
+    {
+      "id": "2560149CE75EABA0",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "2B3A6C000BB085CD",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "376C4835851621D4",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": true
+    },
+    {
+      "id": "47FF0EDCD6926932",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "620557B9486BE4BF",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": true
+    },
+    {
+      "id": "6437BDE588337654",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": true
+    },
+    {
+      "id": "70E8546DD7753FEF",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "846872B8B3E76E7D",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": true
+    },
+    {
+      "id": "872110C8ADA14DA1",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "88229183EDC0B6E9",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "A8B22902BD665766",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "ACB5FEA2BF9FC5AD",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": true
+    },
+    {
+      "id": "BF8EAED2AF086669",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "C1590716F6FABC50",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "CA6AB8446B694566",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": true
+    },
+    {
+      "id": "DB516EC0B8DAF046",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "DFE346B2C7332BC0",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "F80DF64ABE690251",
+      "name": "屯門公路轉車站",
+      "corridor": "屯門公路",
+      "toCity": false
+    },
+    {
+      "id": "001463",
+      "name": "東區海底隧道巴士轉乘站",
+      "corridor": "東隧",
+      "toCity": false
+    },
+    {
+      "id": "001464",
+      "name": "東區海底隧道巴士轉乘站",
+      "corridor": "東隧",
+      "toCity": false
+    },
+    {
+      "id": "9535298A652873DB",
+      "name": "東隧轉車站",
+      "corridor": "東隧",
+      "toCity": true
+    },
+    {
+      "id": "991E47DBD416B908",
+      "name": "東隧轉車站",
+      "corridor": "東隧",
+      "toCity": false
+    },
+    {
+      "id": "D678B3364437D16B",
+      "name": "東隧轉車站",
+      "corridor": "東隧",
+      "toCity": false
+    },
+    {
+      "id": "DBF0C952CAA654B5",
+      "name": "東隧轉車站",
+      "corridor": "東隧",
+      "toCity": true
+    },
+    {
+      "id": "E0558D2901ECC032",
+      "name": "東隧轉車站",
+      "corridor": "東隧",
+      "toCity": true
+    },
+    {
+      "id": "45D0CFA28B3FEFE5",
       "name": "獅子山隧道",
-      "operators": [
-        0,
-        1,
-        5
-      ],
-      "stopIds": [
-        "003899",
-        "20001516",
-        "20002198",
-        "20015717",
-        "20015738",
-        "20017333",
-        "45D0CFA28B3FEFE5",
-        "E34E3D48842C9B66"
-      ],
-      "peakPenaltyMin": 3.0,
-      "offPeakPenaltyMin": 0.0
+      "corridor": "獅隧",
+      "toCity": false
     },
     {
-      "name": "屯門公路",
-      "operators": [
-        0,
-        1,
-        5
-      ],
-      "stopIds": [
-        "003358",
-        "003359",
-        "003363",
-        "003364",
-        "0269A1F9D98C737E",
-        "0CF05B00D82FECB2",
-        "18C9D0216996D75A",
-        "1D5D89F395EA4948",
-        "212BFF5737D0116C",
-        "21FC719DAF5F9D28",
-        "2560149CE75EABA0",
-        "2B3A6C000BB085CD",
-        "376C4835851621D4",
-        "47FF0EDCD6926932",
-        "620557B9486BE4BF",
-        "6437BDE588337654",
-        "64FC3B939BC09903",
-        "70E8546DD7753FEF",
-        "846872B8B3E76E7D",
-        "872110C8ADA14DA1",
-        "88229183EDC0B6E9",
-        "A8B22902BD665766",
-        "ACB5FEA2BF9FC5AD",
-        "BF8EAED2AF086669",
-        "C1590716F6FABC50",
-        "CA6AB8446B694566",
-        "DB516EC0B8DAF046",
-        "DFE346B2C7332BC0",
-        "F80DF64ABE690251"
-      ],
-      "peakPenaltyMin": 3.0,
-      "offPeakPenaltyMin": 0.0
+      "id": "E34E3D48842C9B66",
+      "name": "獅子山隧道",
+      "corridor": "獅隧",
+      "toCity": true
     },
     {
-      "name": "龍翔道",
-      "operators": [
-        0,
-        1,
-        5
-      ],
-      "stopIds": [
-        "001523",
-        "001524",
-        "001525",
-        "001688",
-        "001690",
-        "001695",
-        "001697",
-        "001724",
-        "001725",
-        "001734",
-        "001761",
-        "001765",
-        "001766",
-        "001767",
-        "20000785",
-        "20000980",
-        "20000985",
-        "20001119",
-        "20002188",
-        "20002193",
-        "20002194",
-        "20002195",
-        "20002196",
-        "20002197",
-        "20003318",
-        "20012492",
-        "20013561",
-        "EA3C8544DF22AC4E"
-      ],
-      "peakPenaltyMin": 3.0,
-      "offPeakPenaltyMin": 0.0
+      "id": "001475",
+      "name": "海底隧道巴士轉乘站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "001476",
+      "name": "海底隧道巴士轉乘站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "032C7D86DF9ED3AC",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "06C9926B2E2B304F",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "11B2034DDF30617A",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "153D32217234A0F0",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "4D3CBBDB95447F2E",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "5029C93BB80545B1",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "6418176FB389E363",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "6DD60A482B4CDAF6",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "6EDDBD4E965874D7",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "79AFB35F9DBD485A",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "C160C8F46BBBEF99",
+      "name": "紅隧轉車站 - 紅磡站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "C564EDC91AFD7D04",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "E3825DF066FCABC4",
+      "name": "紅隧轉車站",
+      "corridor": "紅隧",
+      "toCity": false
+    },
+    {
+      "id": "001628",
+      "name": "西區海底隧道巴士轉乘站",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "001629",
+      "name": "西區海底隧道巴士轉乘站",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "0F5CEC693FD6EB66",
+      "name": "西隧轉車站",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "31072508CEF942C6",
+      "name": "西隧轉車站 - 雅翔道",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "3CA62A3B1C8415D0",
+      "name": "西隧轉車站",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "466111DE1A3E4656",
+      "name": "西隧轉車站",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "72F743E4D464E498",
+      "name": "西隧轉車站",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "7C99CFD0D8908BE7",
+      "name": "西隧轉車站",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "AD97EA183A25102C",
+      "name": "西隧轉車站",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "DEBD2B9A856C0B1F",
+      "name": "西隧轉車站",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "E18D73287340B634",
+      "name": "西隧轉車站",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "FB9FA7AAA17E9E9D",
+      "name": "西隧轉車站 - 雅翔道",
+      "corridor": "西隧",
+      "toCity": false
+    },
+    {
+      "id": "003968",
+      "name": "香港仔隧道巴士轉乘站",
+      "corridor": "香港仔",
+      "toCity": false
+    },
+    {
+      "id": "003969",
+      "name": "香港仔隧道巴士轉乘站",
+      "corridor": "香港仔",
+      "toCity": false
+    },
+    {
+      "id": "3F463A541D165B44",
+      "name": "香港仔隧道",
+      "corridor": "香港仔",
+      "toCity": false
+    },
+    {
+      "id": "A2ED007C8CD070A0",
+      "name": "香港仔隧道",
+      "corridor": "香港仔",
+      "toCity": false
+    },
+    {
+      "id": "E0C452A539D57317",
+      "name": "香港仔隧道",
+      "corridor": "香港仔",
+      "toCity": false
     }
   ]
 }

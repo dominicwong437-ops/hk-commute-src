@@ -167,61 +167,83 @@ void main() {
     expect(copied.boardStopSeq, 3);
   });
 
-  test('busy_corridors.json penalizes KMB/CTB mid-route peak (+3), off-peak/first/non-corridor/holiday (+0), GMB unaffected', () {
-    const corridorStop = '001475'; // 海底隧道巴士轉乘站
-    const tmlStop = '003358'; // 屯門公路巴士轉乘站
+  test('busy_corridors.json applies morning toCity (+3) vs non-toCity (+0), evening both (+3), off-peak/first/holiday/unlisted (+0), GMB unaffected', () {
+    const toCityStop = 'E34E3D48842C9B66'; // 獅子山隧道 (toCity: true)
+    const tmlToCityStop = '003358'; // 屯門公路巴士轉乘站 (toCity: true)
+    const nonToCityStop = '001475'; // 海底隧道巴士轉乘站 (toCity: false)
     const otherStop = 'NON_CORRIDOR_STOP';
-    final tuePeak = DateTime(2026, 12, 8, 8, 0);
-    final tueOffPeak = DateTime(2026, 12, 8, 12, 0);
+    final tueMorning = DateTime(2026, 12, 8, 8, 0);
+    final tueEvening = DateTime(2026, 12, 8, 18, 30);
+    final tueNoon = DateTime(2026, 12, 8, 12, 0);
     final phWeekday = DateTime(2026, 12, 1, 8, 0);
 
     // Direct ZoneService checks
-    expect(ZoneService.instance.busyCorridorPenaltyFor(corridorStop, 0, tuePeak, holidays: holidaySet), 3.0);
-    expect(ZoneService.instance.busyCorridorPenaltyFor(tmlStop, 5, tuePeak, holidays: holidaySet), 3.0);
-    expect(ZoneService.instance.busyCorridorPenaltyFor(corridorStop, 0, tueOffPeak, holidays: holidaySet), 0.0);
-    expect(ZoneService.instance.busyCorridorPenaltyFor(corridorStop, 0, phWeekday, holidays: holidaySet), 0.0);
-    expect(ZoneService.instance.busyCorridorPenaltyFor(corridorStop, 4, tuePeak, holidays: holidaySet), 0.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(toCityStop, 0, tueMorning, holidays: holidaySet), 3.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(tmlToCityStop, 5, tueMorning, holidays: holidaySet), 3.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(nonToCityStop, 0, tueMorning, holidays: holidaySet), 0.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(toCityStop, 0, tueEvening, holidays: holidaySet), 3.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(nonToCityStop, 0, tueEvening, holidays: holidaySet), 3.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(toCityStop, 0, tueNoon, holidays: holidaySet), 0.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(toCityStop, 0, phWeekday, holidays: holidaySet), 0.0);
+    expect(ZoneService.instance.busyCorridorPenaltyFor(toCityStop, 4, tueMorning, holidays: holidaySet), 0.0);
 
-    final kmbFirst = _buildOption(mode: TransportMode.kmb, boardStopSeq: 1, stopId: corridorStop);
-    final kmbMidCorridor = _buildOption(mode: TransportMode.kmb, boardStopSeq: 3, stopId: corridorStop);
-    final kmbMidOther = _buildOption(mode: TransportMode.kmb, boardStopSeq: 3, stopId: otherStop);
-    final ctbJointMid = _buildOption(mode: TransportMode.kmbCtb, boardStopSeq: 2, stopId: corridorStop);
-    final ctbFirst = _buildOption(mode: TransportMode.kmbCtb, boardStopSeq: 1, stopId: corridorStop);
+    final kmbFirst = _buildOption(mode: TransportMode.kmb, boardStopSeq: 1, stopId: toCityStop);
+    final kmbToCityMid = _buildOption(mode: TransportMode.kmb, boardStopSeq: 3, stopId: toCityStop);
+    final kmbNonToCityMid = _buildOption(mode: TransportMode.kmb, boardStopSeq: 3, stopId: nonToCityStop);
+    final kmbNonToCityFirst = _buildOption(mode: TransportMode.kmb, boardStopSeq: 1, stopId: nonToCityStop);
+    final kmbUnlistedMid = _buildOption(mode: TransportMode.kmb, boardStopSeq: 3, stopId: otherStop);
+    final jointToCityMid = _buildOption(mode: TransportMode.kmbCtb, boardStopSeq: 2, stopId: tmlToCityStop);
+    final jointToCityFirst = _buildOption(mode: TransportMode.kmbCtb, boardStopSeq: 1, stopId: tmlToCityStop);
 
-    final baseKmb = RoutePlanner.perceivedCost(kmbFirst, departureTimeHk: tuePeak, holidays: holidaySet);
-    // Peak weekday mid-route corridor -> +3
+    final baseMorning = RoutePlanner.perceivedCost(kmbFirst, departureTimeHk: tueMorning, holidays: holidaySet);
+    // Tue 08:00 toCity stop -> +3 (KMB & joint kmbCtb)
     expect(
-      RoutePlanner.perceivedCost(kmbMidCorridor, departureTimeHk: tuePeak, holidays: holidaySet) - baseKmb,
+      RoutePlanner.perceivedCost(kmbToCityMid, departureTimeHk: tueMorning, holidays: holidaySet) - baseMorning,
       closeTo(3.0, 1e-9),
     );
     expect(
-      RoutePlanner.perceivedCost(ctbJointMid, departureTimeHk: tuePeak, holidays: holidaySet) -
-          RoutePlanner.perceivedCost(ctbFirst, departureTimeHk: tuePeak, holidays: holidaySet),
+      RoutePlanner.perceivedCost(jointToCityMid, departureTimeHk: tueMorning, holidays: holidaySet) -
+          RoutePlanner.perceivedCost(jointToCityFirst, departureTimeHk: tueMorning, holidays: holidaySet),
       closeTo(3.0, 1e-9),
     );
-    // Non-corridor stop -> +0
+    // Tue 08:00 non-toCity stop -> 0
     expect(
-      RoutePlanner.perceivedCost(kmbMidOther, departureTimeHk: tuePeak, holidays: holidaySet) - baseKmb,
+      RoutePlanner.perceivedCost(kmbNonToCityMid, departureTimeHk: tueMorning, holidays: holidaySet) -
+          RoutePlanner.perceivedCost(kmbNonToCityFirst, departureTimeHk: tueMorning, holidays: holidaySet),
       closeTo(0.0, 1e-9),
     );
-    // Off-peak -> +0
+    // Tue 18:30 any listed stop -> +3 (both flags)
     expect(
-      RoutePlanner.perceivedCost(kmbMidCorridor, departureTimeHk: tueOffPeak, holidays: holidaySet) -
-          RoutePlanner.perceivedCost(kmbFirst, departureTimeHk: tueOffPeak, holidays: holidaySet),
+      RoutePlanner.perceivedCost(kmbToCityMid, departureTimeHk: tueEvening, holidays: holidaySet) -
+          RoutePlanner.perceivedCost(kmbFirst, departureTimeHk: tueEvening, holidays: holidaySet),
+      closeTo(3.0, 1e-9),
+    );
+    expect(
+      RoutePlanner.perceivedCost(kmbNonToCityMid, departureTimeHk: tueEvening, holidays: holidaySet) -
+          RoutePlanner.perceivedCost(kmbNonToCityFirst, departureTimeHk: tueEvening, holidays: holidaySet),
+      closeTo(3.0, 1e-9),
+    );
+    // Tue 12:00 -> 0; first-stop boarding -> 0; unlisted stop -> 0; holiday 08:00 -> 0
+    expect(
+      RoutePlanner.perceivedCost(kmbToCityMid, departureTimeHk: tueNoon, holidays: holidaySet) -
+          RoutePlanner.perceivedCost(kmbFirst, departureTimeHk: tueNoon, holidays: holidaySet),
       closeTo(0.0, 1e-9),
     );
-    // Holiday weekday 08:00 -> +0
     expect(
-      RoutePlanner.perceivedCost(kmbMidCorridor, departureTimeHk: phWeekday, holidays: holidaySet) -
+      RoutePlanner.perceivedCost(kmbUnlistedMid, departureTimeHk: tueMorning, holidays: holidaySet) - baseMorning,
+      closeTo(0.0, 1e-9),
+    );
+    expect(
+      RoutePlanner.perceivedCost(kmbToCityMid, departureTimeHk: phWeekday, holidays: holidaySet) -
           RoutePlanner.perceivedCost(kmbFirst, departureTimeHk: phWeekday, holidays: holidaySet),
       closeTo(0.0, 1e-9),
     );
-    // GMB at a corridor stopId does NOT stack with busy_corridors (only GMB penalty +5)
-    final gmbFirst = _buildOption(mode: TransportMode.gmb, boardStopSeq: 1, stopId: corridorStop);
-    final gmbMidCorridor = _buildOption(mode: TransportMode.gmb, boardStopSeq: 2, stopId: corridorStop);
+    // GMB unaffected by busy corridors (only GMB penalty +5 at peak)
+    final gmbFirst = _buildOption(mode: TransportMode.gmb, boardStopSeq: 1, stopId: toCityStop);
+    final gmbMidCorridor = _buildOption(mode: TransportMode.gmb, boardStopSeq: 2, stopId: toCityStop);
     expect(
-      RoutePlanner.perceivedCost(gmbMidCorridor, departureTimeHk: tuePeak, holidays: holidaySet) -
-          RoutePlanner.perceivedCost(gmbFirst, departureTimeHk: tuePeak, holidays: holidaySet),
+      RoutePlanner.perceivedCost(gmbMidCorridor, departureTimeHk: tueMorning, holidays: holidaySet) -
+          RoutePlanner.perceivedCost(gmbFirst, departureTimeHk: tueMorning, holidays: holidaySet),
       closeTo(5.0, 1e-9),
     );
   });
