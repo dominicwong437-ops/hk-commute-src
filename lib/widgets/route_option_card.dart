@@ -953,28 +953,30 @@ class RouteOptionCard extends StatelessWidget {
       height: 1.0,
     );
 
-    String primaryText;
-    String? richSuffix;
-    String? shortFallback;
-    String belowLabel;
-
+    final String baseLabel;
+    String? shortBase;
     if (leg.mode == TransportMode.mtr) {
-      primaryText = leg.routeDisplay;
-      shortFallback = _shortMtrName(leg);
-      belowLabel = leg.routeDisplay.isNotEmpty ? leg.routeDisplay : shortFallback;
+      baseLabel = leg.routeDisplay.isNotEmpty ? leg.routeDisplay : leg.routeNo;
+      shortBase = _shortMtrName(leg);
     } else if (leg.mode == TransportMode.ferry ||
         leg.mode == TransportMode.starFerry) {
-      final lineName = shortFerryLineName(leg);
-      primaryText = '$lineName $minutes 分鐘';
-      shortFallback = lineName;
-      belowLabel = primaryText;
+      baseLabel = shortFerryLineName(leg);
     } else {
-      primaryText = leg.routeNo;
-      belowLabel = '${leg.mode.label} ${leg.routeNo}';
-      if (isDirectSingle) {
-        richSuffix = ' ${leg.mode.label} · 直達';
-      }
+      baseLabel = leg.routeNo;
     }
+
+    final primaryText = '$baseLabel $minutes 分鐘';
+    final shortFallback = (shortBase != null && shortBase != baseLabel)
+        ? '$shortBase $minutes 分鐘'
+        : '$minutes 分鐘';
+    final belowLabel = primaryText;
+    final String? richSuffix =
+        (isDirectSingle &&
+                leg.mode != TransportMode.mtr &&
+                leg.mode != TransportMode.ferry &&
+                leg.mode != TransportMode.starFerry)
+            ? ' ${leg.mode.label} · 直達'
+            : null;
 
     final avail = segWidth - 10;
     Widget inner = const SizedBox.shrink();
@@ -1019,7 +1021,7 @@ class RouteOptionCard extends StatelessWidget {
         }
       }
 
-      if (!fitted && shortFallback != null) {
+      if (!fitted) {
         final shortSpan = TextSpan(text: shortFallback, style: primaryStyle);
         if (measureSpan(shortSpan) <= segWidth - 4) {
           inner = Center(
@@ -1028,6 +1030,20 @@ class RouteOptionCard extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               style: primaryStyle,
+            ),
+          );
+          fitted = true;
+        } else if (segWidth >= 40) {
+          inner = Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                shortFallback,
+                maxLines: 1,
+                softWrap: false,
+                style: primaryStyle,
+              ),
             ),
           );
           fitted = true;

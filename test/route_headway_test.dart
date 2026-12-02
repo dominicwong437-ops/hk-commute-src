@@ -234,4 +234,82 @@ void main() {
     expect(tueAfterLast, '服務中 · 10:00–15:00 · 今日已無班次');
     expect(tueAfterLast, isNot(contains('估算')));
   });
+
+  testWidgets('RouteOptionCard 360dp 3-ride itinerary (MTR + MTR + ferry) shows 分鐘 on every chip without overflow',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final opt = RouteOption(
+      id: '3ride_360',
+      title: 'EAL + ISL + Ferry',
+      totalTimeMin: 64,
+      originalAdultFare: 30.0,
+      discountedAdultFare: 30.0,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.mtr,
+          routeNo: 'EAL',
+          mtrLine: 'EAL',
+          routeDisplay: '東鐵綫',
+          fromName: '沙田',
+          toName: '金鐘',
+          stopsCount: 6,
+          durationMin: 22,
+          rideMin: 19,
+          adultFare: 12.0,
+          note: '',
+        ),
+        RouteLeg(
+          mode: TransportMode.mtr,
+          routeNo: 'ISL',
+          mtrLine: 'ISL',
+          routeDisplay: '港島綫',
+          fromName: '金鐘',
+          toName: '中環',
+          stopsCount: 1,
+          durationMin: 22,
+          rideMin: 19,
+          adultFare: 0.0,
+          note: '',
+        ),
+        RouteLeg(
+          mode: TransportMode.ferry,
+          routeNo: '中環-長洲',
+          routeDisplay: '渡輪 中環-長洲',
+          fromName: '中環五號碼頭',
+          toName: '長洲渡輪碼頭',
+          stopsCount: 1,
+          durationMin: 20,
+          rideMin: 20,
+          adultFare: 18.0,
+          note: '',
+        ),
+      ],
+    );
+
+    final ctrl = PlannerController();
+    addTearDown(ctrl.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteOptionCard(
+            route: opt,
+            controller: ctrl,
+            isCheapest: false,
+            isFastest: false,
+            onRefreshLiveEta: () {},
+            onPickPlaceForPlanner: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('19 分鐘'), findsNWidgets(2));
+    expect(find.textContaining('20 分鐘'), findsOneWidget);
+  });
 }
