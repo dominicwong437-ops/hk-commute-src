@@ -1372,6 +1372,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     }
     if (r.isOperatingAt(nowHk, holidays)) {
       if (r.hasExplicitDeparturesAt(nowHk, holidays)) {
+        if (r.mode == TransportMode.ferry || r.mode == TransportMode.starFerry) {
+          return '服務中 · ${r.explicitDeparturesSummary(nowHk, holidays)}';
+        }
         final nextDep = r.nextDepartureMin(nowHk, holidays);
         return nextDep != null
             ? '服務中 · 下一班 ${fmtMin(nextDep)}'

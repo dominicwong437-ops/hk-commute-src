@@ -1302,9 +1302,16 @@ class RouteOptionCard extends StatelessWidget {
       final depText = tt.nextDepartureMin != null
           ? '下一班 ${PlannerController.formatFerryDepartureMin(tt.nextDepartureMin!)}（候車約 ${tt.waitMin!} 分鐘）'
           : '今日$unifiedBoatType已無班次';
+      final afterDeps = tt.upcomingDepartures
+          .skip(1)
+          .take(3)
+          .map(PlannerController.formatFerryDepartureMin)
+          .toList();
+      final afterText =
+          afterDeps.isNotEmpty ? ' · 之後 ${afterDeps.join('、')}' : '';
       final hwText =
-          tt.headwayMin != null ? ' · 約 ${tt.headwayMin} 分鐘一班' : '';
-      boatScheduleLine = '$vesselText · $depText$hwText';
+          tt.headwayDisplay != null ? ' · ${tt.headwayDisplay}' : '';
+      boatScheduleLine = '$vesselText · $depText$afterText$hwText';
     }
 
     return Column(

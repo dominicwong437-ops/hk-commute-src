@@ -1246,12 +1246,28 @@ void main() {
     expect(find.descendant(of: ordSearch, matching: find.text('普通渡輪')), findsOneWidget);
     expect(find.descendant(of: ordSearch, matching: find.text('普通位／豪華位同船')), findsOneWidget);
     expect(
-      find.descendant(of: ordSearch, matching: find.text('下一班 09:00 · 約 60 分鐘一班')),
+      find.descendant(of: ordSearch, matching: find.textContaining('下一班 09:00')),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: fastSearch, matching: find.text('下一班 08:40 · 約 60 分鐘一班')),
+      find.descendant(of: ordSearch, matching: find.textContaining('之後 ')),
       findsOneWidget,
+    );
+    expect(
+      find.descendant(of: ordSearch, matching: find.textContaining('約 60 分鐘')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: fastSearch, matching: find.textContaining('下一班 08:40')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: fastSearch, matching: find.textContaining('之後 ')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: fastSearch, matching: find.textContaining('約 60 分鐘')),
+      findsNothing,
     );
     expect(
       find.descendant(of: fastSearch, matching: find.text('普通位／豪華位同船')),
@@ -1285,12 +1301,20 @@ void main() {
     expect(find.descendant(of: ordDetail, matching: find.text('普通渡輪')), findsOneWidget);
     expect(find.descendant(of: ordDetail, matching: find.text('普通位／豪華位同船')), findsOneWidget);
     expect(
-      find.descendant(of: ordDetail, matching: find.text('下一班 09:00 · 約 60 分鐘一班')),
+      find.descendant(of: ordDetail, matching: find.textContaining('下一班 09:00')),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: fastDetail, matching: find.text('下一班 08:40 · 約 60 分鐘一班')),
+      find.descendant(of: ordDetail, matching: find.textContaining('約 60 分鐘')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: fastDetail, matching: find.textContaining('下一班 08:40')),
       findsOneWidget,
+    );
+    expect(
+      find.descendant(of: fastDetail, matching: find.textContaining('約 60 分鐘')),
+      findsNothing,
     );
 
     final detailHeaderStatus = tester
@@ -1298,5 +1322,36 @@ void main() {
         .data!;
     expect(detailHeaderStatus, isNot(contains('約 60 分鐘')));
     expect(detailHeaderStatus, isNot(contains('下一班')));
+
+    // 3) Sunday 08:00 on real DB 中環–長洲 also shows next departure + upcoming list, never 約 N 分鐘
+    final sun0800 = DateTime(2026, 12, 6, 8, 0);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RouteDetailScreen(
+          route: ccRoute,
+          onPickPlaceForPlanner: (_, _) {},
+          nowHkProvider: () => sun0800,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final sunOrd = find.byKey(const ValueKey('ferry_timetable_group_Ordinary'));
+    final sunFast = find.byKey(const ValueKey('ferry_timetable_group_Fast'));
+    expect(find.descendant(of: sunOrd, matching: find.textContaining('下一班 08:30')), findsOneWidget);
+    expect(find.descendant(of: sunOrd, matching: find.textContaining('之後 09:30、10:30、11:30')), findsOneWidget);
+    expect(find.descendant(of: sunOrd, matching: find.textContaining('約 60 分鐘一班')), findsOneWidget);
+    expect(find.descendant(of: sunFast, matching: find.textContaining('下一班 ')), findsOneWidget);
+    expect(find.descendant(of: sunFast, matching: find.textContaining('之後 ')), findsOneWidget);
+    expect(find.descendant(of: sunFast, matching: find.textContaining(RegExp(r'約 \d+ 分鐘'))), findsNothing);
+
+    // 4) Equal-gap explicit schedule (within 1 min) still displays 約 N 分鐘一班
+    expect(
+      DbRoute.formatExplicitScheduleGaps([480, 510, 540, 570]),
+      '約 30 分鐘一班',
+    );
+    expect(
+      DbRoute.formatExplicitScheduleGaps([480, 500, 545]),
+      '08:00–09:05 每 20–45 分鐘一班',
+    );
   });
 }

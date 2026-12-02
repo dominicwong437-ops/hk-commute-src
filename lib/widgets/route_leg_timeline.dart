@@ -275,7 +275,15 @@ class RouteLegTimeline extends StatelessWidget {
             ? (nextDep - (boardTime.hour * 60 + boardTime.minute))
                 .clamp(0, 1440)
             : null;
-        final hw = svc.headwayMinForClass(
+        final upcoming = svc.upcomingDeparturesForClass(
+          opCode: opCode,
+          routeNo: l.routeNo,
+          bound: bound,
+          hkTime: boardTime,
+          holidays: TransitDatabase.instance.holidays,
+          className: ferryClass,
+        );
+        final hwDisplay = svc.headwayDisplayForClass(
           opCode: opCode,
           routeNo: l.routeNo,
           bound: bound,
@@ -309,8 +317,11 @@ class RouteLegTimeline extends StatelessWidget {
         final depText = nextDep != null
             ? '下一班 ${fmtMin(nextDep)}（候車約 ${ferryClassWaitMin!} 分鐘）'
             : '今日$boatLabel已無班次';
-        final hwText = hw != null ? ' · 約 $hw 分鐘一班' : '';
-        ferryScheduleNote = '$vesselText · $depText$hwText';
+        final afterDeps = upcoming.skip(1).take(3).map(fmtMin).toList();
+        final afterText =
+            afterDeps.isNotEmpty ? ' · 之後 ${afterDeps.join('、')}' : '';
+        final hwText = hwDisplay != null ? ' · $hwDisplay' : '';
+        ferryScheduleNote = '$vesselText · $depText$afterText$hwText';
       }
     }
 

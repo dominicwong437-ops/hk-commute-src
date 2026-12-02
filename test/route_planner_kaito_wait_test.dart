@@ -145,7 +145,7 @@ void main() {
     expect(satMorning, isNotEmpty);
     final morningFerryLeg =
         satMorning.first.legs.firstWhere((l) => l.mode == TransportMode.ferry);
-    expect(morningFerryLeg.headwayHint, '下一班 10:00');
+    expect(morningFerryLeg.headwayHint, '下一班 10:00 · 之後 15:00');
     final busWait = satMorning.first.legs
             .firstWhere((l) => l.mode == TransportMode.ctb)
             .estimatedWaitMin ??
@@ -194,7 +194,7 @@ void main() {
     final ferryLeg =
         directSat.first.legs.firstWhere((l) => l.mode == TransportMode.ferry);
     expect(ferryLeg.estimatedWaitMin, 18);
-    expect(ferryLeg.headwayHint, '下一班 10:00');
+    expect(ferryLeg.headwayHint, '下一班 10:00 · 之後 15:00');
     expect(ferryLeg.rideMin, isPositive);
     expect(directSat.first.totalTimeMin, 18 + ferryLeg.rideMin!);
 

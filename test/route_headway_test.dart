@@ -226,7 +226,7 @@ void main() {
     const holidays = <String>{};
 
     final satBefore = kaito.statusAndScheduleBanner(DateTime(2026, 6, 6, 9, 50), holidays);
-    expect(satBefore, '服務中 · 10:00–15:00 · 下一班 10:00');
+    expect(satBefore, '服務中 · 10:00–15:00 · 下一班 10:00 · 之後 15:00');
     expect(satBefore, isNot(contains('估算')));
 
     final satBetween = kaito.statusAndScheduleBanner(DateTime(2026, 6, 6, 12, 0), holidays);

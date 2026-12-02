@@ -41,7 +41,9 @@ class FerryVesselScheduleGroup {
   final List<String> seatClasses;
   final String? seatClassSummary;
   final int? nextDepartureMin;
+  final List<int> upcomingDepartures;
   final int? headwayMin;
+  final String? headwayDisplay;
   final int? journeyMin;
   final int combinedDayMask;
   final bool operatesToday;
@@ -53,7 +55,9 @@ class FerryVesselScheduleGroup {
     required this.seatClasses,
     required this.seatClassSummary,
     required this.nextDepartureMin,
+    this.upcomingDepartures = const [],
     required this.headwayMin,
+    this.headwayDisplay,
     required this.journeyMin,
     required this.combinedDayMask,
     required this.operatesToday,
@@ -368,6 +372,126 @@ class FerryFareService {
     return best;
   }
 
+  /// All sorted, deduplicated explicit `iv[4]` departure minutes matching
+  /// [hkTime]'s day-of-week/holiday bitmask for [className].
+  List<int> departuresTodayForClass({
+    required int opCode,
+    required String routeNo,
+    required String bound,
+    required DateTime hkTime,
+    required Set<String> holidays,
+    String className = 'Ordinary',
+  }) {
+    final ivs = timetablesForClass(
+      opCode,
+      routeNo,
+      bound,
+      className: className,
+      hkTime: hkTime,
+    );
+    if (ivs.isEmpty) return const [];
+    final dayBit = _dayBitForDate(hkTime, holidays);
+    final set = <int>{};
+    for (final iv in ivs) {
+      if (iv.length < 5 || iv[4] is! List) continue;
+      final mask = (iv[0] as num).toInt();
+      if ((mask & (1 << dayBit)) == 0) continue;
+      for (final raw in iv[4] as List) {
+        if (raw is num) set.add(raw.toInt());
+      }
+    }
+    if (set.isEmpty) return const [];
+    return set.toList()..sort();
+  }
+
+  /// Sorted, deduplicated remaining departure minutes (`>= curMin`) today for
+  /// [className], including wrapped overnight departures (`< 04:00`).
+  List<int> upcomingDeparturesForClass({
+    required int opCode,
+    required String routeNo,
+    required String bound,
+    required DateTime hkTime,
+    required Set<String> holidays,
+    String className = 'Ordinary',
+  }) {
+    final curMin = hkTime.hour * 60 + hkTime.minute;
+    final set = <int>{};
+    for (final m in departuresTodayForClass(
+      opCode: opCode,
+      routeNo: routeNo,
+      bound: bound,
+      hkTime: hkTime,
+      holidays: holidays,
+      className: className,
+    )) {
+      if (m >= curMin) set.add(m);
+    }
+    if (curMin < 240) {
+      final ivs = timetablesForClass(
+        opCode,
+        routeNo,
+        bound,
+        className: className,
+        hkTime: hkTime,
+      );
+      final yDayBit =
+          _dayBitForDate(hkTime.subtract(const Duration(days: 1)), holidays);
+      for (final iv in ivs) {
+        if (iv.length < 5 || iv[4] is! List) continue;
+        final mask = (iv[0] as num).toInt();
+        if ((mask & (1 << yDayBit)) == 0) continue;
+        for (final raw in iv[4] as List) {
+          if (raw is! num) continue;
+          final m = raw.toInt();
+          if (m >= 1440) {
+            final wrapped = m - 1440;
+            if (wrapped >= curMin) set.add(wrapped);
+          }
+        }
+      }
+    }
+    if (set.isEmpty) return const [];
+    return set.toList()..sort();
+  }
+
+  /// Returns `'約 N 分鐘一班'` ONLY when all consecutive departure gaps today
+  /// are equal within 1 minute (or no explicit `iv[4]` list exists and a fixed
+  /// `iv[3]` headway is present); otherwise returns `'HH:mm–HH:mm 每 min–max 分鐘一班'`.
+  String? headwayDisplayForClass({
+    required int opCode,
+    required String routeNo,
+    required String bound,
+    required DateTime hkTime,
+    required Set<String> holidays,
+    String className = 'Ordinary',
+    bool includeWindow = true,
+  }) {
+    final deps = departuresTodayForClass(
+      opCode: opCode,
+      routeNo: routeNo,
+      bound: bound,
+      hkTime: hkTime,
+      holidays: holidays,
+      className: className,
+    );
+    if (deps.length >= 2) {
+      return DbRoute.formatExplicitScheduleGaps(
+        deps,
+        includeWindow: includeWindow,
+      );
+    }
+    if (deps.isNotEmpty) return null;
+    final hw = headwayMinForClass(
+      opCode: opCode,
+      routeNo: routeNo,
+      bound: bound,
+      hkTime: hkTime,
+      holidays: holidays,
+      className: className,
+    );
+    return hw != null ? '約 $hw 分鐘一班' : null;
+  }
+
   int? waitMinutesForClass({
     required int opCode,
     required String routeNo,
@@ -525,6 +649,22 @@ class FerryFareService {
         holidays: holidays,
         className: vesselKey,
       );
+      final upcoming = upcomingDeparturesForClass(
+        opCode: opCode,
+        routeNo: routeNo,
+        bound: bound,
+        hkTime: hkTime,
+        holidays: holidays,
+        className: vesselKey,
+      );
+      final hwDisplay = headwayDisplayForClass(
+        opCode: opCode,
+        routeNo: routeNo,
+        bound: bound,
+        hkTime: hkTime,
+        holidays: holidays,
+        className: vesselKey,
+      );
       final jm = resolveJourneyMin(
         opCode: opCode,
         routeNo: routeNo,
@@ -543,7 +683,9 @@ class FerryFareService {
           seatClasses: seatClasses,
           seatClassSummary: seatClassSummary,
           nextDepartureMin: nextDep,
+          upcomingDepartures: upcoming,
           headwayMin: hw,
+          headwayDisplay: hwDisplay,
           journeyMin: jm,
           combinedDayMask: combinedMask,
           operatesToday: operatesToday,

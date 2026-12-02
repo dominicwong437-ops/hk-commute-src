@@ -91,14 +91,21 @@ class _VesselScheduleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final g = group;
+    final afterDeps = g.upcomingDepartures.skip(1).take(3).toList();
     final statusParts = <String>[
       if (!g.operatesToday)
         '今日無服務'
       else ...[
-        g.nextDepartureMin != null
-            ? '下一班 ${fmtMin(g.nextDepartureMin!)}'
-            : '今日已無班次',
-        if (g.headwayMin != null) '約 ${g.headwayMin} 分鐘一班',
+        if (g.nextDepartureMin != null) ...[
+          '下一班 ${fmtMin(g.nextDepartureMin!)}',
+          if (afterDeps.isNotEmpty)
+            '之後 ${afterDeps.map(fmtMin).join('、')}',
+        ] else
+          '今日已無班次',
+        if (g.headwayDisplay != null)
+          g.headwayDisplay!
+        else if (g.headwayMin != null && g.upcomingDepartures.isEmpty)
+          '約 ${g.headwayMin} 分鐘一班',
       ],
     ];
     final dayLabel = showDayNote

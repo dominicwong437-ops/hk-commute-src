@@ -914,6 +914,73 @@ class DbRoute {
     return null;
   }
 
+  /// Formats consecutive departure gaps from a sorted list of today's
+  /// explicit departure minutes. Returns `'約 N 分鐘一班'` only when all gaps
+  /// are equal within 1 minute; otherwise returns a time-windowed min–max
+  /// range (`'HH:mm–HH:mm 每 min–max 分鐘一班'`).
+  static String? formatExplicitScheduleGaps(
+    List<int> sortedDeps, {
+    bool includeWindow = true,
+  }) {
+    if (sortedDeps.length < 3) return null;
+    int? minGap;
+    int? maxGap;
+    for (var i = 1; i < sortedDeps.length; i++) {
+      final g = sortedDeps[i] - sortedDeps[i - 1];
+      if (g <= 0) continue;
+      if (minGap == null || g < minGap) minGap = g;
+      if (maxGap == null || g > maxGap) maxGap = g;
+    }
+    if (minGap == null || maxGap == null) return null;
+    if (maxGap - minGap <= 1) {
+      final avg = ((minGap + maxGap) / 2).round();
+      return '約 $avg 分鐘一班';
+    }
+    if (includeWindow) {
+      return '${_fmtMin(sortedDeps.first)}–${_fmtMin(sortedDeps.last)} 每 $minGap–$maxGap 分鐘一班';
+    }
+    return '每 $minGap–$maxGap 分鐘一班';
+  }
+
+  /// All sorted, deduplicated explicit `iv[4]` departure minutes matching
+  /// [hkTime]'s day-of-week/holiday bitmask.
+  List<int> explicitDeparturesToday(DateTime hkTime, Set<String> holidays) {
+    if (schedules.isEmpty) return const [];
+    final dayBit = _dayBitForDate(hkTime, holidays);
+    final set = <int>{};
+    for (final iv in schedules) {
+      if (iv.length < 5 || iv[4] is! List) continue;
+      final mask = (iv[0] as num).toInt();
+      if ((mask & (1 << dayBit)) == 0) continue;
+      for (final raw in iv[4] as List) {
+        if (raw is num) set.add(raw.toInt());
+      }
+    }
+    if (set.isEmpty) return const [];
+    return set.toList()..sort();
+  }
+
+  /// Formats explicit departure status for [hkTime]. For ferries, includes the
+  /// next 2–3 departures (`之後 HH:mm、...`) or equal-gap headway (`約 N 分鐘一班`)
+  /// and never displays a single fixed interval when departure gaps vary.
+  String explicitDeparturesSummary(DateTime hkTime, Set<String> holidays) {
+    final nextDep = nextDepartureMin(hkTime, holidays);
+    if (nextDep == null) return '今日已無班次';
+    if (mode != TransportMode.ferry && mode != TransportMode.starFerry) {
+      return '下一班 ${_fmtMin(nextDep)}';
+    }
+    final deps = explicitDeparturesToday(hkTime, holidays);
+    final gapText = formatExplicitScheduleGaps(deps);
+    if (gapText != null && gapText.startsWith('約 ')) {
+      return '下一班 ${_fmtMin(nextDep)} · $gapText';
+    }
+    final after = deps.where((m) => m > nextDep).take(3).map(_fmtMin).toList();
+    if (after.isNotEmpty) {
+      return '下一班 ${_fmtMin(nextDep)} · 之後 ${after.join('、')}';
+    }
+    return '下一班 ${_fmtMin(nextDep)}';
+  }
+
   /// Real interval headway text when today has real intervals, otherwise falls
   /// back to time-of-day heuristic [estimatedHeadway].
   String headwayOrEstimatedDisplay(
@@ -922,8 +989,7 @@ class DbRoute {
     bool tagEstimated = true,
   }) {
     if (hasExplicitDeparturesAt(hkTime, holidays)) {
-      final nextDep = nextDepartureMin(hkTime, holidays);
-      return nextDep != null ? '下一班 ${_fmtMin(nextDep)}' : '今日已無班次';
+      return explicitDeparturesSummary(hkTime, holidays);
     }
     final realText = realHeadwayDisplay(hkTime, holidays);
     if (realText != null) return realText;
@@ -1070,8 +1136,7 @@ class DbRoute {
     final range = serviceHoursRange;
     if (running) {
       if (hasExplicitDeparturesAt(hkTime, holidays)) {
-        final nextDep = nextDepartureMin(hkTime, holidays);
-        final depText = nextDep != null ? '下一班 ${_fmtMin(nextDep)}' : '今日已無班次';
+        final depText = explicitDeparturesSummary(hkTime, holidays);
         return '服務中 · $range · $depText';
       }
       final hwText = headwayOrEstimatedDisplay(hkTime, holidays);

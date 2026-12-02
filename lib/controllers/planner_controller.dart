@@ -843,7 +843,9 @@ class PlannerController extends ChangeNotifier {
   ({
     int? waitMin,
     int? nextDepartureMin,
+    List<int> upcomingDepartures,
     int? headwayMin,
+    String? headwayDisplay,
     String boatType,
     bool sharesOrdinaryVessel,
   })? ferryTimetableForLeg(
@@ -900,6 +902,22 @@ class PlannerController extends ChangeNotifier {
       holidays: holidays,
       className: cls,
     );
+    final upcoming = svc.upcomingDeparturesForClass(
+      opCode: opCode,
+      routeNo: leg.routeNo,
+      bound: bound,
+      hkTime: boardTime,
+      holidays: holidays,
+      className: cls,
+    );
+    final hwDisplay = svc.headwayDisplayForClass(
+      opCode: opCode,
+      routeNo: leg.routeNo,
+      bound: bound,
+      hkTime: boardTime,
+      holidays: holidays,
+      className: cls,
+    );
     final avail = svc.getAvailableClassNames(
       opCode,
       leg.routeNo,
@@ -913,7 +931,9 @@ class PlannerController extends ChangeNotifier {
     return (
       waitMin: wait,
       nextDepartureMin: nextDep,
+      upcomingDepartures: upcoming,
       headwayMin: hw,
+      headwayDisplay: hwDisplay,
       boatType: FerryFareService.boatTypeLabelForClass(cls),
       sharesOrdinaryVessel: sharesOrd,
     );
