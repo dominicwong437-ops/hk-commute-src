@@ -533,6 +533,16 @@ void main() {
     );
     expect(labelRp.didExceedMaxLines, isFalse);
 
+    expect(find.textContaining('手動更新全線'), findsNothing);
+    final refreshFinder = find.text('更新到站時間');
+    expect(refreshFinder, findsOneWidget);
+    final sharedRow = find.ancestor(of: refreshFinder, matching: find.byType(Row));
+    expect(sharedRow, findsWidgets);
+    expect(
+      find.descendant(of: sharedRow.first, matching: toggleFinder),
+      findsOneWidget,
+    );
+
     final headerBefore = tester
         .widget<Text>(find.byKey(const ValueKey('route_search_header_title')))
         .data!;

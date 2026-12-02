@@ -941,8 +941,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             )
           else ...[
             _buildSelectedRouteHeader(context, selected, displayStops, t),
-            if (selectedEntry != null && selectedEntry.opposite != null)
-              _buildDirectionToggleBar(selectedEntry, t),
             FerryTimetableSection(
               route: selected,
               nowHk: widget.nowHkProvider?.call() ??
@@ -951,7 +949,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             ),
             if (bbiGroups.isNotEmpty)
               _buildBbiBar(context, selected, bbiGroups, t),
-            _buildEtaSubBar(selected, displayStops, t),
+            _buildEtaSubBar(selectedEntry, selected, displayStops, t),
             Expanded(
               child: _buildStopList(
                 context,
@@ -1300,50 +1298,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     );
   }
 
-  Widget _buildDirectionToggleBar(
-    _RouteSearchEntry entry,
-    AppPaletteTokens t,
-  ) {
-    return Container(
-      decoration: BoxDecoration(
-        color: t.surface,
-        border: Border(bottom: BorderSide(color: t.border, width: 1)),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: const ValueKey('route_search_direction_toggle'),
-          onTap: () => _toggleEntryDirection(entry),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(Icons.swap_horiz, size: 18, color: t.brand),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      '切換方向',
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: t.ink,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   String _compactHeaderStatus(
     DbRoute r,
     DateTime nowHk,
@@ -1654,13 +1608,13 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   }
 
   Widget _buildEtaSubBar(
+    _RouteSearchEntry? selectedEntry,
     DbRoute r,
     List<({int rawPos, DbStop stop})> displayStops,
     AppPaletteTokens t,
   ) {
-    final subtitle = AppPrefs.instance.ecoDataSaver
-        ? '到站時間 · 省流模式（手動更新全線）'
-        : '到站時間 · 手動更新全線';
+    final hasOpposite =
+        selectedEntry != null && selectedEntry.opposite != null;
     return Container(
       decoration: BoxDecoration(
         color: t.surface,
@@ -1668,50 +1622,89 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
           bottom: BorderSide(color: t.border, width: 1),
         ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: Row(
         children: [
-          Expanded(
-            child: Text(
-              subtitle,
-              style: TextStyle(
-                fontSize: 13,
-                color: t.muted,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: _refreshingEtas
-                ? null
-                : () => _refreshSelectedRouteEtas(r, displayStops),
-            child: Container(
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: t.surface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: t.borderStrong, width: 1),
-              ),
-              alignment: Alignment.center,
-              child: _refreshingEtas
-                  ? SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: t.ink,
-                      ),
-                    )
-                  : Text(
-                      '更新到站時間',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: t.ink,
+          if (hasOpposite)
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const ValueKey('route_search_direction_toggle'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _toggleEntryDirection(selectedEntry),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.swap_horiz, size: 18, color: t.brand),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                '切換方向',
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: t.ink,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
+                  ),
+                ),
+              ),
+            )
+          else
+            const Spacer(),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: '更新到站時間',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: _refreshingEtas
+                  ? null
+                  : () => _refreshSelectedRouteEtas(r, displayStops),
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: t.borderStrong, width: 1),
+                ),
+                alignment: Alignment.center,
+                child: _refreshingEtas
+                    ? SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: t.ink,
+                        ),
+                      )
+                    : Text(
+                        '更新到站時間',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: t.ink,
+                        ),
+                      ),
+              ),
             ),
           ),
         ],
