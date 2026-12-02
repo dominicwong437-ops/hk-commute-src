@@ -357,6 +357,7 @@ void main() {
               overrideStops: db.stops,
               overrideStopEtas: const {},
               nowHkProvider: () => testNow,
+              filterByServiceHours: false,
             ),
           ),
         ),

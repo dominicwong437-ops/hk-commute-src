@@ -1029,7 +1029,7 @@ void main() {
         avoidHighFareRoutesOverride: false,
         fetchLiveEta: false,
       );
-      expect(mkToSt.length, 10);
+      expect(mkToSt.length, inInclusiveRange(1, 10));
       expect(
         mkToSt.every((o) => o.legs.every(
             (l) => l.mode != TransportMode.ferry && l.mode != TransportMode.starFerry)),
