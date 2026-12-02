@@ -1023,20 +1023,32 @@ class TransitDatabase {
     return out;
   }
 
+  static bool _isSameDirectionTermini(DbRoute a, DbRoute b) {
+    final aOrig = DbRoute.normalizeTerminusStem(a.origZh);
+    final aDest = DbRoute.normalizeTerminusStem(a.destZh);
+    if (aOrig.isEmpty || aDest.isEmpty || aOrig == aDest) return false;
+    return aOrig == DbRoute.normalizeTerminusStem(b.origZh) &&
+        aDest == DbRoute.normalizeTerminusStem(b.destZh);
+  }
+
   /// Find the opposite-direction counterpart of [r] (e.g. KMB 1 O <-> I, MTR EAL 金鐘<->羅湖).
   /// Returns null for circular routes or unidirectional special departures.
-  DbRoute? findOppositeRoute(DbRoute r) {
+  DbRoute? findOppositeRoute(DbRoute r) => findOppositeRouteIn(r, routes);
+
+  /// Same as [findOppositeRoute] over an explicit [candidates] collection.
+  static DbRoute? findOppositeRouteIn(DbRoute r, Iterable<DbRoute> candidates) {
     if (r.isCircular) return null;
 
     // 1. Exact GTFS route group match with opposite bound (works accurately for KMB/CTB/LWB/GMB/joint)
     if (r.gtfsId.isNotEmpty) {
       DbRoute? fallback;
-      for (final cand in routes) {
-        if (cand.idx == r.idx) continue;
+      for (final cand in candidates) {
+        if (cand.idx == r.idx || cand.isCircular) continue;
         if (cand.opCode == r.opCode &&
             cand.routeNo == r.routeNo &&
             cand.gtfsId == r.gtfsId &&
-            cand.bound != r.bound) {
+            cand.bound != r.bound &&
+            !_isSameDirectionTermini(r, cand)) {
           if (cand.serviceType == r.serviceType) return cand;
           fallback ??= cand;
         }
@@ -1045,8 +1057,8 @@ class TransitDatabase {
     }
 
     // 2. Exact swapped origin <-> destination (ideal for MTR branches like 金鐘<->落馬洲, 調景嶺<->康城)
-    for (final cand in routes) {
-      if (cand.idx == r.idx) continue;
+    for (final cand in candidates) {
+      if (cand.idx == r.idx || cand.isCircular) continue;
       if (cand.opCode == r.opCode &&
           cand.routeNo == r.routeNo &&
           cand.origZh == r.destZh &&
@@ -1054,8 +1066,8 @@ class TransitDatabase {
         if (cand.serviceType == r.serviceType) return cand;
       }
     }
-    for (final cand in routes) {
-      if (cand.idx == r.idx) continue;
+    for (final cand in candidates) {
+      if (cand.idx == r.idx || cand.isCircular) continue;
       if (cand.opCode == r.opCode &&
           cand.routeNo == r.routeNo &&
           cand.origZh == r.destZh &&
@@ -1068,8 +1080,8 @@ class TransitDatabase {
     if (r.mode == TransportMode.ferry || r.mode == TransportMode.starFerry) {
       DbRoute? sameServiceFallback;
       DbRoute? anyFallback;
-      for (final cand in routes) {
-        if (cand.idx == r.idx) continue;
+      for (final cand in candidates) {
+        if (cand.idx == r.idx || cand.isCircular) continue;
         if (cand.opCode == r.opCode &&
             cand.mode == r.mode &&
             cand.origZh == r.destZh &&
@@ -1089,23 +1101,27 @@ class TransitDatabase {
     }
 
     // 3. Unique opposite bound within same opCode + routeNo + serviceType
-    final boundMatches = routes
+    final boundMatches = candidates
         .where((cand) =>
             cand.idx != r.idx &&
+            !cand.isCircular &&
             cand.opCode == r.opCode &&
             cand.routeNo == r.routeNo &&
             cand.serviceType == r.serviceType &&
-            cand.bound != r.bound)
+            cand.bound != r.bound &&
+            !_isSameDirectionTermini(r, cand))
         .toList();
     if (boundMatches.length == 1) return boundMatches.first;
 
     // 4. Fallback: same routeNo + operator, opposite bound, when gtfsId differs (only if unique)
-    final crossGtfsMatches = routes
+    final crossGtfsMatches = candidates
         .where((cand) =>
             cand.idx != r.idx &&
+            !cand.isCircular &&
             cand.opCode == r.opCode &&
             cand.routeNo == r.routeNo &&
-            cand.bound != r.bound)
+            cand.bound != r.bound &&
+            !_isSameDirectionTermini(r, cand))
         .toList();
     if (crossGtfsMatches.length == 1) return crossGtfsMatches.first;
 

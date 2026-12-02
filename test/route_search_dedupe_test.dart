@@ -1,0 +1,111 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/screens/route_search_screen.dart';
+import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
+
+void _noopPick(TransitPlace _, bool _) {}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    await TransitDatabase.instance.ensureLoaded();
+  });
+
+  testWidgets('XB2 collapses O/I pair to 1 row with direction toggle and 258D stays 1 row',
+      (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: _noopPick,
+            initialQuery: 'xb2',
+            overrideStopEtas: {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('1 條結果'), findsOneWidget);
+    expect(find.textContaining('往深圳灣口岸(特快)'), findsWidgets);
+    expect(find.textContaining('往元朗港鐵站(特快)'), findsWidgets);
+
+    // Search 258D in same tab -> stays 1 collapsed O/I result.
+    await tester.enterText(find.byType(TextField), '258D');
+    await tester.pump();
+    expect(find.text('1 條結果'), findsOneWidget);
+  });
+
+  testWidgets('Near-identical same-direction variants merge while distinct termini variants stay separate',
+      (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+
+    final db = TransitDatabase.instance;
+    final nlb11Routes = [
+      for (final r in db.routes)
+        if (r.opCode == 8 && r.routeNo == '11') r,
+    ];
+    final nlb1Routes = [
+      for (final r in db.routes)
+        if (r.opCode == 8 && r.routeNo == '1') r,
+    ];
+
+    // 1. NLB 11 (15 DB entries): 6 O/I 東涌<->大澳 pairs merge into 1 row,
+    //    3 distinct termini variants stay separate = 4 rows.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: _noopPick,
+            initialQuery: '11',
+            overrideRoutes: nlb11Routes,
+            overrideStops: db.stops,
+            overrideStopEtas: const {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('4 條結果'), findsOneWidget);
+    expect(find.textContaining('沙咀懲教所'), findsOneWidget);
+    expect(find.textContaining('沙咀開'), findsOneWidget);
+    expect(find.textContaining('水口開'), findsOneWidget);
+
+    // 2. NLB 1 (11 DB entries across svc=1..6): collapses to 1 row.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            key: const ValueKey('nlb1'),
+            userGpsLocation: null,
+            onPickPlaceForPlanner: _noopPick,
+            initialQuery: '1',
+            overrideRoutes: nlb1Routes,
+            overrideStops: db.stops,
+            overrideStopEtas: const {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('1 條結果'), findsOneWidget);
+    expect(find.textContaining('往大澳'), findsWidgets);
+    expect(find.textContaining('往梅窩'), findsWidgets);
+  });
+}

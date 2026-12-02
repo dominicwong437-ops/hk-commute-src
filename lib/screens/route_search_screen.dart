@@ -436,105 +436,226 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     return scored.map((e) => e.$1).toList();
   }
 
-  static String _entryGroupKey(DbRoute r) {
-    final opGroup = switch (r.mode) {
-      TransportMode.kmb ||
-      TransportMode.ctb ||
-      TransportMode.kmbCtb =>
-        'BUS',
-      TransportMode.lwb => 'BUS_LWB',
-      TransportMode.gmb => 'GMB_${r.opCode}',
-      _ => 'OP_${r.opCode}',
-    };
-    final svc = r.serviceType.isEmpty ? '1' : r.serviceType;
-    final orig = DbRoute.normalizeTerminusStem(
-      PlaceNames.instance.display(r.origZh),
-    );
-    final dest = DbRoute.normalizeTerminusStem(
-      PlaceNames.instance.display(r.destZh),
-    );
-    if (r.isCircular) {
-      return '$opGroup|${r.routeNo.trim().toUpperCase()}|$svc|CIRC|$orig|$dest|${r.bound}';
+  static String _normStopOverlapKey(
+    int opCode,
+    int stopIdx,
+    List<DbStop> allStops,
+  ) {
+    if (stopIdx < 0 || stopIdx >= allStops.length) return '#$stopIdx';
+    var sid = allStops[stopIdx].stopId;
+    if (sid.isEmpty) return '#$stopIdx';
+    if (opCode == 8 && sid.startsWith('NLB_')) {
+      sid = sid.substring(4);
+    } else if (opCode == 6 && sid.startsWith('LR')) {
+      final numPart = sid.substring(2);
+      final parsed = int.tryParse(numPart);
+      if (parsed != null) sid = 'LR$parsed';
     }
-    final pair = [orig, dest]..sort();
-    return '$opGroup|${r.routeNo.trim().toUpperCase()}|$svc|${pair[0]}|${pair[1]}';
+    return sid;
+  }
+
+  static Set<String> _routeStopSet(DbRoute r, List<DbStop> allStops) => {
+        for (final sIdx in r.stopIndices)
+          _normStopOverlapKey(r.opCode, sIdx, allStops),
+      };
+
+  static bool _sameTermini(DbRoute a, DbRoute b) {
+    final aOrig = DbRoute.normalizeTerminusStem(
+      PlaceNames.instance.display(a.origZh),
+    );
+    final aDest = DbRoute.normalizeTerminusStem(
+      PlaceNames.instance.display(a.destZh),
+    );
+    final bOrig = DbRoute.normalizeTerminusStem(
+      PlaceNames.instance.display(b.origZh),
+    );
+    final bDest = DbRoute.normalizeTerminusStem(
+      PlaceNames.instance.display(b.destZh),
+    );
+    return aOrig == bOrig && aDest == bDest;
   }
 
   List<_RouteSearchEntry> _mergeDirectionEntries(
     Iterable<DbRoute> raw,
     TransitDatabase db,
   ) {
-    final expanded = <DbRoute>[];
-    for (final d in TransitDatabase.dedupeRoutes(raw)) {
-      expanded.add(d.primary);
-      final pOrig = DbRoute.normalizeTerminusStem(
-        PlaceNames.instance.display(d.primary.origZh),
-      );
-      for (final v in d.variants) {
-        final vOrig = DbRoute.normalizeTerminusStem(
-          PlaceNames.instance.display(v.origZh),
-        );
-        if (v.serviceType != d.primary.serviceType || vOrig != pOrig) {
-          expanded.add(v);
-        }
+    final rawList = <DbRoute>[];
+    final seenIdx = <int>{};
+    for (final r in raw) {
+      if (seenIdx.add(r.idx)) rawList.add(r);
+    }
+    if (rawList.isEmpty) return const [];
+
+    final allStops = widget.overrideStops ?? db.stops;
+
+    // 1. Merge same-direction near-identical variants:
+    //    same (opCode, routeNo, bound, origStem, destStem) and >=90% stop overlap.
+    final n = rawList.length;
+    final parent = List<int>.generate(n, (i) => i);
+    int find(int x) {
+      while (parent[x] != x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
       }
+      return x;
     }
 
-    final order = <String>[];
-    final grouped = <String, List<DbRoute>>{};
-    for (final r in expanded) {
-      final k = _entryGroupKey(r);
-      final list = grouped.putIfAbsent(k, () {
-        order.add(k);
-        return <DbRoute>[];
-      });
-      if (!list.any((e) => e.idx == r.idx)) {
-        list.add(r);
-      }
-    }
+    final dirKeys = <String>[
+      for (final r in rawList)
+        '${r.opCode}|${r.routeNo.trim().toUpperCase()}|${r.bound.trim().toUpperCase()}|'
+            '${DbRoute.normalizeTerminusStem(PlaceNames.instance.display(r.origZh))}|'
+            '${DbRoute.normalizeTerminusStem(PlaceNames.instance.display(r.destZh))}',
+    ];
+    final stopSets = <Set<String>>[
+      for (final r in rawList) _routeStopSet(r, allStops),
+    ];
 
-    final entries = <_RouteSearchEntry>[];
-    for (final k in order) {
-      final group = grouped[k]!;
-      DbRoute primary = group.first;
-      DbRoute? opposite;
-      if (group.length > 1) {
-        final outIdx = group.indexWhere((r) => _isOutboundBound(r.bound));
-        if (outIdx >= 0) {
-          primary = group[outIdx];
-          opposite = group.firstWhere(
-            (r) => r.idx != primary.idx && r.bound != primary.bound,
-            orElse: () => group[outIdx == 0 ? 1 : 0],
-          );
+    for (var i = 0; i < n; i++) {
+      final ki = dirKeys[i];
+      final si = stopSets[i];
+      for (var j = i + 1; j < n; j++) {
+        if (ki != dirKeys[j]) continue;
+        final sj = stopSets[j];
+        final bool sameStops;
+        if (si.isEmpty && sj.isEmpty) {
+          sameStops = true;
+        } else if (si.isEmpty || sj.isEmpty) {
+          sameStops = false;
         } else {
-          opposite = group[1];
+          final smaller = si.length <= sj.length ? si : sj;
+          final larger = si.length <= sj.length ? sj : si;
+          var inter = 0;
+          for (final id in smaller) {
+            if (larger.contains(id)) inter++;
+          }
+          sameStops = inter / larger.length >= 0.90;
         }
-      } else if (!primary.isCircular &&
-          widget.overrideRoutes == null &&
-          db.isLoaded) {
-        final opp = db.findOppositeRoute(primary);
-        if (opp != null && opp.serviceType == primary.serviceType) {
-          if (!_isOutboundBound(primary.bound) && _isOutboundBound(opp.bound)) {
-            opposite = primary;
-            primary = opp;
-          } else {
-            opposite = opp;
+        if (sameStops) {
+          final pi = find(i);
+          final pj = find(j);
+          if (pi != pj) parent[pj] = pi;
+        }
+      }
+    }
+
+    final clusterOrder = <int>[];
+    final clusterMap = <int, List<int>>{};
+    for (var i = 0; i < n; i++) {
+      final root = find(i);
+      final list = clusterMap.putIfAbsent(root, () {
+        clusterOrder.add(root);
+        return <int>[];
+      });
+      list.add(i);
+    }
+
+    final clusters = <List<DbRoute>>[];
+    for (final root in clusterOrder) {
+      final posList = clusterMap[root]!;
+      posList.sort((a, b) {
+        final ra = rawList[a];
+        final rb = rawList[b];
+        final sa = ra.serviceType == '1' ? 0 : 1;
+        final sb = rb.serviceType == '1' ? 0 : 1;
+        if (sa != sb) return sa.compareTo(sb);
+        return a.compareTo(b);
+      });
+      clusters.add([for (final pos in posList) rawList[pos]]);
+    }
+
+    final idxToCluster = <int, int>{};
+    for (var ci = 0; ci < clusters.length; ci++) {
+      for (final r in clusters[ci]) {
+        idxToCluster[r.idx] = ci;
+      }
+    }
+
+    // 2. Collapse O/I pairs using findOppositeRoute logic.
+    DbRoute? resolveOpposite(DbRoute r) {
+      if (r.isCircular) return null;
+      if (widget.overrideRoutes == null && db.isLoaded) {
+        return db.findOppositeRoute(r);
+      }
+      return TransitDatabase.findOppositeRouteIn(r, rawList);
+    }
+
+    final processed = List<bool>.filled(clusters.length, false);
+    final owner = List<int>.generate(clusters.length, (i) => i);
+    final resolvedPairs = <int, ({DbRoute primary, DbRoute? opposite})>{};
+    final entryOrder = <int>[];
+
+    for (var ci = 0; ci < clusters.length; ci++) {
+      if (processed[ci]) continue;
+      final mem = clusters[ci];
+      final p = mem.first;
+      DbRoute? matchedOpp;
+      int? oppCi;
+      var absorbed = false;
+
+      for (final m in mem) {
+        final opp = resolveOpposite(m);
+        if (opp == null) continue;
+        final candCi = idxToCluster[opp.idx];
+        if (candCi == null || candCi == ci) continue;
+        if (!processed[candCi]) {
+          matchedOpp = opp;
+          oppCi = candCi;
+          break;
+        } else {
+          final ej = owner[candCi];
+          final existing = resolvedPairs[ej];
+          if (existing != null &&
+              (_sameTermini(m, existing.primary) ||
+                  (existing.opposite != null &&
+                      _sameTermini(m, existing.opposite!)))) {
+            processed[ci] = true;
+            owner[ci] = ej;
+            absorbed = true;
+            break;
           }
         }
       }
+      if (absorbed) continue;
 
+      processed[ci] = true;
+      if (oppCi != null && matchedOpp != null) {
+        processed[oppCi] = true;
+        owner[oppCi] = ci;
+        if (!_isOutboundBound(p.bound) && _isOutboundBound(matchedOpp.bound)) {
+          resolvedPairs[ci] = (primary: matchedOpp, opposite: p);
+        } else {
+          resolvedPairs[ci] = (primary: p, opposite: matchedOpp);
+        }
+      } else {
+        final externalOpp = resolveOpposite(p);
+        if (externalOpp != null &&
+            !_isOutboundBound(p.bound) &&
+            _isOutboundBound(externalOpp.bound) &&
+            _matchesSelectedOperators(externalOpp.mode)) {
+          resolvedPairs[ci] = (primary: externalOpp, opposite: p);
+        } else {
+          resolvedPairs[ci] = (primary: p, opposite: externalOpp);
+        }
+      }
+      entryOrder.add(ci);
+    }
+
+    final entries = <_RouteSearchEntry>[];
+    for (final ci in entryOrder) {
+      final pair = resolvedPairs[ci]!;
+      final primary = pair.primary;
       final svc = primary.serviceType;
       final variantLabel = (svc.isNotEmpty && svc != '1') ? '特別班' : null;
+      final opGroup = '${primary.opCode}|${primary.routeNo.trim().toUpperCase()}';
       entries.add(_RouteSearchEntry(
-        key: k,
+        key: '$opGroup|${primary.idx}|${pair.opposite?.idx ?? -1}',
         primary: primary,
-        opposite: opposite,
+        opposite: pair.opposite,
         variantLabel: variantLabel,
       ));
     }
 
     final fix = widget.userGpsLocation ?? LocationService.cachedLatLng;
-    final allStops = widget.overrideStops ?? db.stops;
     if (fix != null && allStops.isNotEmpty) {
       double? nearestFor(DbRoute pr, DbRoute? opp) {
         double? best;
