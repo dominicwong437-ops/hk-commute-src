@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../models/transit_models.dart';
 import 'remote_data_service.dart';
+import 'route_label.dart';
 
 class FerryFareClass {
   final String name;
@@ -228,20 +229,8 @@ class FerryFareService {
       className == 'Deluxe' ? 'Ordinary' : className;
 
   /// Human-readable vessel type for a ferry fare/seat class.
-  static String boatTypeLabelForClass(String className) {
-    switch (className) {
-      case 'Fast':
-        return '快船';
-      case 'Ordinary':
-      case 'Deluxe':
-        return '普通渡輪';
-      case 'Upper Deck':
-      case 'Lower Deck':
-        return '天星小輪';
-      default:
-        return '渡輪';
-    }
-  }
+  static String boatTypeLabelForClass(String className) =>
+      RouteLabel.boatTypeLabelForClass(className);
 
   Map<String, List<List<dynamic>>>? _routeTimetables(
     int opCode,
@@ -505,8 +494,9 @@ class FerryFareService {
 
       final hasOrdinary = seatClasses.contains('Ordinary');
       final hasDeluxe = seatClasses.contains('Deluxe');
-      final seatClassSummary =
-          (hasOrdinary && hasDeluxe) ? '普通位／豪華位同船' : null;
+      final seatClassSummary = (hasOrdinary && hasDeluxe)
+          ? RouteLabel.ordinarySharedClassesNote
+          : null;
 
       final nextDep = nextDepartureMinForClass(
         opCode: opCode,

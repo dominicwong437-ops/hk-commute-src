@@ -298,11 +298,10 @@ class RouteLegTimeline extends StatelessWidget {
               ferryClass: ferryClass,
             ) ??
             FerryFareService.boatTypeLabelForClass(ferryClass);
-        final vesselText = ferryClass == 'Deluxe' && sharesOrd
-            ? '普通渡輪（與普通位同船）'
-            : (ferryClass == 'Ordinary' && sharesOrd
-                ? '普通渡輪（普通／豪華位同船）'
-                : boatLabel);
+        final vesselText = (ferryClass == 'Ordinary' || ferryClass == 'Deluxe') &&
+                sharesOrd
+            ? RouteLabel.ordinaryVesselSummary(isDeluxe: ferryClass == 'Deluxe')
+            : boatLabel;
         String fmtMin(int m) {
           final norm = ((m % 1440) + 1440) % 1440;
           return '${(norm ~/ 60).toString().padLeft(2, '0')}:${(norm % 60).toString().padLeft(2, '0')}';

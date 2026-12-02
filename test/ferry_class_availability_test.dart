@@ -133,7 +133,7 @@ void main() {
     controller.setSortBy('fastest');
     await tester.pumpWidget(wrapCard(controller, opt));
     expect(find.byType(FerryClassButton), findsNothing);
-    expect(find.text('快船・平日'), findsOneWidget);
+    expect(find.text('高速船・平日'), findsOneWidget);
     expect(find.text('約 53 分鐘'), findsOneWidget);
     expect(controller.effectiveTimeMin(opt), 53);
 
@@ -163,7 +163,7 @@ void main() {
     controller.setSortBy('fastest');
     await tester.pumpWidget(wrapCard(controller, opt));
     expect(find.byType(FerryClassButton), findsNothing);
-    expect(find.text('快船・平日'), findsOneWidget);
+    expect(find.text('高速船・平日'), findsOneWidget);
     expect(find.text('約 40 分鐘'), findsOneWidget);
     expect(controller.effectiveTimeMin(opt), 40);
 
@@ -184,7 +184,7 @@ void main() {
     expect(find.byType(FerryClassButton), findsNWidgets(3));
     expect(find.text('普通位'), findsOneWidget);
     expect(find.text('豪華位'), findsOneWidget);
-    expect(find.text('快船'), findsOneWidget);
+    expect(find.text('高速船'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 350));
     controller.dispose();
@@ -729,7 +729,7 @@ void main() {
     await tester.pump();
     expect(find.textContaining('普通渡輪（與普通位同船） · 下一班 11:15'), findsOneWidget);
 
-    await tester.tap(find.text('快船'));
+    await tester.tap(find.text('高速船'));
     await tester.pump();
     expect(find.textContaining('高速船 · 下一班 10:45'), findsOneWidget);
 
@@ -888,7 +888,7 @@ void main() {
     expect(find.text('最快'), findsOneWidget); // tie rule: Deluxe still tagged 最快
     expect(find.text('最平'), findsNothing);
 
-    await tester.tap(find.text('快船'));
+    await tester.tap(find.text('高速船'));
     await tester.pump();
     expect(find.text('最快'), findsNothing); // Fast is slower (128m > 118m)
     expect(find.text('最平'), findsNothing);
@@ -1007,7 +1007,7 @@ void main() {
     expect(wdFast.ctrl.ferryClassForLeg(wdFast.route.id, wdFast.leg), 'Fast');
     await tester.pumpWidget(wrapCard(wdFast.ctrl, wdFast.route));
     expect(find.byType(FerryClassButton), findsNothing);
-    expect(find.textContaining('快船・平日'), findsOneWidget);
+    expect(find.textContaining('高速船・平日'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 350));
     wdFast.ctrl.dispose();
 
@@ -1021,7 +1021,7 @@ void main() {
     expect(find.byType(FerryClassButton), findsNWidgets(2));
     expect(find.text('普通位'), findsOneWidget);
     expect(find.text('豪華位'), findsOneWidget);
-    expect(find.text('快船'), findsNothing);
+    expect(find.text('高速船'), findsNothing);
 
     sunEarly.ctrl.setSortBy('cheapest');
     expect(sunEarly.ctrl.availableFerryClassesForLeg(sunEarly.leg), ['Ordinary']);
@@ -1181,14 +1181,14 @@ void main() {
     expect(find.textContaining('豪華位・平日'), findsOneWidget);
 
     // 3) Switch boat type Deluxe -> Fast (later 10:45 sailing, 128m, $50.0)
-    await tester.tap(find.text('快船'));
+    await tester.tap(find.text('高速船'));
     await tester.pump();
     expect(badgesOnCard(ferryOpt.id, '最快'), findsNothing); // 128m > 120m
     expect(badgesOnCard(ferryOpt.id, '最平'), findsNothing); // $50.0 > $40.0
     expect(badgesOnCard(altOpt.id, '最快'), findsOneWidget); // alt wins 最快 against Fast (120 < 128)
     expect(badgesOnCard(altOpt.id, '最平'), findsOneWidget);
     expect(find.textContaining('高速船 · 下一班 10:45'), findsOneWidget);
-    expect(find.textContaining('快船・平日'), findsOneWidget);
+    expect(find.textContaining('高速船・平日'), findsOneWidget);
 
     // 4) Switch back Fast -> Ordinary (118m, $33.8) -> tags & caption restore cleanly
     await tester.tap(find.text('普通位'));

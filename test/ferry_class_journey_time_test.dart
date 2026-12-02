@@ -445,8 +445,8 @@ void main() {
     expect(find.textContaining('00:21'), findsWidgets); // 22:31 + 110m = 翌日 00:21
     expect(find.textContaining('25.8'), findsWidgets);
 
-    // Tap 快船 -> leg row shows 約 53 分鐘 (NOT 約 65 分鐘), total = 76 分鐘
-    await tester.tap(find.text('快船'));
+    // Tap 高速船 -> leg row shows 約 53 分鐘 (NOT 約 65 分鐘), total = 76 分鐘
+    await tester.tap(find.text('高速船'));
     await tester.pump();
     expect(find.text('約 53 分鐘'), findsOneWidget);
     expect(find.text('約 65 分鐘'), findsNothing);

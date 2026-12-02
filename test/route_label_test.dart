@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/controllers/planner_controller.dart';
@@ -358,5 +360,49 @@ void main() {
       }
     }
     expect(underivable.length, 21); // 19 licensed without ferry_fares + 2 KF4 bounds
+  });
+
+  test('Official TD/operator boat-type and seat-class terms match RouteLabel single constants', () {
+    expect(RouteLabel.ordinaryFerryLabel, '普通渡輪');
+    expect(RouteLabel.fastFerryLabel, '高速船');
+    expect(RouteLabel.starFerryLabel, '天星小輪');
+    expect(RouteLabel.interIslandFerryLabel, '橫水渡');
+    expect(RouteLabel.kaitoLabel, '街渡');
+    expect(RouteLabel.genericFerryLabel, '渡輪');
+    expect(RouteLabel.ordinaryClassLabel, '普通位');
+    expect(RouteLabel.deluxeClassLabel, '豪華位');
+    expect(RouteLabel.upperDeckLabel, '上層');
+    expect(RouteLabel.lowerDeckLabel, '下層');
+
+    expect(RouteLabel.ferryClassLabel('Fast'), RouteLabel.fastFerryLabel);
+    expect(RouteLabel.ferryClassLabel('Ordinary'), RouteLabel.ordinaryClassLabel);
+    expect(RouteLabel.ferryClassLabel('Deluxe'), RouteLabel.deluxeClassLabel);
+    expect(RouteLabel.ferryClassLabel('Upper Deck'), RouteLabel.upperDeckLabel);
+    expect(RouteLabel.ferryClassLabel('Lower Deck'), RouteLabel.lowerDeckLabel);
+
+    expect(RouteOptionCard.ferryClassLabel('Fast'), RouteLabel.fastFerryLabel);
+    expect(FerryFareService.boatTypeLabelForClass('Fast'), RouteLabel.fastFerryLabel);
+    expect(FerryFareService.boatTypeLabelForClass('Ordinary'), RouteLabel.ordinaryFerryLabel);
+    expect(FerryFareService.boatTypeLabelForClass('Deluxe'), RouteLabel.ordinaryFerryLabel);
+    expect(FerryFareService.boatTypeLabelForClass('Upper Deck'), RouteLabel.starFerryLabel);
+  });
+
+  test('No lib/ UI source file uses deprecated ferry aliases (快船, 普通船, 快速船)', () {
+    final deprecatedAliasRe = RegExp(r'''['"][^'"]*(?:快船|普通船|快速船)[^'"]*['"]''');
+    final libDir = Directory('lib');
+    expect(libDir.existsSync(), isTrue);
+    final violations = <String>[];
+    for (final entity in libDir.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final lines = entity.readAsLinesSync();
+      for (var i = 0; i < lines.length; i++) {
+        final line = lines[i];
+        if (line.trimLeft().startsWith('//')) continue;
+        if (deprecatedAliasRe.hasMatch(line)) {
+          violations.add('${entity.path}:${i + 1}: ${line.trim()}');
+        }
+      }
+    }
+    expect(violations, isEmpty, reason: 'Found deprecated ferry terms in lib/');
   });
 }

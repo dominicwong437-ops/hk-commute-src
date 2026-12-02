@@ -844,16 +844,16 @@ void main() {
       expect(ctrl.fareFor(sfOpt), closeTo(5.0, 0.01));
       expect(find.text('上層・平日'), findsOneWidget);
 
-      // Tap 快船 on Cheung Chau card -> $32.9 (chip keeps route-only label)
-      await tester.tap(find.text('快船'));
+      // Tap 高速船 on Cheung Chau card -> $32.9 (chip keeps route-only label)
+      await tester.tap(find.text('高速船'));
       await tester.pump();
       expect(find.text('\$32.9'), findsOneWidget);
-      expect(find.text('快船・平日'), findsOneWidget);
+      expect(find.text('高速船・平日'), findsOneWidget);
       expect(find.text('渡輪'), findsOneWidget);
       expect(find.text('長洲線 40 分鐘'), findsNothing);
     });
 
-    testWidgets('Task 24: Chip tap on 快船 updates elderly fare (3.3 -> 6.6)',
+    testWidgets('Task 24: Chip tap on 高速船 updates elderly fare (3.3 -> 6.6)',
         (tester) async {
       final ctrl = PlannerController();
       ctrl.passengerType = PassengerType.elderly;
@@ -890,7 +890,7 @@ void main() {
       );
 
       expect(find.text('\$3.3'), findsOneWidget);
-      await tester.tap(find.text('快船'));
+      await tester.tap(find.text('高速船'));
       await tester.pump();
       expect(find.text('\$6.6'), findsOneWidget);
     });

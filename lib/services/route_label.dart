@@ -46,6 +46,57 @@ class RouteTerminiLabels {
 class RouteLabel {
   RouteLabel._();
 
+  // Official Transport Department & operator ferry vessel type terms
+  static const String ordinaryFerryLabel = '普通渡輪';
+  static const String fastFerryLabel = '高速船';
+  static const String ordinaryAndFastFerryLabel = '普通/高速';
+  static const String starFerryLabel = '天星小輪';
+  static const String interIslandFerryLabel = '橫水渡';
+  static const String kaitoLabel = '街渡';
+  static const String genericFerryLabel = '渡輪';
+
+  // Official seat-class / deck terms
+  static const String ordinaryClassLabel = '普通位';
+  static const String deluxeClassLabel = '豪華位';
+  static const String upperDeckLabel = '上層';
+  static const String lowerDeckLabel = '下層';
+  static const String ordinarySharedClassesNote = '普通位／豪華位同船';
+  static const String sameAsOrdinaryClassNote = '與普通位同船';
+
+  static String ferryClassLabel(String className) {
+    switch (className) {
+      case 'Upper Deck':
+        return upperDeckLabel;
+      case 'Lower Deck':
+        return lowerDeckLabel;
+      case 'Deluxe':
+        return deluxeClassLabel;
+      case 'Fast':
+        return fastFerryLabel;
+      default:
+        return ordinaryClassLabel;
+    }
+  }
+
+  static String boatTypeLabelForClass(String className) {
+    switch (className) {
+      case 'Fast':
+        return fastFerryLabel;
+      case 'Ordinary':
+      case 'Deluxe':
+        return ordinaryFerryLabel;
+      case 'Upper Deck':
+      case 'Lower Deck':
+        return starFerryLabel;
+      default:
+        return genericFerryLabel;
+    }
+  }
+
+  static String ordinaryVesselSummary({required bool isDeluxe}) => isDeluxe
+      ? '$ordinaryFerryLabel（$sameAsOrdinaryClassNote）'
+      : '$ordinaryFerryLabel（普通／豪華位同船）';
+
   static const List<String> _ferrySuffixes = [
     '(離島)',
     '（離島）',
@@ -451,11 +502,11 @@ class RouteLabel {
         } else if (isKaito) {
           bg = OperatorColors.ferry;
           fg = OperatorColors.onFerry;
-          opLabel = '街渡';
+          opLabel = kaitoLabel;
         } else {
           bg = OperatorColors.ferry;
           fg = OperatorColors.onFerry;
-          opLabel = '渡輪';
+          opLabel = genericFerryLabel;
         }
         final pier = extractPierBadge(origZh);
         return RouteBadgeSpec(
@@ -539,20 +590,20 @@ class RouteLabel {
     String? ferryClass,
   }) {
     if (mode == TransportMode.starFerry || opCode == 9) {
-      return '天星小輪';
+      return starFerryLabel;
     }
     if (mode != TransportMode.ferry) {
       return null;
     }
     final gid = gtfsId.trim();
-    if (origZh.contains('橫水渡') ||
-        destZh.contains('橫水渡') ||
-        routeNo.contains('橫水渡') ||
+    if (origZh.contains(interIslandFerryLabel) ||
+        destZh.contains(interIslandFerryLabel) ||
+        routeNo.contains(interIslandFerryLabel) ||
         _interIslandGtfsIds.contains(gid)) {
-      return '橫水渡';
+      return interIslandFerryLabel;
     }
     if (isKaito) {
-      return '街渡';
+      return kaitoLabel;
     }
     if (FerryFareService.instance.isLoaded) {
       final classes = FerryFareService.instance.getClasses(
@@ -562,17 +613,17 @@ class RouteLabel {
       );
       if (classes.isNotEmpty) {
         if (ferryClass == 'Fast' && classes.any((c) => c.name == 'Fast')) {
-          return '高速船';
+          return fastFerryLabel;
         }
         if ((ferryClass == 'Ordinary' || ferryClass == 'Deluxe') &&
             classes.any((c) => c.name == 'Ordinary' || c.name == 'Deluxe')) {
-          return '普通渡輪';
+          return ordinaryFerryLabel;
         }
         final hasFast = classes.any((c) => c.name == 'Fast');
         final hasOrdinary = classes.any((c) => c.name == 'Ordinary');
-        if (hasFast && !hasOrdinary) return '高速船';
-        if (hasFast && hasOrdinary) return '普通/高速';
-        if (hasOrdinary) return '普通渡輪';
+        if (hasFast && !hasOrdinary) return fastFerryLabel;
+        if (hasFast && hasOrdinary) return ordinaryAndFastFerryLabel;
+        if (hasOrdinary) return ordinaryFerryLabel;
       }
     }
     return null;

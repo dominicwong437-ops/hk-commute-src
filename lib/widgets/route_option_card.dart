@@ -230,15 +230,7 @@ class RouteOptionCard extends StatelessWidget {
     required this.onPickPlaceForPlanner,
   });
 
-  static String ferryClassLabel(String c) => c == 'Upper Deck'
-      ? '上層'
-      : c == 'Lower Deck'
-          ? '下層'
-          : c == 'Deluxe'
-              ? '豪華位'
-              : c == 'Fast'
-                  ? '快船'
-                  : '普通位';
+  static String ferryClassLabel(String c) => RouteLabel.ferryClassLabel(c);
 
   static Color _legFillColor(RouteLeg leg) {
     switch (leg.mode) {
@@ -1302,11 +1294,11 @@ class RouteOptionCard extends StatelessWidget {
             ferryClass: selectedClass,
           ) ??
           tt.boatType;
-      final vesselText = selectedClass == 'Deluxe' && tt.sharesOrdinaryVessel
-          ? '普通渡輪（與普通位同船）'
-          : (selectedClass == 'Ordinary' && tt.sharesOrdinaryVessel
-              ? '普通渡輪（普通／豪華位同船）'
-              : unifiedBoatType);
+      final vesselText = (selectedClass == 'Ordinary' ||
+                  selectedClass == 'Deluxe') &&
+              tt.sharesOrdinaryVessel
+          ? RouteLabel.ordinaryVesselSummary(isDeluxe: selectedClass == 'Deluxe')
+          : unifiedBoatType;
       final depText = tt.nextDepartureMin != null
           ? '下一班 ${PlannerController.formatFerryDepartureMin(tt.nextDepartureMin!)}（候車約 ${tt.waitMin!} 分鐘）'
           : '今日$unifiedBoatType已無班次';
