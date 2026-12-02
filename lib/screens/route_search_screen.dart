@@ -511,24 +511,45 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     ];
 
     for (var i = 0; i < n; i++) {
+      final ri = rawList[i];
       final ki = dirKeys[i];
       final si = stopSets[i];
+      final isFerry = ri.opCode == 9 || ri.opCode == 10;
       for (var j = i + 1; j < n; j++) {
-        if (ki != dirKeys[j]) continue;
+        final rj = rawList[j];
+        final kj = dirKeys[j];
         final sj = stopSets[j];
         final bool sameStops;
-        if (si.isEmpty && sj.isEmpty) {
-          sameStops = true;
-        } else if (si.isEmpty || sj.isEmpty) {
-          sameStops = false;
-        } else {
+        if (ki == kj) {
+          if (si.isEmpty && sj.isEmpty) {
+            sameStops = true;
+          } else if (si.isEmpty || sj.isEmpty) {
+            sameStops = false;
+          } else {
+            final smaller = si.length <= sj.length ? si : sj;
+            final larger = si.length <= sj.length ? sj : si;
+            var inter = 0;
+            for (final id in smaller) {
+              if (larger.contains(id)) inter++;
+            }
+            sameStops = inter / larger.length >= 0.90 ||
+                (isFerry && smaller.length >= 2 && inter == smaller.length);
+          }
+        } else if (isFerry &&
+            rj.opCode == ri.opCode &&
+            ri.routeNo.trim().toUpperCase() == rj.routeNo.trim().toUpperCase() &&
+            ri.bound.trim().toUpperCase() == rj.bound.trim().toUpperCase() &&
+            si.isNotEmpty &&
+            sj.isNotEmpty) {
           final smaller = si.length <= sj.length ? si : sj;
           final larger = si.length <= sj.length ? sj : si;
           var inter = 0;
           for (final id in smaller) {
             if (larger.contains(id)) inter++;
           }
-          sameStops = inter / larger.length >= 0.90;
+          sameStops = smaller.length >= 2 && inter == smaller.length;
+        } else {
+          sameStops = false;
         }
         if (sameStops) {
           final pi = find(i);
@@ -558,6 +579,15 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         final sa = ra.serviceType == '1' ? 0 : 1;
         final sb = rb.serviceType == '1' ? 0 : 1;
         if (sa != sb) return sa.compareTo(sb);
+        if (ra.opCode == 9 || ra.opCode == 10) {
+          final aStale = ra.gtfsId.length >= 7 && ra.gtfsId.startsWith('70000')
+              ? 1
+              : 0;
+          final bStale = rb.gtfsId.length >= 7 && rb.gtfsId.startsWith('70000')
+              ? 1
+              : 0;
+          if (aStale != bStale) return aStale.compareTo(bStale);
+        }
         return a.compareTo(b);
       });
       clusters.add([for (final pos in posList) rawList[pos]]);

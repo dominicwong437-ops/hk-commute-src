@@ -108,4 +108,50 @@ void main() {
     expect(find.textContaining('往大澳'), findsWidgets);
     expect(find.textContaining('往梅窩'), findsWidgets);
   });
+
+  testWidgets('Duplicate ferry pairs appear once per direction in ferry filter list',
+      (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+
+    final db = TransitDatabase.instance;
+    const targetRouteNos = [
+      '民光街中環三-大嶼山愉景灣',
+      '大嶼山愉景灣-民光街中環三',
+      '大嶼山遊艇徑-大嶼山梅窩路',
+      '大嶼山梅窩路-大嶼山遊艇徑',
+      '露坪街坪洲|-大嶼山遊艇徑',
+      '大嶼山遊艇徑-露坪街坪洲|',
+    ];
+    final ferrySubset = [
+      for (final r in db.routes)
+        if ((r.opCode == 9 || r.opCode == 10) && targetRouteNos.contains(r.routeNo))
+          r,
+    ];
+    expect(ferrySubset.length, 12);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            key: const ValueKey('ferry_dedupe'),
+            userGpsLocation: null,
+            onPickPlaceForPlanner: _noopPick,
+            initialOperatorFilter: RouteOperatorFilter.ferry,
+            overrideRoutes: ferrySubset,
+            overrideStops: db.stops,
+            overrideStopEtas: const {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('3 條結果'), findsOneWidget);
+    expect(find.text('民光街中環三-大嶼山愉景灣'), findsOneWidget);
+    expect(find.text('大嶼山遊艇徑-大嶼山梅窩路'), findsOneWidget);
+    expect(find.text('露坪街坪洲|-大嶼山遊艇徑'), findsOneWidget);
+  });
 }
