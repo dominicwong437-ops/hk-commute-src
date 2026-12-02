@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/transit_models.dart';
 import 'error_diagnostics_service.dart';
+import 'place_names.dart';
 import 'remote_data_service.dart';
 import 'transit_database.dart';
 
@@ -113,6 +114,12 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
     ));
   }
 
+  const islandAliases = <String, List<String>>{
+    '東龍洲': ['東龍島'],
+    '蒲台': ['蒲台島'],
+    '東平洲': ['平洲'],
+  };
+
   for (final item in rawPlaces) {
     if (item is! Map<String, dynamic>) continue;
     final id = (item['id'] ?? '').toString();
@@ -125,10 +132,14 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
     }
     final type = (item['type'] ?? 'landmark').toString();
     final category = _categoryFromType(type);
-    final aliases = (item['aliases'] as List<dynamic>?)
+    final rawAliases = (item['aliases'] as List<dynamic>?)
             ?.map((e) => e.toString())
-            .toList(growable: false) ??
-        const <String>[];
+            .toList() ??
+        <String>[];
+    final extraAliases = islandAliases[zh];
+    if (extraAliases != null) {
+      rawAliases.addAll(extraAliases);
+    }
     addPlace(
       TransitPlace(
         id: id,
@@ -140,7 +151,7 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
         subtitle: type == 'mtr_exit' ? '港鐵出口' : '',
       ),
       placeType: type,
-      aliases: aliases,
+      aliases: rawAliases,
       typePriority: _priorityForType(type),
     );
   }
@@ -155,18 +166,31 @@ List<_IndexedPlace> _buildIndexIsolate(_BuildIndexInput input) {
       continue;
     }
     final isMtr = s['isMtr'] == true;
+    final isFerry = s['isFerry'] == true;
+    final displayZh = isFerry ? PlaceNames.cleanFerryDisplay(zh) : zh;
+    final displayEn = isFerry ? PlaceNames.cleanFerryDisplay(en) : en;
+    final stopAliases = <String>[];
+    if (zh.contains('|')) {
+      stopAliases.add(zh);
+      stopAliases.addAll(zh.split('|').map((e) => e.trim()).where((e) => e.isNotEmpty));
+    }
+    if (en.contains('|')) {
+      stopAliases.add(en);
+      stopAliases.addAll(en.split('|').map((e) => e.trim()).where((e) => e.isNotEmpty));
+    }
     addPlace(
       TransitPlace(
         id: 'stop_$id',
-        nameZh: zh,
-        nameEn: en,
+        nameZh: displayZh.isNotEmpty ? displayZh : zh,
+        nameEn: displayEn.isNotEmpty ? displayEn : en,
         lat: lat,
         lng: lng,
         category: isMtr ? PlaceCategory.mtr : PlaceCategory.busStop,
-        subtitle: isMtr ? '港鐵站' : '巴士/渡輪站',
+        subtitle: isMtr ? '港鐵站' : (isFerry ? '渡輪碼頭' : '巴士/渡輪站'),
       ),
-      placeType: isMtr ? 'mtr' : 'bus_stop',
-      typePriority: isMtr ? 60 : 30,
+      placeType: isMtr ? 'mtr' : (isFerry ? 'ferry' : 'bus_stop'),
+      aliases: stopAliases,
+      typePriority: (isMtr || isFerry) ? 60 : 30,
     );
   }
 
@@ -388,6 +412,7 @@ class LocalPlaceIndex {
           'lat': s.lat,
           'lng': s.lng,
           'isMtr': s.stopId.startsWith('MTR'),
+          'isFerry': (s.mask & (256 | 512)) != 0,
         });
       }
     }

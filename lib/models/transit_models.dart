@@ -753,6 +753,25 @@ class DbRoute {
     return null;
   }
 
+  /// Combined day-of-week/holiday bitmask across all schedule intervals
+  /// (bit 0 = Sun/PH, bits 1..6 = Mon..Sat), or `0` if unscheduled.
+  int get combinedDayMask {
+    var combined = 0;
+    for (final iv in schedules) {
+      if (iv.length < 3) continue;
+      combined |= (iv[0] as num).toInt();
+    }
+    return combined;
+  }
+
+  /// Whether any schedule interval covers [hkDate]'s day-of-week / holiday bit.
+  bool operatesOnDay(DateTime hkDate, Set<String> holidays) {
+    final mask = combinedDayMask;
+    if (mask == 0) return schedules.isEmpty;
+    final dayBit = _dayBitForDate(hkDate, holidays);
+    return (mask & (1 << dayBit)) != 0;
+  }
+
   /// Whether any interval matching [hkTime]'s date (holiday-aware) carries
   /// an explicit departures list at `iv[4]`.
   bool hasExplicitDeparturesAt(DateTime hkTime, Set<String> holidays) {

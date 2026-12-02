@@ -1217,6 +1217,150 @@ class RoutePlanner {
     return false;
   }
 
+  static const int _ferryStopMask = 256 | 512; // starFerry (op 9) | ferry (op 10)
+
+  static String? _islandKeywordForPlace(TransitPlace place) {
+    final zh = '${place.nameZh} ${place.subtitle}';
+    const zhMap = <(String, String)>[
+      ('蒲台', '蒲台'),
+      ('東龍洲', '東龍'),
+      ('東龍島', '東龍'),
+      ('東龍', '東龍'),
+      ('吉澳', '吉澳'),
+      ('鴨洲', '鴨洲'),
+      ('塔門', '塔門'),
+      ('東平洲', '東平洲'),
+      ('平洲', '東平洲'),
+      ('坪洲', '坪洲'),
+      ('南丫', '南丫'),
+      ('榕樹灣', '榕樹灣'),
+      ('索罟灣', '索罟灣'),
+      ('長洲', '長洲'),
+      ('梅窩', '梅窩'),
+      ('大澳', '大澳'),
+      ('愉景灣', '愉景灣'),
+      ('喜靈洲', '喜靈洲'),
+      ('馬灣', '馬灣'),
+    ];
+    for (final (pat, kw) in zhMap) {
+      if (zh.contains(pat)) return kw;
+    }
+    final en = place.nameEn.toLowerCase();
+    const enMap = <(String, String)>[
+      ('po toi', '蒲台'),
+      ('tung lung', '東龍'),
+      ('kat o', '吉澳'),
+      ('ap chau', '鴨洲'),
+      ('tap mun', '塔門'),
+      ('tung ping chau', '東平洲'),
+      ('peng chau', '坪洲'),
+      ('lamma', '南丫'),
+      ('cheung chau', '長洲'),
+    ];
+    for (final (pat, kw) in enMap) {
+      if (en.contains(pat)) return kw;
+    }
+    return null;
+  }
+
+  static List<(int, double)> _findWidenedFerryStops(
+    TransitDatabase db,
+    TransitPlace place,
+    double baseRadius,
+  ) {
+    final islandKw = _islandKeywordForPlace(place);
+    for (final w in const [1000.0, 1500.0, 2000.0, 3000.0]) {
+      if (w <= baseRadius) continue;
+      if (w > 1500.0 && islandKw == null) break;
+      final hits = [
+        for (final e in db.findNearbyStops(place.lat, place.lng, w))
+          if ((db.stops[e.$1].mask & _ferryStopMask) != 0 &&
+              (e.$2 <= 1500.0 ||
+                  (islandKw != null &&
+                      db.stops[e.$1].nameZh.contains(islandKw))))
+            e,
+      ];
+      if (hits.isNotEmpty) return hits;
+    }
+    return const [];
+  }
+
+  /// Finds routes serving [dest] (subject to [enabledModes] and outlying-island
+  /// ferry widening) that exist in the loaded DB but cannot be boarded at
+  /// [departureTimeHk] (either non-operating on that day/holiday or all daily
+  /// departures have already left).
+  static List<DbRoute> findNonOperatingRoutesToDest(
+    TransitPlace dest, {
+    required DateTime departureTimeHk,
+    double searchRadiusMeters = 500,
+    Set<TransportMode>? enabledModes,
+  }) {
+    final db = TransitDatabase.instance;
+    if (!db.isLoaded) return const [];
+    if (enabledModes != null && enabledModes.isEmpty) return const [];
+
+    final radius = searchRadiusMeters.clamp(150.0, 1000.0);
+    final ferryEnabled = enabledModes == null ||
+        enabledModes.isEmpty ||
+        enabledModes.contains(TransportMode.ferry) ||
+        enabledModes.contains(TransportMode.starFerry);
+
+    final destStopIds = <int>{};
+    if (dest.dbStopIdx != null) {
+      destStopIds.add(dest.dbStopIdx!);
+    } else {
+      final nearby = db.findNearbyStops(dest.lat, dest.lng, radius);
+      if (nearby.isNotEmpty) {
+        destStopIds.addAll(nearby.map((e) => e.$1));
+      } else if (ferryEnabled) {
+        destStopIds.addAll(
+          _findWidenedFerryStops(db, dest, radius).map((e) => e.$1),
+        );
+      }
+    }
+    if (destStopIds.isEmpty) return const [];
+
+    bool modeAllowed(DbRoute r) {
+      if (enabledModes == null || enabledModes.isEmpty) return true;
+      if (r.mode == TransportMode.kmbCtb || _isJointKmbCtbRoute(db, r)) {
+        return enabledModes.contains(TransportMode.kmb) ||
+            enabledModes.contains(TransportMode.ctb);
+      }
+      return enabledModes.contains(r.mode);
+    }
+
+    final seenKeys = <String>{};
+    final out = <DbRoute>[];
+    for (final sIdx in destStopIds) {
+      for (final rIdx in db.stopToRoutes[sIdx]) {
+        final r = db.routes[rIdx];
+        if (r.mode == TransportMode.mtr || !modeAllowed(r)) continue;
+        final pos = r.stopIndices.indexOf(sIdx);
+        if (pos <= 0) continue;
+        final canSail = db.isRouteOperating(r, departureTimeHk) ||
+            r.nextDepartureMin(departureTimeHk, db.holidays) != null;
+        if (canSail) continue;
+        final key = '${r.mode.name}|${r.routeNo}';
+        if (!seenKeys.add(key)) continue;
+        out.add(r);
+      }
+    }
+
+    out.sort((a, b) {
+      final aNotToday = !a.operatesOnDay(departureTimeHk, db.holidays);
+      final bNotToday = !b.operatesOnDay(departureTimeHk, db.holidays);
+      if (aNotToday != bNotToday) return aNotToday ? -1 : 1;
+      final aFerry = a.mode == TransportMode.ferry || a.mode == TransportMode.starFerry;
+      final bFerry = b.mode == TransportMode.ferry || b.mode == TransportMode.starFerry;
+      if (aFerry != bFerry) return aFerry ? -1 : 1;
+      final aRestricted = a.combinedDayMask != 0 && a.combinedDayMask != 127;
+      final bRestricted = b.combinedDayMask != 0 && b.combinedDayMask != 127;
+      if (aRestricted != bRestricted) return aRestricted ? -1 : 1;
+      return a.routeNo.compareTo(b.routeNo);
+    });
+    return out;
+  }
+
   static Future<List<RouteOption>> planRoutes(
     TransitPlace origin,
     TransitPlace dest, {
@@ -1287,74 +1431,13 @@ class RoutePlanner {
         enabledModes.contains(TransportMode.ferry) ||
         enabledModes.contains(TransportMode.starFerry);
 
-    String? islandKeywordForPlace(TransitPlace place) {
-      final zh = '${place.nameZh} ${place.subtitle}';
-      const zhMap = <(String, String)>[
-        ('蒲台', '蒲台'),
-        ('東龍洲', '東龍'),
-        ('東龍島', '東龍'),
-        ('吉澳', '吉澳'),
-        ('鴨洲', '鴨洲'),
-        ('塔門', '塔門'),
-        ('東平洲', '東平洲'),
-        ('平洲', '東平洲'),
-        ('坪洲', '坪洲'),
-        ('南丫', '南丫'),
-        ('榕樹灣', '榕樹灣'),
-        ('索罟灣', '索罟灣'),
-        ('長洲', '長洲'),
-        ('梅窩', '梅窩'),
-        ('大澳', '大澳'),
-        ('愉景灣', '愉景灣'),
-        ('喜靈洲', '喜靈洲'),
-        ('馬灣', '馬灣'),
-      ];
-      for (final (pat, kw) in zhMap) {
-        if (zh.contains(pat)) return kw;
-      }
-      final en = place.nameEn.toLowerCase();
-      const enMap = <(String, String)>[
-        ('po toi', '蒲台'),
-        ('tung lung', '東龍'),
-        ('kat o', '吉澳'),
-        ('ap chau', '鴨洲'),
-        ('tap mun', '塔門'),
-        ('tung ping chau', '東平洲'),
-        ('peng chau', '坪洲'),
-        ('lamma', '南丫'),
-        ('cheung chau', '長洲'),
-      ];
-      for (final (pat, kw) in enMap) {
-        if (en.contains(pat)) return kw;
-      }
-      return null;
-    }
-
-    List<(int, double)> findWidenedFerryStops(TransitPlace place) {
-      final islandKw = islandKeywordForPlace(place);
-      for (final w in const [1000.0, 1500.0, 2000.0, 3000.0]) {
-        if (w <= radius) continue;
-        if (w > 1500.0 && islandKw == null) break;
-        final hits = [
-          for (final e in db.findNearbyStops(place.lat, place.lng, w))
-            if ((db.stops[e.$1].mask & ferryStopMask) != 0 &&
-                (e.$2 <= 1500.0 ||
-                    (islandKw != null &&
-                        db.stops[e.$1].nameZh.contains(islandKw))))
-              e,
-        ];
-        if (hits.isNotEmpty) return hits;
-      }
-      return const [];
-    }
-
     final origFerryFallback =
         (origNearby.isEmpty && origin.dbStopIdx == null && ferryEnabled)
-            ? findWidenedFerryStops(origin)
+            ? _findWidenedFerryStops(db, origin, radius)
             : const <(int, double)>[];
     final destFerryFallback =
         (destNearby.isEmpty && dest.dbStopIdx == null && ferryEnabled)
-            ? findWidenedFerryStops(dest)
+            ? _findWidenedFerryStops(db, dest, radius)
             : const <(int, double)>[];
 
     final origDistMap = <int, double>{
@@ -1679,7 +1762,11 @@ class RoutePlanner {
       final rideMin = _segmentRideMinutes(db, r, bestI, bestJ);
       final (fare, fullFare, lrtTuple) =
           _resolveDbLegFare(db, r, bestI, bestJ);
-      if (fare <= 0) continue;
+      if (fare <= 0 &&
+          r.mode != TransportMode.ferry &&
+          r.mode != TransportMode.starFerry) {
+        continue;
+      }
 
       final legs = <RouteLeg>[];
       int walk1Min = 0;
@@ -1873,7 +1960,11 @@ class RoutePlanner {
             final sFrom = db.stops[r.stopIndices[boardPos]];
             final (fare1, fullFare1, lrtTuple1) =
                 _resolveDbLegFare(db, r, boardPos, r.stopIndices.length - 1);
-            if (fare1 <= 0) continue;
+            if (fare1 <= 0 &&
+                r.mode != TransportMode.ferry &&
+                r.mode != TransportMode.starFerry) {
+              continue;
+            }
 
             // Track 4 candidate categories:
             // 1) quickest-boarding MTR station
@@ -2211,7 +2302,7 @@ class RoutePlanner {
               final viaDist =
                   distFromOrig + TransitDatabase.distanceMeters(s.lat, s.lng, dest.lat, dest.lng);
               if (viaDist > (isFerryLeg2 ? ferryMaxDetourDist : maxDetourDist)) continue;
-              final nearMtr = _findNearbyMtrByExit(db, s.lat, s.lng, isFerryLeg2 ? 450 : 300);
+              final nearMtr = _findNearbyMtrByExit(db, s.lat, s.lng, isFerryLeg2 ? 700 : 300);
               if (nearMtr.isEmpty) continue;
               final ride2 = _segmentRideMinutes(db, r, k, alightPos);
               if (!isFerryLeg2 && ride2 > 48) continue;
@@ -2312,7 +2403,11 @@ class RoutePlanner {
               final mtrAlightStop = db.stops[bestMtrIdx];
               final (fare2, fullFare2, lrtTuple2) =
                   _resolveDbLegFare(db, r, bestBoardPos, alightPos);
-              if (fare2 <= 0) continue;
+              if (fare2 <= 0 &&
+                  r.mode != TransportMode.ferry &&
+                  r.mode != TransportMode.starFerry) {
+                continue;
+              }
 
               final isJoint2 = _isJointKmbCtbRoute(db, r);
               final mode2 = isJoint2 ? TransportMode.kmbCtb : r.mode;
@@ -2477,13 +2572,13 @@ class RoutePlanner {
         }
       }
 
-      // Cache nearby stops (320m covers adjacent HK bus hubs like 沙田站↔沙田市中心 195m,
-      // 屯門站↔屯門市中心, 荃灣站↔如心廣場, 旺角, 金鐘, 觀塘, plus tunnel interchanges)
+      // Cache nearby stops (320m for bus-to-bus interchanges; up to 500m when
+      // transferring to/from a ferry pier such as Stanley Plaza/Police Station -> Blake Pier)
       final nearbyHubCache = <int, List<(int stopIdx, double distM)>>{};
       List<(int stopIdx, double distM)> getNearbyForTransfer(int stopIdx) {
         return nearbyHubCache.putIfAbsent(stopIdx, () {
           final st = db.stops[stopIdx];
-          return db.findNearbyStops(st.lat, st.lng, 320);
+          return db.findNearbyStops(st.lat, st.lng, 500);
         });
       }
 
@@ -2493,7 +2588,11 @@ class RoutePlanner {
         for (final (board1, walk1) in findBoardPositions(r1, scoreWithFare: true)) {
           final (fare1, fullFare1, lrtTuple1) =
               _resolveDbLegFare(db, r1, board1, r1.stopIndices.length - 1);
-          if (fare1 <= 0) continue;
+          if (fare1 <= 0 &&
+              r1.mode != TransportMode.ferry &&
+              r1.mode != TransportMode.starFerry) {
+            continue;
+          }
 
           for (int k = board1 + 1; k < r1.stopIndices.length; k++) {
           final midIdx = r1.stopIndices[k];
@@ -2503,7 +2602,7 @@ class RoutePlanner {
                   TransitDatabase.distanceMeters(midStop.lat, midStop.lng, dest.lat, dest.lng);
           if (viaDist > ferryMaxDetourDist) continue;
 
-          // Collect ALL reachable r2 routes across the exact stop AND adjacent interchange hubs (<=320m)
+          // Collect ALL reachable r2 routes across the exact stop AND adjacent interchange hubs
           final bestPerR2 = <int, (int rIdx, int boardPos, int alightPos, double xferWalkM)>{};
 
           void registerBay(List<(int rIdx, int boardPos, int alightPos)>? list, double bayDistM) {
@@ -2518,8 +2617,11 @@ class RoutePlanner {
           }
 
           registerBay(destReachableStops[midIdx], 0.0);
+          final isMidFerry = (midStop.mask & ferryStopMask) != 0;
           for (final nb in getNearbyForTransfer(midIdx)) {
             if (nb.$1 == midIdx) continue;
+            final isNbFerry = (db.stops[nb.$1].mask & ferryStopMask) != 0;
+            if (nb.$2 > 320 && !isMidFerry && !isNbFerry) continue;
             registerBay(destReachableStops[nb.$1], nb.$2);
           }
 
@@ -2600,7 +2702,11 @@ class RoutePlanner {
             final ride2 = _segmentRideMinutes(db, r2, m.$2, m.$3);
             final (fare2, fullFare2, lrtTuple2) =
                 _resolveDbLegFare(db, r2, m.$2, m.$3);
-            if (fare2 <= 0) continue;
+            if (fare2 <= 0 &&
+                r2.mode != TransportMode.ferry &&
+                r2.mode != TransportMode.starFerry) {
+              continue;
+            }
             final sFrom1 = db.stops[r1.stopIndices[board1]];
             final sBoard2 = db.stops[r2.stopIndices[m.$2]];
             final sTo2 = db.stops[r2.stopIndices[m.$3]];

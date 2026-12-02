@@ -131,4 +131,101 @@ void main() {
       expect(ferryLeg.toName, contains(expectedPierKw));
     }
   });
+
+  test('5 islands real-DB routing across Wed 2026-12-02 vs Sat vs Sun and non-operating detection', () async {
+    final central = _place('中環', 22.2819, 114.1589);
+    final poToi = _place('蒲台', 22.1681, 114.26223);
+    final tungLung = _place('東龍洲', 22.24819, 114.28959);
+    final tungPing = _place('東平洲', 22.54557, 114.43296);
+    final pengChau = _place('坪洲', 22.28592, 114.04135);
+    final cheungChau = _place('長洲', 22.20963, 114.02919);
+
+    final wed10 = DateTime(2026, 12, 2, 10, 0);
+    final sat10 = DateTime(2026, 12, 5, 10, 0);
+    final sun08 = DateTime(2026, 12, 6, 8, 0);
+    final sun10 = DateTime(2026, 12, 6, 10, 0);
+
+    // Po Toi: no sailing on Wednesday (Tue/Thu/Sat/Sun/PH only),
+    // but reachable on Sat 10:00 and Sun 10:00 (via Stanley CTB->Blake Pier).
+    final poToiWed = await RoutePlanner.planRoutes(
+      central,
+      poToi,
+      departureTimeHk: wed10,
+      fetchLiveEta: false,
+    );
+    expect(poToiWed, isEmpty);
+    final poToiNonOp = RoutePlanner.findNonOperatingRoutesToDest(
+      poToi,
+      departureTimeHk: wed10,
+    );
+    expect(poToiNonOp, isNotEmpty);
+    expect(
+      poToiNonOp.any((r) => !r.operatesOnDay(wed10, TransitDatabase.instance.holidays)),
+      isTrue,
+    );
+
+    final poToiSat = await RoutePlanner.planRoutes(
+      central,
+      poToi,
+      departureTimeHk: sat10,
+      fetchLiveEta: false,
+    );
+    expect(poToiSat, isNotEmpty);
+
+    final poToiSun = await RoutePlanner.planRoutes(
+      central,
+      poToi,
+      departureTimeHk: sun10,
+      fetchLiveEta: false,
+    );
+    expect(poToiSun, isNotEmpty);
+
+    // Tung Ping Chau: no sailing on Wednesday (Sat/Sun/PH only);
+    // reachable on Sat 10:00 (15:30 boat via UNI Exit D 451m) and Sun 08:00 (09:00 boat).
+    final tpcWed = await RoutePlanner.planRoutes(
+      central,
+      tungPing,
+      departureTimeHk: wed10,
+      fetchLiveEta: false,
+    );
+    expect(tpcWed, isEmpty);
+    final tpcNonOp = RoutePlanner.findNonOperatingRoutesToDest(
+      tungPing,
+      departureTimeHk: wed10,
+    );
+    expect(tpcNonOp, isNotEmpty);
+    expect(
+      tpcNonOp.any((r) => !r.operatesOnDay(wed10, TransitDatabase.instance.holidays)),
+      isTrue,
+    );
+
+    final tpcSat = await RoutePlanner.planRoutes(
+      central,
+      tungPing,
+      departureTimeHk: sat10,
+      fetchLiveEta: false,
+    );
+    expect(tpcSat, isNotEmpty);
+
+    final tpcSun08 = await RoutePlanner.planRoutes(
+      central,
+      tungPing,
+      departureTimeHk: sun08,
+      fetchLiveEta: false,
+    );
+    expect(tpcSun08, isNotEmpty);
+
+    // Tung Lung Chau, Peng Chau, Cheung Chau operate across Wed/Sat/Sun.
+    for (final dest in [tungLung, pengChau, cheungChau]) {
+      for (final dt in [wed10, sat10, sun10]) {
+        final opts = await RoutePlanner.planRoutes(
+          central,
+          dest,
+          departureTimeHk: dt,
+          fetchLiveEta: false,
+        );
+        expect(opts, isNotEmpty, reason: 'Expected routes to ${dest.nameZh} at $dt');
+      }
+    }
+  });
 }
