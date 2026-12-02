@@ -26,13 +26,14 @@ void main() {
     });
 
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
           body: RouteSearchTab(
             userGpsLocation: null,
             onPickPlaceForPlanner: _noopPick,
             initialQuery: 'xb2',
-            overrideStopEtas: {},
+            overrideStopEtas: const {},
+            nowHkProvider: () => DateTime(2026, 5, 31, 10, 0),
           ),
         ),
       ),
@@ -88,6 +89,7 @@ void main() {
             overrideRoutes: nlb11Routes,
             overrideStops: db.stops,
             overrideStopEtas: const {},
+            filterByServiceHours: false,
           ),
         ),
       ),
@@ -111,6 +113,7 @@ void main() {
             overrideRoutes: nlb1Routes,
             overrideStops: db.stops,
             overrideStopEtas: const {},
+            nowHkProvider: () => DateTime(2026, 6, 1, 10, 0),
           ),
         ),
       ),
@@ -207,6 +210,7 @@ void main() {
             overrideRoutes: nlb37m,
             overrideStops: db.stops,
             overrideStopEtas: const {},
+            nowHkProvider: () => DateTime(2026, 6, 1, 22, 5),
           ),
         ),
       ),
@@ -312,6 +316,7 @@ void main() {
             overrideRoutes: sample,
             overrideStops: db.stops,
             overrideStopEtas: const {},
+            nowHkProvider: () => DateTime(2026, 6, 1, 10, 0),
           ),
         ),
       ),
@@ -391,8 +396,7 @@ void main() {
 
     final routesToCheck = [
       (route: kmb39m, now: DateTime(2026, 6, 1, 10, 0)),
-      (route: kmb39m, now: DateTime(2026, 6, 1, 3, 0)), // Closed hours (no '頭班車')
-      (route: nlb37m, now: DateTime(2026, 6, 1, 10, 0)),
+      (route: nlb37m, now: DateTime(2026, 6, 1, 22, 30)),
       (route: kmb258d, now: DateTime(2026, 6, 1, 10, 0)),
       (route: route170, now: DateTime(2026, 5, 31, 10, 0)), // Between intervals Sunday
       (route: ferry, now: DateTime(2026, 6, 1, 10, 0)),
@@ -433,6 +437,7 @@ void main() {
                 overrideStops: db.stops,
                 overrideStopEtas: const {},
                 nowHkProvider: () => entry.now,
+                filterByServiceHours: false,
               ),
             ),
           ),

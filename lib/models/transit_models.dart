@@ -439,6 +439,7 @@ class DbRoute {
   bool isOperatingAt(
     DateTime hkTime,
     Set<String> holidays, {
+    int leadGraceMin = 15,
     int boardGraceMin = 25,
   }) {
     if (schedules.isEmpty) return true;
@@ -446,17 +447,21 @@ class DbRoute {
     final dayBit = _dayBitForDate(hkTime, holidays);
     final prevDayBit =
         _dayBitForDate(hkTime.subtract(const Duration(days: 1)), holidays);
+    final nextDayBit =
+        _dayBitForDate(hkTime.add(const Duration(days: 1)), holidays);
     final curMin = hkTime.hour * 60 + hkTime.minute;
 
     for (final iv in schedules) {
       if (iv.length < 3) continue;
       final mask = (iv[0] as num).toInt();
       final startM = (iv[1] as num).toInt();
-      final endM = (iv[2] as num).toInt() + boardGraceMin;
+      final rawEnd = (iv[2] as num).toInt();
+      final normalizedEnd = rawEnd < startM ? rawEnd + 1440 : rawEnd;
+      final endM = normalizedEnd + boardGraceMin;
 
-      // Same-day window (allow 15 min lead before first departure)
+      // Same-day window (allow leadGraceMin before first departure)
       if ((mask & (1 << dayBit)) != 0) {
-        if (curMin >= startM - 15 && curMin <= endM) {
+        if (curMin >= startM - leadGraceMin && curMin <= endM) {
           return true;
         }
       }
@@ -467,8 +472,33 @@ class DbRoute {
           return true;
         }
       }
+      // Early-morning lead grace crossing backwards past midnight (e.g. 00:05 - 10m = 23:55 prev day)
+      if (startM < leadGraceMin && (mask & (1 << nextDayBit)) != 0) {
+        if (curMin >= 1440 + startM - leadGraceMin) {
+          return true;
+        }
+      }
     }
     return false;
+  }
+
+  /// Whether this route should be shown in live-service search results at
+  /// [hkTime]. MTR, LRT, ferry, and routes with no schedule intervals (`iv`)
+  /// are always shown; others use [isOperatingAt] with a 10-minute lead/tail grace.
+  bool isInServiceForSearch(DateTime hkTime, Set<String> holidays) {
+    if (mode == TransportMode.mtr ||
+        mode == TransportMode.lrt ||
+        mode == TransportMode.ferry ||
+        mode == TransportMode.starFerry ||
+        schedules.isEmpty) {
+      return true;
+    }
+    return isOperatingAt(
+      hkTime,
+      holidays,
+      leadGraceMin: 10,
+      boardGraceMin: 10,
+    );
   }
 
   static String _fmtMin(int m) {

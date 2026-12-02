@@ -131,6 +131,7 @@ class RouteSearchTab extends StatefulWidget {
   final int? overrideNearestStopPos;
   final int? overrideNearestWalkMin;
   final DateTime Function()? nowHkProvider;
+  final bool filterByServiceHours;
 
   const RouteSearchTab({
     super.key,
@@ -145,6 +146,7 @@ class RouteSearchTab extends StatefulWidget {
     this.overrideNearestStopPos,
     this.overrideNearestWalkMin,
     this.nowHkProvider,
+    this.filterByServiceHours = true,
   });
 
   @override
@@ -177,6 +179,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     return _selectedOperators.any((op) => op.matches(mode));
   }
   List<_RouteSearchEntry> _resultEntries = [];
+  bool _hiddenAllOutOfService = false;
   final Map<String, String> _preferredBoundByKey = {};
 
   final Map<int, List<EtaEntry>> _stopEtas = {};
@@ -229,6 +232,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     _searchFocus.requestFocus();
     setState(() {
       _resultEntries = [];
+      _hiddenAllOutOfService = false;
       _selectedRoute = null;
       _etaRefreshGen++;
       _refreshingEtas = false;
@@ -710,31 +714,42 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final db = TransitDatabase.instance;
     if (overrideRoutes == null && !db.isLoaded) return;
 
-    final Iterable<DbRoute> raw;
+    final nowHk =
+        widget.nowHkProvider?.call() ?? TransitDatabase.nowHongKong();
+    final List<DbRoute> matchedBeforeService;
     if (_selectedOperators.isEmpty) {
-      raw = const [];
+      matchedBeforeService = const [];
     } else if (overrideRoutes != null) {
-      raw = _filterOverrideRoutes(overrideRoutes, _ctrl.text);
+      matchedBeforeService = _filterOverrideRoutes(overrideRoutes, _ctrl.text);
     } else {
-      final searchLimit = _allOperatorsSelected
-          ? 240
-          : (db.routes.isEmpty ? 240 : db.routes.length);
-      raw = db
+      final searchLimit = db.routes.isEmpty ? 240 : db.routes.length;
+      matchedBeforeService = db
           .searchRoutes(
             _ctrl.text,
             modeFilter: null,
             limit: searchLimit,
           )
-          .where((r) => _matchesSelectedOperators(r.mode));
+          .where((r) => _matchesSelectedOperators(r.mode))
+          .toList();
     }
 
-    final nextEntries = _mergeDirectionEntries(raw, db);
+    final activeRaw = widget.filterByServiceHours
+        ? matchedBeforeService
+            .where((r) => r.isInServiceForSearch(nowHk, db.holidays))
+            .toList()
+        : matchedBeforeService;
+    final hiddenAll = widget.filterByServiceHours &&
+        matchedBeforeService.isNotEmpty &&
+        activeRaw.isEmpty;
+
+    final nextEntries = _mergeDirectionEntries(activeRaw, db);
     final nextSelected = nextEntries.length == 1
         ? _resolveDirectionForEntry(nextEntries.single)
         : null;
 
     setState(() {
       _resultEntries = nextEntries;
+      _hiddenAllOutOfService = hiddenAll;
       if (_selectedRoute?.idx != nextSelected?.idx) {
         _selectedRoute = nextSelected;
         _etaRefreshGen++;
@@ -928,7 +943,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    AppStrings.emptySearchRoutes,
+                    _hiddenAllOutOfService
+                        ? AppStrings.emptyInServiceSearchRoutes
+                        : AppStrings.emptySearchRoutes,
                     textAlign: TextAlign.center,
                     style: TextStyle(color: t.muted),
                   ),
