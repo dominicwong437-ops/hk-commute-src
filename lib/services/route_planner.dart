@@ -1931,6 +1931,18 @@ class RoutePlanner {
       return out;
     }
 
+    final destWalkMinMap = <int, int>{};
+    for (final entry in destDistMap.entries) {
+      final s = db.stops[entry.key];
+      destWalkMinMap[entry.key] = MtrGuideData.estimateHkWalk(
+        fromLat: s.lat,
+        fromLng: s.lng,
+        toLat: dest.lat,
+        toLng: dest.lng,
+        overrideStraightMeters: entry.value,
+      ).minutes;
+    }
+
     /// Returns valid alighting positions (NEVER index 0!).
     /// For circular routes (166 HK routes like 296A/98/98A where stop[0] == stop.last),
     /// returns best alighting stop in BOTH outbound half (1..mid) and return half (mid+1..n-1)
@@ -1940,10 +1952,15 @@ class RoutePlanner {
       if (n < 2) return const [];
       if (!isCircularRoute(r)) {
         int bestPos = -1;
+        double bestScore = 1e12;
         double bestWalk = 1e9;
         for (int j = 1; j < n; j++) {
-          final d = destDistMap[r.stopIndices[j]];
-          if (d != null && d < bestWalk) {
+          final sIdx = r.stopIndices[j];
+          final d = destDistMap[sIdx];
+          if (d == null) continue;
+          final sc = (destWalkMinMap[sIdx] ?? 999) * 10000.0 + d;
+          if (sc < bestScore) {
+            bestScore = sc;
             bestWalk = d;
             bestPos = j;
           }
@@ -1955,10 +1972,15 @@ class RoutePlanner {
       final out = <(int, double)>[];
       for (final (start, end) in [(1, mid + 1), (mid + 1, n)]) {
         int bestPos = -1;
+        double bestScore = 1e12;
         double bestWalk = 1e9;
         for (int j = start; j < end; j++) {
-          final d = destDistMap[r.stopIndices[j]];
-          if (d != null && d < bestWalk) {
+          final sIdx = r.stopIndices[j];
+          final d = destDistMap[sIdx];
+          if (d == null) continue;
+          final sc = (destWalkMinMap[sIdx] ?? 999) * 10000.0 + d;
+          if (sc < bestScore) {
+            bestScore = sc;
             bestWalk = d;
             bestPos = j;
           }
@@ -3002,7 +3024,45 @@ class RoutePlanner {
           .where((opt) => opt.legs.every((l) => modeAllowed(l.mode)))
           .toList(),
     );
-    candidates.addAll(filteredCandidates);
+    int finalWalkMinutes(RouteOption r) {
+      if (r.legs.isEmpty || r.legs.last.mode != TransportMode.walk) return 0;
+      return r.legs.last.walkMin ?? r.legs.last.durationMin;
+    }
+
+    double walkOver15Penalty(RouteOption r) {
+      int totalWalk = 0;
+      for (final l in r.legs) {
+        if (l.mode == TransportMode.walk) {
+          totalWalk += l.walkMin ?? l.durationMin;
+        }
+      }
+      return totalWalk > 15 ? (totalWalk - 15) * 0.5 : 0.0;
+    }
+
+    final modesWithShortFinalWalk = <TransportMode>{};
+    for (final c in filteredCandidates) {
+      if (finalWalkMinutes(c) <= 25) {
+        for (final l in c.legs) {
+          if (l.mode != TransportMode.walk) {
+            modesWithShortFinalWalk.add(l.mode);
+          }
+        }
+      }
+    }
+    candidates.addAll(
+      filteredCandidates.where((c) {
+        if (finalWalkMinutes(c) <= 25) return true;
+        final transitModes = c.legs
+            .where((l) => l.mode != TransportMode.walk)
+            .map((l) => l.mode)
+            .toList();
+        if (transitModes.isEmpty) return true;
+        return transitModes.any((m) => !modesWithShortFinalWalk.contains(m));
+      }),
+    );
+    if (candidates.isEmpty) {
+      candidates.addAll(filteredCandidates);
+    }
     if (candidates.isEmpty) return [];
 
     // E. SELECT DIVERSE TOP ROUTES (pool of 15 when fetching live ETAs, else 10)
@@ -3028,8 +3088,14 @@ class RoutePlanner {
 
     final byBalanced = [...candidates]
       ..sort((a, b) {
-        final sa = effectiveTotalMin(a) + a.discountedAdultFare * 1.3 + a.transfers * 3;
-        final sb = effectiveTotalMin(b) + b.discountedAdultFare * 1.3 + b.transfers * 3;
+        final sa = effectiveTotalMin(a) +
+            a.discountedAdultFare * 1.3 +
+            a.transfers * 3 +
+            walkOver15Penalty(a);
+        final sb = effectiveTotalMin(b) +
+            b.discountedAdultFare * 1.3 +
+            b.transfers * 3 +
+            walkOver15Penalty(b);
         return sa.compareTo(sb);
       });
 

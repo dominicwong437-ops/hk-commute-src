@@ -69,16 +69,68 @@ void main() {
     expect(walkToDest.durationMin, expectedWalk.minutes);
   });
 
-  test('大興花園 -> CUHK includes option alighting 大學站 at default radius', () async {
-    final opts = await RoutePlanner.planRoutes(
-      taiHing,
-      cuhk,
-      departureTimeHk: weekdayMorning,
-      fetchLiveEta: false,
+  test('大興花園 -> CUHK includes option alighting 大學站 at default & wide radius, and no option ends 814@麗坪路 under 25 min walk', () async {
+    for (final r in [400.0, 900.0]) {
+      final opts = await RoutePlanner.planRoutes(
+        taiHing,
+        cuhk,
+        searchRadiusMeters: r,
+        departureTimeHk: weekdayMorning,
+        fetchLiveEta: false,
+      );
+      expect(opts, isNotEmpty);
+      final hasUni = opts.any((o) =>
+          o.legs.any((l) => l.mode == TransportMode.mtr && l.toName.contains('大學')));
+      expect(hasUni, isTrue, reason: 'radius=$r');
+
+      for (final o in opts) {
+        final has814 = o.legs.any(
+          (l) => l.mode == TransportMode.gmb && l.routeNo == '814' && l.toName.contains('麗坪路'),
+        );
+        if (has814) {
+          final lastWalk = o.legs.last;
+          expect(lastWalk.mode, TransportMode.walk);
+          expect(lastWalk.durationMin, greaterThan(25), reason: '814@麗坪路 walk must reflect hill barrier');
+          expect(lastWalk.walkMeters ?? 0, greaterThan(3000));
+        }
+      }
+      // Top balanced options must never rank 814@麗坪路 ahead of 大學站.
+      final topHas814 = opts.take(4).any((o) =>
+          o.legs.any((l) => l.mode == TransportMode.gmb && l.routeNo == '814'));
+      expect(topHas814, isFalse, reason: 'radius=$r');
+    }
+  });
+
+  test('Walk barrier factor applies strictly inside configured radii; ordinary places unchanged', () {
+    // Inside barrier circle (麗坪路配水庫 22.4162, 114.19966, r=150m -> CUHK 22.4196, 114.2068)
+    expect(
+      MtrGuideData.walkBarrierFactor(22.4162, 114.19966, cuhk.lat, cuhk.lng),
+      4.4,
     );
-    expect(opts, isNotEmpty);
-    final hasUni = opts.any((o) =>
-        o.legs.any((l) => l.mode == TransportMode.mtr && l.toName.contains('大學')));
-    expect(hasUni, isTrue);
+    final barrierWalk = MtrGuideData.estimateHkWalk(
+      fromLat: 22.4162,
+      fromLng: 114.19966,
+      toLat: cuhk.lat,
+      toLng: cuhk.lng,
+    );
+    expect(barrierWalk.walkMeters, greaterThan(3400));
+    expect(barrierWalk.minutes, greaterThan(45));
+    expect(barrierWalk.hasSlope, isTrue);
+
+    // Outside barrier radii: UNI -> CUHK stays normal (factor 1.0)
+    expect(
+      MtrGuideData.walkBarrierFactor(22.41366, 114.21004, cuhk.lat, cuhk.lng),
+      1.0,
+    );
+    // Outside destRadiusM (>800m from CUHK) from barrier pin -> stays normal (1.0)
+    expect(
+      MtrGuideData.walkBarrierFactor(22.4162, 114.19966, 22.4300, 114.2150),
+      1.0,
+    );
+    // Ordinary urban walk (Mong Kok) unchanged
+    expect(
+      MtrGuideData.walkBarrierFactor(22.3193, 114.1694, 22.3230, 114.1720),
+      1.0,
+    );
   });
 }

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import '../data/mtr_guide_data.dart';
 import '../models/transit_models.dart';
 import 'remote_data_service.dart';
 import 'transit_database.dart';
@@ -217,6 +218,8 @@ class ZoneService {
         _destWideAccess = parsed;
       }
     } catch (_) {}
+
+    await MtrGuideData.ensureWalkBarriersLoaded();
 
     _loaded = true;
     if (TransitDatabase.instance.isLoaded) {

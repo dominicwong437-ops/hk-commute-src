@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "zhStop": "麗坪路/配水庫小巴總站",
+      "lat": 22.4162,
+      "lng": 114.19966,
+      "radiusM": 150,
+      "destLat": 22.4196,
+      "destLng": 114.2068,
+      "destRadiusM": 800,
+      "factor": 4.4,
+      "note": "manual observation 2026-12-02"
+    },
+    {
+      "zhStop": "麗坪路/九肚山峰-澐灃",
+      "lat": 22.4143,
+      "lng": 114.2013,
+      "radiusM": 120,
+      "destLat": 22.4196,
+      "destLng": 114.2068,
+      "destRadiusM": 800,
+      "factor": 4.4,
+      "note": "manual observation 2026-12-02"
+    }
+  ]
+}

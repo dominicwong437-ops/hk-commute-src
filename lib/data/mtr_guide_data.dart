@@ -1,7 +1,33 @@
+import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/services.dart';
 import '../models/transit_models.dart';
 import '../services/hot_update_service.dart';
 import '../services/transit_database.dart';
+
+class WalkBarrierEntry {
+  final String zhStop;
+  final double lat;
+  final double lng;
+  final double radiusM;
+  final double destLat;
+  final double destLng;
+  final double destRadiusM;
+  final double factor;
+  final String note;
+
+  const WalkBarrierEntry({
+    required this.zhStop,
+    required this.lat,
+    required this.lng,
+    required this.radiusM,
+    required this.destLat,
+    required this.destLng,
+    required this.destRadiusM,
+    required this.factor,
+    this.note = '',
+  });
+}
 
 class MtrExitInfo {
   final String code;
@@ -208,9 +234,106 @@ class MtrGuideData {
     return false;
   }
 
+  static List<WalkBarrierEntry> _walkBarriers = const [
+    WalkBarrierEntry(
+      zhStop: '麗坪路/配水庫小巴總站',
+      lat: 22.4162,
+      lng: 114.19966,
+      radiusM: 150,
+      destLat: 22.4196,
+      destLng: 114.2068,
+      destRadiusM: 800,
+      factor: 4.4,
+      note: 'manual observation 2026-12-02',
+    ),
+    WalkBarrierEntry(
+      zhStop: '麗坪路/九肚山峰-澐灃',
+      lat: 22.4143,
+      lng: 114.2013,
+      radiusM: 120,
+      destLat: 22.4196,
+      destLng: 114.2068,
+      destRadiusM: 800,
+      factor: 4.4,
+      note: 'manual observation 2026-12-02',
+    ),
+  ];
+  static bool _walkBarriersLoaded = false;
+
+  static Future<void> ensureWalkBarriersLoaded() async {
+    if (_walkBarriersLoaded) return;
+    try {
+      final raw = await rootBundle.loadString('assets/walk_barriers.json');
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final rawEntries = json['entries'] as List<dynamic>? ?? const [];
+      final parsed = <WalkBarrierEntry>[];
+      for (final e in rawEntries) {
+        if (e is! Map<String, dynamic>) continue;
+        final lat = (e['lat'] as num?)?.toDouble();
+        final lng = (e['lng'] as num?)?.toDouble();
+        final radiusM = (e['radiusM'] as num?)?.toDouble();
+        final destLat = (e['destLat'] as num?)?.toDouble();
+        final destLng = (e['destLng'] as num?)?.toDouble();
+        final destRadiusM = (e['destRadiusM'] as num?)?.toDouble();
+        final factor = (e['factor'] as num?)?.toDouble();
+        if (lat == null ||
+            lng == null ||
+            radiusM == null ||
+            destLat == null ||
+            destLng == null ||
+            destRadiusM == null ||
+            factor == null ||
+            factor <= 1.0) {
+          continue;
+        }
+        parsed.add(WalkBarrierEntry(
+          zhStop: (e['zhStop'] ?? '').toString(),
+          lat: lat,
+          lng: lng,
+          radiusM: radiusM,
+          destLat: destLat,
+          destLng: destLng,
+          destRadiusM: destRadiusM,
+          factor: factor,
+          note: (e['note'] ?? '').toString(),
+        ));
+      }
+      if (parsed.isNotEmpty) {
+        _walkBarriers = parsed;
+      }
+    } catch (_) {}
+    _walkBarriersLoaded = true;
+  }
+
+  /// Returns curated walk barrier multiplier (`> 1.0`) when [fromLat],[fromLng]
+  /// and [toLat],[toLng] straddle a known hill/valley/highway barrier in
+  /// `assets/walk_barriers.json`; returns `1.0` otherwise.
+  static double walkBarrierFactor(
+    double fromLat,
+    double fromLng,
+    double toLat,
+    double toLng,
+  ) {
+    double best = 1.0;
+    for (final b in _walkBarriers) {
+      final fStop = TransitDatabase.distanceMeters(fromLat, fromLng, b.lat, b.lng);
+      final tDest = TransitDatabase.distanceMeters(toLat, toLng, b.destLat, b.destLng);
+      final forward = fStop <= b.radiusM && tDest <= b.destRadiusM;
+      final reverse = !forward &&
+          TransitDatabase.distanceMeters(toLat, toLng, b.lat, b.lng) <= b.radiusM &&
+          TransitDatabase.distanceMeters(fromLat, fromLng, b.destLat, b.destLng) <=
+              b.destRadiusM;
+      if ((forward || reverse) && b.factor > best) {
+        best = b.factor;
+      }
+    }
+    return best;
+  }
+
   /// Calibrated realistic Hong Kong pedestrian walking estimator:
   /// - Uses exact surveyed exit coordinates when walking to/from MTR
   /// - Realistic street detour & crowded urban walking speed (60-68 m/min)
+  /// - Curated terrain/barrier detour factors (assets/walk_barriers.json)
   /// - Traffic light wait only when distance >= 110m (avoids over-inflating short exit walks!)
   /// - Hillside slope effort (+20% + 0.8 min)
   /// - Station platform access time calibrated by station depth (1.0m surface, 1.5m underground, 2.5-3.0m deep)
@@ -230,9 +353,13 @@ class MtrGuideData {
 
     final crowded = _isCrowdedUrbanCore(midLat, midLng);
     final slope = _isHillsideArea(fromLat, fromLng) || _isHillsideArea(toLat, toLng);
+    final barrierFactor = walkBarrierFactor(fromLat, fromLng, toLat, toLng);
+    final hasBarrier = barrierFactor > 1.0;
 
     // Street path detour factor (don't inflate very short <50m entrance walks)
-    final detourFactor = straightM < 50 ? 1.05 : (crowded ? 1.24 : 1.18);
+    final detourFactor = hasBarrier
+        ? barrierFactor
+        : (straightM < 50 ? 1.05 : (crowded ? 1.24 : 1.18));
     final streetMeters = max(15, (straightM * detourFactor).round());
 
     // Realistic HK pedestrian speed in m/min
@@ -271,7 +398,7 @@ class MtrGuideData {
     final totalMin = max(1, rawMin.round());
 
     final tags = <String>[];
-    if (slope && streetMeters >= 80) tags.add('含斜路');
+    if ((slope || hasBarrier) && streetMeters >= 80) tags.add('含斜路');
     if (stationExtra >= 2.5) tags.add('含深層月台上落');
     final tagSummary = tags.join('、');
     final tagStr = tags.isNotEmpty ? '（${tags.join(" · ")}）' : '';
@@ -279,7 +406,7 @@ class MtrGuideData {
     return RealisticWalkEstimate(
       walkMeters: streetMeters,
       minutes: totalMin,
-      hasSlope: slope,
+      hasSlope: slope || hasBarrier,
       isCrowdedArea: crowded,
       detailNote: '實際步行約 $streetMeters 米 · 約 $totalMin 分鐘$tagStr',
       tagSummary: tagSummary,
