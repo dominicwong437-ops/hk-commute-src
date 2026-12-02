@@ -407,8 +407,7 @@ class LocalPlaceIndex {
       final db = TransitDatabase.instance;
       for (final s in db.stops) {
         final routeIndices = db.stopToRoutes[s.idx];
-        if (routeIndices != null &&
-            routeIndices.isNotEmpty &&
+        if (routeIndices.isNotEmpty &&
             routeIndices.every(db.isRouteHidden)) {
           continue;
         }
