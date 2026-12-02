@@ -532,7 +532,7 @@
       "id": "001463",
       "name": "東區海底隧道巴士轉乘站",
       "corridor": "東隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "001464",
@@ -592,19 +592,19 @@
       "id": "001476",
       "name": "海底隧道巴士轉乘站",
       "corridor": "紅隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "032C7D86DF9ED3AC",
       "name": "紅隧轉車站",
       "corridor": "紅隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "06C9926B2E2B304F",
       "name": "紅隧轉車站",
       "corridor": "紅隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "11B2034DDF30617A",
@@ -622,31 +622,31 @@
       "id": "4D3CBBDB95447F2E",
       "name": "紅隧轉車站",
       "corridor": "紅隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "5029C93BB80545B1",
       "name": "紅隧轉車站",
       "corridor": "紅隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "6418176FB389E363",
       "name": "紅隧轉車站",
       "corridor": "紅隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "6DD60A482B4CDAF6",
       "name": "紅隧轉車站",
       "corridor": "紅隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "6EDDBD4E965874D7",
       "name": "紅隧轉車站",
       "corridor": "紅隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "79AFB35F9DBD485A",
@@ -664,7 +664,7 @@
       "id": "C564EDC91AFD7D04",
       "name": "紅隧轉車站",
       "corridor": "紅隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "E3825DF066FCABC4",
@@ -682,13 +682,13 @@
       "id": "001629",
       "name": "西區海底隧道巴士轉乘站",
       "corridor": "西隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "0F5CEC693FD6EB66",
       "name": "西隧轉車站",
       "corridor": "西隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "31072508CEF942C6",
@@ -706,13 +706,13 @@
       "id": "466111DE1A3E4656",
       "name": "西隧轉車站",
       "corridor": "西隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "72F743E4D464E498",
       "name": "西隧轉車站",
       "corridor": "西隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "7C99CFD0D8908BE7",
@@ -736,7 +736,7 @@
       "id": "E18D73287340B634",
       "name": "西隧轉車站",
       "corridor": "西隧",
-      "toCity": false
+      "toCity": true
     },
     {
       "id": "FB9FA7AAA17E9E9D",
