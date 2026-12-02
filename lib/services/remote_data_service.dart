@@ -85,7 +85,7 @@ class RemoteDataService {
   /// for `.bin` files so it never drifts out of sync.
   static const Map<String, int> defaultBundledFileVersions = {};
 
-  static const int kDataSchemaVersion = 2;
+  static const int kDataSchemaVersion = 3;
   static const String kAppVersion = '1.0.0';
   static const int maxBinarySizeBytes = 20 * 1024 * 1024; // 20 MB
   static const int ecoSkipBinaryThresholdBytes = 500 * 1024; // 500 KB
@@ -731,23 +731,24 @@ class RemoteDataService {
 
         if (isBin) {
           final binValidator = _binaryValidators[name];
-          if (binValidator != null) {
-            final err = binValidator(bytes);
-            if (err != null) {
-              await markBadSha(name, actualSha256);
-              fileStatuses[name] = RemoteFileStatus(
-                name: name,
-                source: fileStatuses[name]?.source ?? 'bundled',
-                version: fileStatuses[name]?.version,
-                lastCheckAt: lastCheckAt,
-                lastRejection: err,
-              );
-              ErrorDiagnosticsService.instance.recordError(
-                StateError('Remote binary $name rejected: $err'),
-                null,
-              );
-              continue;
-            }
+          if (binValidator == null) {
+            continue;
+          }
+          final err = binValidator(bytes);
+          if (err != null) {
+            await markBadSha(name, actualSha256);
+            fileStatuses[name] = RemoteFileStatus(
+              name: name,
+              source: fileStatuses[name]?.source ?? 'bundled',
+              version: fileStatuses[name]?.version,
+              lastCheckAt: lastCheckAt,
+              lastRejection: err,
+            );
+            ErrorDiagnosticsService.instance.recordError(
+              StateError('Remote binary $name rejected: $err'),
+              null,
+            );
+            continue;
           }
         } else {
           final content = utf8.decode(bytes);

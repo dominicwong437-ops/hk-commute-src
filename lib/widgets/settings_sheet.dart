@@ -593,7 +593,7 @@ void showAppSettingsSheet(
                                             '• 資料一線通 (DATA.GOV.HK) 及醫院管理局開放資料\n'
                                             '• 地政總署地理資訊地圖 (GeoData) 即時地點搜尋\n'
                                             '• 政府資訊科技總監辦公室 (OGCIO) 地址搜尋服務\n'
-                                            '• © OpenStreetMap contributors (ODbL)\n'
+                                            '• © OpenStreetMap contributors (ODbL) — 地點及步行距離資料 (2026-12-02)\n'
                                             '• 本地交通路線及港鐵出口參考資料\n'
                                             '• 巴士轉乘優惠資料參考 香港巴士大典 (hkbus.fandom.com)，CC-BY-SA 3.0',
                                             style: TextStyle(

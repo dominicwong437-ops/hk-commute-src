@@ -9,3 +9,7 @@
 
 - **Interchange concession rules**: Derived from [香港巴士大典 (hkbus.fandom.com)](https://hkbus.fandom.com/), used under **CC-BY-SA 3.0**.
 
+## Walking Distance Matrix (`assets/walk_matrix.bin`)
+
+- **OSM walking road network distances**: Derived from **© OpenStreetMap contributors** under **ODbL** (Geofabrik Hong Kong extract `2026-12-01`; matrix generated `2026-12-02`, 117,456 place–stop/exit pairs).
+

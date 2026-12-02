@@ -72,11 +72,25 @@ def _extract_holidays() -> list[str] | None:
 
 MANAGED_BIN_FILES = [
     "hk_transit_db.bin",
+    "walk_matrix.bin",
 ]
 
 BASELINE_STOPS = 14885
 BASELINE_ROUTES = 3591
 BASELINE_MTR_FARES = 13482
+
+
+def _validate_walk_matrix_bytes(raw_bytes: bytes) -> int:
+    decoded = json.loads(gzip.decompress(raw_bytes).decode("utf-8"))
+    if not isinstance(decoded, dict) or decoded.get("v") != 1:
+        raise ValueError(f"walk_matrix.bin unsupported v={decoded.get('v') if isinstance(decoded, dict) else type(decoded)}")
+    stops = decoded.get("stops")
+    places = decoded.get("places")
+    if not isinstance(stops, list) or not stops:
+        raise ValueError("walk_matrix.bin missing non-empty stops")
+    if not isinstance(places, dict) or not places:
+        raise ValueError("walk_matrix.bin missing non-empty places")
+    return sum(len(v) for v in places.values() if isinstance(v, list))
 
 
 def _validate_db_bytes(raw_bytes: bytes) -> dict:
@@ -185,12 +199,18 @@ def main() -> None:
         if not src.exists():
             continue
         raw_bytes = src.read_bytes()
-        decoded_db = _validate_db_bytes(raw_bytes)
         prev_bin_path = OUT_DIR / name
-        prev_bytes = prev_bin_path.read_bytes() if prev_bin_path.exists() else None
-        db_diff = _write_db_diff(prev_bytes, decoded_db)
-        print(db_diff)
-        row_counts[name] = len(decoded_db.get("routes", []))
+        if name == "walk_matrix.bin":
+            pair_count = _validate_walk_matrix_bytes(raw_bytes)
+            row_counts[name] = pair_count
+            min_schema = 3
+        else:
+            decoded_db = _validate_db_bytes(raw_bytes)
+            prev_bytes = prev_bin_path.read_bytes() if prev_bin_path.exists() else None
+            db_diff = _write_db_diff(prev_bytes, decoded_db)
+            print(db_diff)
+            row_counts[name] = len(decoded_db.get("routes", []))
+            min_schema = 2
         sha = hashlib.sha256(raw_bytes).hexdigest()
         prev_entry = prev_files.get(name, {})
         prev_ver = int(prev_entry.get("version", 0))
@@ -201,7 +221,7 @@ def main() -> None:
             "sha256": sha,
             "size": len(raw_bytes),
             "version": version,
-            "minAppSchema": 2,
+            "minAppSchema": min_schema,
             "minAppVersion": "1.0.0",
         }
 
