@@ -346,6 +346,7 @@ class MtrGuideData {
     double? overrideStraightMeters,
     String? mtrStationCode,
     bool badWeatherMode = false,
+    double unverifiedWalkFactor = 1.0,
   }) {
     final straightM = overrideStraightMeters ??
         TransitDatabase.distanceMeters(fromLat, fromLng, toLat, toLng);
@@ -356,18 +357,26 @@ class MtrGuideData {
     final slope = _isHillsideArea(fromLat, fromLng) || _isHillsideArea(toLat, toLng);
     final matrixMeters =
         WalkMatrix.instance.realWalkMeters(fromLat, fromLng, toLat, toLng);
-    final barrierFactor = matrixMeters == null
-        ? walkBarrierFactor(fromLat, fromLng, toLat, toLng)
-        : 1.0;
+    final barrierFactor = walkBarrierFactor(fromLat, fromLng, toLat, toLng);
     final hasBarrier = barrierFactor > 1.0;
+    final unverifiedWalk = matrixMeters == null &&
+        !hasBarrier &&
+        unverifiedWalkFactor > 1.0 &&
+        straightM > 600;
 
-    // Real OSM walking meters when available; otherwise street path detour factor
+    // Curated barrier observations override optimistic OSM tracks; otherwise
+    // use real OSM walking meters when available, else street detour factor.
     final int streetMeters;
-    if (matrixMeters != null) {
+    if (hasBarrier) {
+      streetMeters = max(
+        matrixMeters ?? 0,
+        max(15, (straightM * barrierFactor).round()),
+      );
+    } else if (matrixMeters != null) {
       streetMeters = max(15, matrixMeters);
     } else {
-      final detourFactor = hasBarrier
-          ? barrierFactor
+      final detourFactor = unverifiedWalk
+          ? unverifiedWalkFactor
           : (straightM < 50 ? 1.05 : (crowded ? 1.24 : 1.18));
       streetMeters = max(15, (straightM * detourFactor).round());
     }
@@ -408,7 +417,9 @@ class MtrGuideData {
     final totalMin = max(1, rawMin.round());
 
     final tags = <String>[];
-    if ((slope || hasBarrier) && streetMeters >= 80) tags.add('含斜路');
+    if ((slope || hasBarrier || unverifiedWalk) && streetMeters >= 80) {
+      tags.add('含斜路');
+    }
     if (stationExtra >= 2.5) tags.add('含深層月台上落');
     final tagSummary = tags.join('、');
     final tagStr = tags.isNotEmpty ? '（${tags.join(" · ")}）' : '';
@@ -416,7 +427,7 @@ class MtrGuideData {
     return RealisticWalkEstimate(
       walkMeters: streetMeters,
       minutes: totalMin,
-      hasSlope: slope || hasBarrier,
+      hasSlope: slope || hasBarrier || unverifiedWalk,
       isCrowdedArea: crowded,
       detailNote: '實際步行約 $streetMeters 米 · 約 $totalMin 分鐘$tagStr',
       tagSummary: tagSummary,

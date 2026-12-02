@@ -4,11 +4,13 @@
     {
       "zh": "香港中文大學",
       "radiusM": 1000,
+      "unverifiedWalkFactor": 2.5,
       "note": "Campus center ~740m from UNI station"
     },
     {
       "zh": "中文大學",
       "radiusM": 1000,
+      "unverifiedWalkFactor": 2.5,
       "note": "Short campus pin"
     },
     {

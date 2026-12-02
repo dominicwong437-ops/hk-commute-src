@@ -105,9 +105,10 @@ class ZoneService {
   _AreaConfig _borderArea = const _AreaConfig([], [], []);
   _AreaConfig _islandExempt = const _AreaConfig([], [], []);
   List<RouteFlags?> _routeFlagsList = const [];
-  List<({String zh, double radiusM})> _destWideAccess = const [
-    (zh: '香港中文大學', radiusM: 1000.0),
-    (zh: '中文大學', radiusM: 1000.0),
+  List<({String zh, double radiusM, double unverifiedWalkFactor})>
+      _destWideAccess = const [
+    (zh: '香港中文大學', radiusM: 1000.0, unverifiedWalkFactor: 2.5),
+    (zh: '中文大學', radiusM: 1000.0, unverifiedWalkFactor: 2.5),
   ];
   Uint8List _stopZone = Uint8List(0);
   Uint8List _stopAreaFlags = Uint8List(0);
@@ -207,13 +208,21 @@ class ZoneService {
           await rootBundle.loadString('assets/dest_wide_access.json');
       final wideJson = jsonDecode(wideStr) as Map<String, dynamic>;
       final rawEntries = wideJson['entries'] as List<dynamic>? ?? const [];
-      final parsed = <({String zh, double radiusM})>[];
+      final parsed =
+          <({String zh, double radiusM, double unverifiedWalkFactor})>[];
       for (final e in rawEntries) {
         if (e is! Map<String, dynamic>) continue;
         final zh = (e['zh'] ?? '').toString().trim();
         final radiusM = (e['radiusM'] as num?)?.toDouble();
+        final unverifiedWalkFactor =
+            (e['unverifiedWalkFactor'] as num?)?.toDouble() ?? 1.0;
         if (zh.isEmpty || radiusM == null || radiusM <= 0) continue;
-        parsed.add((zh: zh, radiusM: radiusM));
+        parsed.add((
+          zh: zh,
+          radiusM: radiusM,
+          unverifiedWalkFactor:
+              unverifiedWalkFactor > 1.0 ? unverifiedWalkFactor : 1.0,
+        ));
       }
       if (parsed.isNotEmpty) {
         _destWideAccess = parsed;
@@ -325,6 +334,26 @@ class ZoneService {
       }
     }
     return radius;
+  }
+
+  /// Walk multiplier for bus/GMB stops >600 m from wide-access landmarks
+  /// when neither walk_matrix nor walk_barriers has a verified distance.
+  double destUnverifiedWalkFactor(TransitPlace dest) {
+    if (dest.category != PlaceCategory.landmark) return 1.0;
+    final norm = dest.nameZh.trim();
+    if (norm.isEmpty) return 1.0;
+    double factor = 1.0;
+    for (final entry in _destWideAccess) {
+      if (norm == entry.zh ||
+          norm.startsWith('${entry.zh} ') ||
+          norm.startsWith('${entry.zh}(') ||
+          norm.startsWith('${entry.zh}（')) {
+        if (entry.unverifiedWalkFactor > factor) {
+          factor = entry.unverifiedWalkFactor;
+        }
+      }
+    }
+    return factor;
   }
 
   static bool _pointInPolygon(

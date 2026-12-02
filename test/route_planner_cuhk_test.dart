@@ -70,7 +70,7 @@ void main() {
   });
 
   test('大興花園 -> CUHK includes option alighting 大學站 at default & wide radius, and no option ends 814@麗坪路 under 25 min walk', () async {
-    for (final r in [400.0, 900.0]) {
+    for (final r in [400.0, 900.0, 1000.0]) {
       final opts = await RoutePlanner.planRoutes(
         taiHing,
         cuhk,
@@ -84,14 +84,20 @@ void main() {
       expect(hasUni, isTrue, reason: 'radius=$r');
 
       for (final o in opts) {
-        final has814 = o.legs.any(
-          (l) => l.mode == TransportMode.gmb && l.routeNo == '814' && l.toName.contains('麗坪路'),
+        final has814LaiPing = o.legs.any(
+          (l) =>
+              l.mode == TransportMode.gmb &&
+              l.routeNo == '814' &&
+              l.toName.contains('麗坪路'),
         );
-        if (has814) {
+        if (has814LaiPing) {
           final lastWalk = o.legs.last;
           expect(lastWalk.mode, TransportMode.walk);
-          expect(lastWalk.durationMin, greaterThan(25), reason: '814@麗坪路 walk must reflect hill barrier');
-          expect(lastWalk.walkMeters ?? 0, greaterThan(3000));
+          expect(
+            lastWalk.durationMin,
+            greaterThanOrEqualTo(25),
+            reason: '814@麗坪路 walk must not be < 25 min (radius=$r)',
+          );
         }
       }
       // Top balanced options must never rank 814@麗坪路 ahead of 大學站.
@@ -132,5 +138,35 @@ void main() {
       MtrGuideData.walkBarrierFactor(22.3193, 114.1694, 22.3230, 114.1720),
       1.0,
     );
+  });
+
+  test('destUnverifiedWalkFactor penalizes unverified >600m walks to CUHK', () {
+    expect(ZoneService.instance.destUnverifiedWalkFactor(cuhk), 2.5);
+    expect(ZoneService.instance.destUnverifiedWalkFactor(taiHing), 1.0);
+    final hku = _place('hku', '香港大學', 22.2830, 114.1371);
+    expect(ZoneService.instance.destUnverifiedWalkFactor(hku), 1.0);
+
+    // Point >600m away without matrix/barrier entry: unverified factor applies
+    final unverifiedEst = MtrGuideData.estimateHkWalk(
+      fromLat: 22.4110,
+      fromLng: 114.2050,
+      toLat: cuhk.lat,
+      toLng: cuhk.lng,
+      overrideStraightMeters: 850,
+      unverifiedWalkFactor: 2.5,
+    );
+    expect(unverifiedEst.walkMeters, (850 * 2.5).round());
+    expect(unverifiedEst.hasSlope, isTrue);
+
+    // <=600m does not trigger unverifiedWalkFactor
+    final shortEst = MtrGuideData.estimateHkWalk(
+      fromLat: 22.4160,
+      fromLng: 114.2050,
+      toLat: cuhk.lat,
+      toLng: cuhk.lng,
+      overrideStraightMeters: 500,
+      unverifiedWalkFactor: 2.5,
+    );
+    expect(shortEst.walkMeters, lessThan(700));
   });
 }

@@ -334,6 +334,15 @@ class RoutePlanner {
     return false;
   }
 
+  static bool _isBusOrGmbMode(TransportMode mode) =>
+      mode == TransportMode.kmb ||
+      mode == TransportMode.ctb ||
+      mode == TransportMode.lwb ||
+      mode == TransportMode.gmb ||
+      mode == TransportMode.kmbCtb ||
+      mode == TransportMode.mtrBus ||
+      mode == TransportMode.nlb;
+
   static RouteLeg _makeRealisticWalkLeg({
     required String fromName,
     required String toName,
@@ -344,6 +353,7 @@ class RoutePlanner {
     double? overrideStraightMeters,
     String? mtrStationCode,
     String? prefix,
+    double unverifiedWalkFactor = 1.0,
   }) {
     final est = MtrGuideData.estimateHkWalk(
       fromLat: fromLat,
@@ -353,6 +363,7 @@ class RoutePlanner {
       overrideStraightMeters: overrideStraightMeters,
       mtrStationCode: mtrStationCode,
       badWeatherMode: AppPrefs.instance.badWeatherMode,
+      unverifiedWalkFactor: unverifiedWalkFactor,
     );
     final note = prefix != null && prefix.isNotEmpty
         ? '$prefix · ${est.detailNote}'
@@ -1431,6 +1442,8 @@ class RoutePlanner {
         enabledModes.contains(TransportMode.mtr);
     final mtrRadius = isMtrOnly ? max(radius, 800.0) : radius;
     final destMtrRadius = ZoneService.instance.destWideMtrRadius(dest, mtrRadius);
+    final destUnverifiedWalkFactor =
+        ZoneService.instance.destUnverifiedWalkFactor(dest);
     final origNearby = db.findNearbyStops(origin.lat, origin.lng, radius);
     final destNearby = db.findNearbyStops(dest.lat, dest.lng, radius);
 
@@ -1851,6 +1864,8 @@ class RoutePlanner {
           toLng: dest.lng,
           overrideStraightMeters: dDest,
           prefix: '落車往目的地',
+          unverifiedWalkFactor:
+              _isBusOrGmbMode(r.mode) ? destUnverifiedWalkFactor : 1.0,
         ));
       }
 
@@ -1940,6 +1955,8 @@ class RoutePlanner {
         toLat: dest.lat,
         toLng: dest.lng,
         overrideStraightMeters: entry.value,
+        unverifiedWalkFactor:
+            (s.mask & 4) == 0 ? destUnverifiedWalkFactor : 1.0,
       ).minutes;
     }
 
@@ -2574,6 +2591,8 @@ class RoutePlanner {
                   toLng: dest.lng,
                   overrideStraightMeters: alightWalk,
                   prefix: '落車往目的地',
+                  unverifiedWalkFactor:
+                      _isBusOrGmbMode(mode2) ? destUnverifiedWalkFactor : 1.0,
                 ));
               }
 
@@ -2959,6 +2978,8 @@ class RoutePlanner {
                 toLng: dest.lng,
                 overrideStraightMeters: walk2,
                 prefix: '落車往目的地',
+                unverifiedWalkFactor:
+                    _isBusOrGmbMode(mode2) ? destUnverifiedWalkFactor : 1.0,
               ));
             }
 
