@@ -25,6 +25,16 @@ OUT_CSV = ROOT / "tools" / "route_flags_review.csv"
 
 # Bus opCodes in TransitDatabase: kmb(0), ctb(1), lwb(3), kmbCtb(5), mtrBus(7), nlb(8)
 BUS_OP_CODES = {0, 1, 3, 5, 7, 8}
+KEPT_SUN_FERRY_GTFS_IDS = {
+    "7005",
+    "7006",
+    "7015",
+    "7019",
+    "7020",
+    "7000008",
+    "7000009",
+    "7000010",
+}
 
 AIRPORT_RE = re.compile(r"^(?:N?A\d+[A-Z]?|NA\d+[A-Z]?|E\d+[A-Z]?|N\d+[A-Z]?)$", re.IGNORECASE)
 BORDER_RE = re.compile(r"^N?B\d+[A-Z]?$", re.IGNORECASE)
@@ -87,6 +97,11 @@ def main() -> None:
 
     for idx, r in enumerate(routes):
         op_code = int(r[0])
+        if op_code == 10:
+            gtfs_id = str(r[9] or "").strip() if len(r) > 9 else ""
+            if gtfs_id not in KEPT_SUN_FERRY_GTFS_IDS:
+                flags[str(idx)] = {"h": 0, "ap": 0, "bd": 0, "hd": 1}
+            continue
         if op_code not in BUS_OP_CODES:
             continue
         counts["total_bus"] += 1

@@ -734,6 +734,10 @@ class HkGovApi {
     if (leg.mode == TransportMode.walk) {
       return [];
     }
+    if (leg.routeIdx != null &&
+        TransitDatabase.instance.isRouteHidden(leg.routeIdx!)) {
+      return [];
+    }
 
     if (leg.mode == TransportMode.mtr &&
         leg.mtrLine != null &&
@@ -926,7 +930,9 @@ class HkGovApi {
     Duration? timeout,
     DateTime? nowOverride,
   }) async {
-    if (stops.isEmpty || route.mode == TransportMode.walk) {
+    if (stops.isEmpty ||
+        route.mode == TransportMode.walk ||
+        TransitDatabase.instance.isRouteHidden(route.idx)) {
       return (etas: <int, List<EtaEntry>>{}, errorPositions: <int>{});
     }
 

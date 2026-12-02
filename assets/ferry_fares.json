@@ -1730,7 +1730,8 @@
           "dayType": "mon_sat",
           "adult": 33.5,
           "child": 16.7,
-          "elderly": 16.7
+          "elderly": 16.7,
+          "journeyMin": 40
         },
         {
           "ticketType": "Single Journey",
@@ -1739,7 +1740,8 @@
           "dayType": "sun_ph",
           "adult": 48.5,
           "child": 24.2,
-          "elderly": 24.2
+          "elderly": 24.2,
+          "journeyMin": 40
         }
       ],
       "otherTickets": [
@@ -1868,7 +1870,8 @@
           "dayType": "mon_sat",
           "adult": 33.5,
           "child": 16.7,
-          "elderly": 16.7
+          "elderly": 16.7,
+          "journeyMin": 40
         },
         {
           "ticketType": "Single Journey",
@@ -1877,7 +1880,8 @@
           "dayType": "sun_ph",
           "adult": 48.5,
           "child": 24.2,
-          "elderly": 24.2
+          "elderly": 24.2,
+          "journeyMin": 40
         }
       ],
       "otherTickets": [

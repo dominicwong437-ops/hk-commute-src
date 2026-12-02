@@ -507,10 +507,10 @@ void main() {
   });
 
   group('NLB weekday vs Sunday/PH holiday fares (v10 DB)', () {
-    test('bundled_data_versions.json bumped hk_transit_db.bin to 10', () async {
+    test('bundled_data_versions.json bumped hk_transit_db.bin >= 11', () async {
       final raw = await rootBundle.loadString('assets/bundled_data_versions.json');
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      expect(decoded['hk_transit_db.bin'], 10);
+      expect(decoded['hk_transit_db.bin'], greaterThanOrEqualTo(11));
     });
 
     test('Real DB resolves distinct Mon-Sat vs Sun/PH full & section fares for NLB 1, 2, 11', () {

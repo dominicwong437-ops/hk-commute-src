@@ -593,6 +593,7 @@ def build_db(
     include_headway: bool = True,
     kaito_data: dict[str, Any] | None = None,
     nlb_holiday_data: dict[str, Any] | None = None,
+    official_ferry_timetables: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Builds the index-stable hk_transit_db dict from hkbus JSON + base .bin."""
     base_stops = base['stops']
@@ -1033,9 +1034,12 @@ def build_db(
                 kaito_scheds = _kaito_bound_schedules(b.get('departures') or [])
                 kaito_fare = _kaito_bound_fare(b.get('fares') or [])
                 matched_indices = op10_by_od.get((fp, tp), [])
+                dur_min = int(b.get('durationMin') or 0)
                 if matched_indices:
                     for ri in matched_indices:
                         rec, _ = ordered_routes_tmp[ri]
+                        if dur_min > 0:
+                            rec[6] = dur_min
                         rec[10] = [list(iv) for iv in kaito_scheds]
                         has_existing_fare = bool(rec[8]) and any(float(x) > 0.0 for x in rec[8])
                         if not has_existing_fare:
@@ -1079,6 +1083,25 @@ def build_db(
             )
         )
         ordered_routes_tmp.extend(kaito_appended_tmp)
+
+    if official_ferry_timetables is not None:
+        ft_routes = official_ferry_timetables.get('routes') or {}
+        for ri, (rec, _) in enumerate(ordered_routes_tmp):
+            if int(rec[0]) != 10:
+                continue
+            ft_key = f"{str(rec[9] or '').strip()}_{str(rec[2] or '').strip()}"
+            entry = ft_routes.get(ft_key)
+            if not entry:
+                continue
+            jt_val = int(entry.get('jt') or 0)
+            if jt_val > 0:
+                rec[6] = jt_val
+            scheds_val = entry.get('schedules')
+            if isinstance(scheds_val, list) and scheds_val:
+                rec[10] = [list(iv) for iv in scheds_val]
+            if ri < len(base_routes) and ri not in base_to_hb and ri not in kaito_refreshed_indices:
+                stale_routes_count -= 1
+                kaito_refreshed_indices.add(ri)
 
     # Keep all base stops at exact original indices; append newly referenced stops deterministically
     base_stop_ids = [str(s[0]) for s in base_stops]
@@ -1228,6 +1251,11 @@ def main() -> int:
     parser.add_argument('--base', default='assets/hk_transit_db.bin', help='Path to current hk_transit_db.bin')
     parser.add_argument('--kaito', default=None, help='Optional curated kaito ferry JSON path')
     parser.add_argument('--nlb-fares', default=None, help='Optional NLB holiday fares JSON path')
+    parser.add_argument(
+        '--ferry-timetables',
+        default=str(Path(__file__).resolve().parent / 'official_ferry_timetables.json'),
+        help='Optional official TD ferry timetables JSON path',
+    )
     parser.add_argument('--out', default='/tmp/hk_transit_db.new.bin', help='Output .bin path')
     parser.add_argument('--no-headway', action='store_true', help='Omit iv[3] headwayMin (emit length-3 intervals only)')
     args = parser.parse_args()
@@ -1254,12 +1282,19 @@ def main() -> int:
         if args.nlb_fares
         else None
     )
+    ft_path = Path(args.ferry_timetables) if args.ferry_timetables else None
+    official_ferry_timetables = (
+        json.loads(ft_path.read_text(encoding='utf-8'))
+        if ft_path is not None and ft_path.exists()
+        else None
+    )
     out_data, stats = build_db(
         hb,
         base,
         include_headway=not args.no_headway,
         kaito_data=kaito_data,
         nlb_holiday_data=nlb_holiday_data,
+        official_ferry_timetables=official_ferry_timetables,
     )
     for skipped_id in stats.get('kaito_skipped') or []:
         print(f'SKIP kaito route (Closed Area permit): {skipped_id}')

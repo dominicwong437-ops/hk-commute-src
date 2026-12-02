@@ -492,6 +492,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
     for (final st in cluster.stops) {
       if (st.idx < 0 || st.idx >= db.stopToRoutes.length) continue;
       for (final rIdx in db.stopToRoutes[st.idx]) {
+        if (db.isRouteHidden(rIdx)) continue;
         final r = db.routes[rIdx];
         if (!isTransitModeEnabled(_enabledModes, r.mode)) {
           continue;

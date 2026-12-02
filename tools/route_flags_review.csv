@@ -1,0 +1,344 @@
+route_idx,route_no,origin,destination,reason
+2181,79K,1,打鼓嶺 (蓮塘口岸),border_stop_no_num
+2183,79K,1,彩石邨,border_stop_no_num
+2184,79K,2,打鼓嶺 (蓮塘口岸),border_stop_no_num
+2185,79K,3,粉嶺站,border_stop_no_num
+2838,A10,1,鴨脷洲 (利樂街),border_stop_no_num
+2839,A10,1,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2840,A11,1,北角碼頭,border_stop_no_num
+2841,A11,1,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2842,A12,1,小西灣 (藍灣半島),border_stop_no_num
+2843,A12,1,機場 (地面運輸中心),border_stop_no_num
+2844,A12,2,小西灣 (藍灣半島),border_stop_no_num
+2845,A12,2,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2846,A12,3,小西灣 (藍灣半島),border_stop_no_num
+2847,A17,1,深灣 (經海洋公園),border_stop_no_num
+2848,A17,1,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2849,A20,1,何文田,border_stop_no_num
+2850,A20,1,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2851,A21,1,紅磡站,border_stop_no_num
+2852,A21,1,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2853,A22,1,藍田站,border_stop_no_num
+2854,A22,1,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2855,A22,2,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2856,A23,1,慈雲山 (北),border_stop_no_num
+2857,A23,1,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2858,A25,1,啟德 (經尖沙咀),border_stop_no_num
+2859,A25,1,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2860,A26,1,油塘,border_stop_no_num
+2861,A26,1,機場 (地面運輸中心),border_stop_no_num
+2862,A26,2,油塘,border_stop_no_num
+2863,A26,2,機場 (地面運輸中心),border_stop_no_num
+2864,A26,3,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2865,A26,4,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2866,A28,1,日出康城,border_stop_no_num
+2867,A28,1,機場 (地面運輸中心),border_stop_no_num
+2868,A28,2,日出康城,border_stop_no_num
+2869,A28,2,機場 (地面運輸中心),border_stop_no_num
+2870,A28,3,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2871,A28X,1,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2872,A29,1,寶琳站,border_stop_no_num
+2873,A29,1,機場 (地面運輸中心),border_stop_no_num
+2874,A29,2,將軍澳 (寶琳),border_stop_no_num
+2875,A29,2,機場 (經港珠澳大橋香港口岸),border_stop_no_num
+2876,A30,1,梨木樹,border_stop_no_num
+2877,A30,1,機場(地面運輸中心),border_stop_no_num
+2878,A30,2,梨木樹,border_stop_no_num
+2879,A30,2,機場(地面運輸中心),border_stop_no_num
+2880,A31,1,荃灣(如心廣場),border_stop_no_num
+2881,A31,1,機場(地面運輸中心),border_stop_no_num
+2882,A31,2,荃灣(如心廣場),border_stop_no_num
+2883,A31,3,機場(地面運輸中心),border_stop_no_num
+2884,A32,1,葵涌邨,border_stop_no_num
+2885,A32,1,機場(地面運輸中心),border_stop_no_num
+2886,A32,2,葵涌邨,border_stop_no_num
+2887,A33,1,屯門公路轉車站,border_stop_no_num
+2888,A33,1,機場(地面運輸中心),border_stop_no_num
+2889,A33,2,機場(地面運輸中心),border_stop_no_num
+2890,A33,3,屯門公路轉車站,border_stop_no_num
+2891,A33X,1,屯門(富泰邨),border_stop_no_num
+2892,A33X,1,機場(地面運輸中心),border_stop_no_num
+2893,A33X,2,屯門(富泰邨),border_stop_no_num
+2894,A33X,2,機場(地面運輸中心),border_stop_no_num
+2895,A34,1,洪水橋(洪元路),border_stop_no_num
+2896,A34,1,機場(地面運輸中心),border_stop_no_num
+2897,A34,2,洪水橋(洪元路),border_stop_no_num
+2898,A34,2,機場(地面運輸中心),border_stop_no_num
+2899,A34,3,機場(地面運輸中心),border_stop_no_num
+2900,A34,4,機場(地面運輸中心),border_stop_no_num
+2901,A36,1,錦上路站,border_stop_no_num
+2902,A36,1,機場(地面運輸中心),border_stop_no_num
+2903,A36,2,機場(地面運輸中心),border_stop_no_num
+2904,A36,3,錦上路站,border_stop_no_num
+2905,A36,3,機場(地面運輸中心),border_stop_no_num
+2906,A37,1,朗屏站,border_stop_no_num
+2907,A37,1,機場(地面運輸中心),border_stop_no_num
+2908,A37,2,朗屏站,border_stop_no_num
+2909,A37,2,機場(地面運輸中心),border_stop_no_num
+2910,A38,1,荃灣(荃威花園),border_stop_no_num
+2911,A38,1,機場(地面運輸中心),border_stop_no_num
+2912,A41,1,碩門邨,border_stop_no_num
+2913,A41,1,機場(地面運輸中心),border_stop_no_num
+2914,A41,3,碩門邨,border_stop_no_num
+2915,A41,3,機場(地面運輸中心),border_stop_no_num
+2916,A41P,1,烏溪沙站,border_stop_no_num
+2917,A41P,1,機場(地面運輸中心),border_stop_no_num
+2918,A41P,2,烏溪沙站,border_stop_no_num
+2919,A41P,3,西沙灣交通交匯處,border_stop_no_num
+2920,A41P,3,機場(地面運輸中心),border_stop_no_num
+2921,A42,1,黃泥頭,border_stop_no_num
+2922,A42,1,機場(地面運輸中心),border_stop_no_num
+2923,A43,1,粉嶺(聯和墟),border_stop_no_num
+2924,A43,1,機場(地面運輸中心),border_stop_no_num
+2925,A43,2,機場(地面運輸中心),border_stop_no_num
+2926,A43P,1,粉嶺(聯和墟),border_stop_no_num
+2927,A43P,1,機場(地面運輸中心),border_stop_no_num
+2928,A43P,2,粉嶺(聯和墟),border_stop_no_num
+2929,A43P,3,皇后山,border_stop_no_num
+2930,A43P,3,機場(地面運輸中心),border_stop_no_num
+2931,A46,1,火炭(駿景園),border_stop_no_num
+2932,A46,1,機場(地面運輸中心),border_stop_no_num
+2933,A47X,1,大埔(太和),border_stop_no_num
+2934,A47X,1,機場(地面運輸中心),border_stop_no_num
+2935,A47X,2,大埔(太和),border_stop_no_num
+2936,A47X,2,機場(地面運輸中心),border_stop_no_num
+2937,A47X,3,大埔(太和),border_stop_no_num
+2938,A47X,3,機場(地面運輸中心),border_stop_no_num
+2939,A47X,4,大埔(太和),border_stop_no_num
+2967,B5,1,欣澳站,airport_stop_no_num
+2968,B5,1,港珠澳大橋香港口岸,airport_stop_no_num
+2969,B5,2,欣澳站,airport_stop_no_num
+2970,B5,2,港珠澳大橋香港口岸,airport_stop_no_num
+3076,N118,1,小西灣(藍灣半島),airport_num_no_stop
+3077,N118,1,長沙灣(深旺道),airport_num_no_stop
+3078,N121,1,牛頭角,airport_num_no_stop
+3079,N121,1,中環(港澳碼頭),airport_num_no_stop
+3080,N122,1,筲箕灣,airport_num_no_stop
+3081,N122,1,美孚,airport_num_no_stop
+3082,N170,1,華富(中),airport_num_no_stop
+3083,N170,1,沙田巿中心,airport_num_no_stop
+3084,N171,1,荔枝角,airport_num_no_stop
+3085,N171,1,鴨脷洲邨,airport_num_no_stop
+3086,N182,1,廣源,airport_num_no_stop
+3087,N182,1,中環(港澳碼頭),airport_num_no_stop
+3088,N20,1,啟德 (沐安街),airport_num_no_stop
+3091,N213,1,安泰(西),airport_num_no_stop
+3092,N214,1,美孚,airport_num_no_stop
+3093,N216,1,油塘,airport_num_no_stop
+3094,N216,1,紅磡站,airport_num_no_stop
+3099,N237,1,葵盛(循環線),airport_num_no_stop
+3100,N241,1,青衣(長宏邨),airport_num_no_stop
+3101,N241,1,紅磡站,airport_num_no_stop
+3102,N252,1,屯門(三聖邨),airport_num_no_stop
+3105,N260,1,屯門碼頭,airport_num_no_stop
+3106,N260,1,美孚,airport_num_no_stop
+3107,N269,1,天慈,airport_num_no_stop
+3108,N269,1,美孚,airport_num_no_stop
+3110,N271,1,大埔(富亨),airport_num_no_stop
+3111,N271,1,紅磡站,airport_num_no_stop
+3112,N281,1,錦英苑,airport_num_no_stop
+3113,N281,1,紅磡站,airport_num_no_stop
+3114,N283,1,黃泥頭,airport_num_no_stop
+3115,N287,1,烏溪沙站,airport_num_no_stop
+3118,N290,1,荃灣西站,airport_num_no_stop
+3119,N290,1,康城站,airport_num_no_stop
+3120,N293,1,尚德,airport_num_no_stop
+3121,N293,1,旺角(柏景灣),airport_num_no_stop
+3124,N307,1,太和,airport_num_no_stop
+3125,N307,1,上環,airport_num_no_stop
+3130,N36,1,梨木樹(循環線),airport_num_no_stop
+3131,N368,1,元朗(西),airport_num_no_stop
+3132,N368,1,中環(港澳碼頭),airport_num_no_stop
+3133,N373,1,粉嶺(聯和墟),airport_num_no_stop
+3134,N373,1,中環(港澳碼頭),airport_num_no_stop
+3135,N39,1,荃威花園(循環線),airport_num_no_stop
+3136,N3D,1,慈雲山(中),airport_num_no_stop
+3137,N3D,1,觀塘(裕民坊),airport_num_no_stop
+3140,N41X,1,青衣(長宏邨),airport_num_no_stop
+3153,N50,1,屯門 (菁田及和田),airport_num_no_stop
+3154,N50,1,尖沙咀 (九龍站),airport_num_no_stop
+3156,N619,1,順利,airport_num_no_stop
+3157,N619,1,中環(港澳碼頭),airport_num_no_stop
+3159,N680,1,錦英苑,airport_num_no_stop
+3160,N680,1,中環(港澳碼頭),airport_num_no_stop
+3161,N691,1,調景嶺,airport_num_no_stop
+3162,N691,1,調景嶺 (景嶺路),airport_num_no_stop
+3163,N691,1,中環(港澳碼頭),airport_num_no_stop
+3164,N72,1,華貴邨,airport_num_no_stop
+3165,N72,1,鰂魚涌 (海澤街),airport_num_no_stop
+3166,N78,1,上水,airport_num_no_stop
+3167,N78,1,沙頭角,airport_num_no_stop
+3168,N796,1,日出康城,airport_num_no_stop
+3169,N796,1,日出康城,airport_num_no_stop
+3170,N8,1,"城巴創富道車廠, 常達街",airport_num_no_stop
+3171,N8,1,鰂魚涌,airport_num_no_stop
+3172,N8,1,"城巴創富道車廠, 常達街",airport_num_no_stop
+3173,N8P,1,小西灣 (藍灣半島),airport_num_no_stop
+3174,N8X,1,小西灣 (藍灣半島),airport_num_no_stop
+3175,N8X,1,堅尼地城,airport_num_no_stop
+3176,N90,1,海怡半島,airport_num_no_stop
+3177,N90,1,中環 (港澳碼頭),airport_num_no_stop
+3178,N930,1,荃灣 (愉景新城),airport_num_no_stop
+3179,N930,1,銅鑼灣 (摩頓台),airport_num_no_stop
+3180,N952,1,屯門 (置樂花園),airport_num_no_stop
+3181,N952,1,銅鑼灣 (摩頓台),airport_num_no_stop
+3182,N960,1,屯門(建生邨),airport_num_no_stop
+3183,N960,1,會展站,airport_num_no_stop
+3184,N962,1,龍門居,airport_num_no_stop
+3185,N962,1,銅鑼灣 (摩頓台),airport_num_no_stop
+3186,N969,1,天水圍市中心,airport_num_no_stop
+3187,N969,1,銅鑼灣 (摩頓台),airport_num_no_stop
+3188,NA10,1,鴨脷洲 (利樂街),border_stop_no_num
+3189,NA10,1,機場 ／ 港珠澳大橋香港口岸,border_stop_no_num
+3190,NA11,1,北角碼頭,border_stop_no_num
+3191,NA11,1,機場 ／ 港珠澳大橋香港口岸,border_stop_no_num
+3192,NA12,1,杏花邨,border_stop_no_num
+3193,NA12,1,機場 ／ 港珠澳大橋香港口岸,border_stop_no_num
+3194,NA20,1,黃埔花園,border_stop_no_num
+3195,NA20,1,機場 ／ 港珠澳大橋香港口岸,border_stop_no_num
+3196,NA21,1,港珠澳大橋香港口岸,border_stop_no_num
+3197,NA29,1,將軍澳 (寶琳),border_stop_no_num
+3198,NA29,1,機場 ／ 港珠澳大橋香港口岸,border_stop_no_num
+3199,NA30,1,梨木樹,border_stop_no_num
+3200,NA30,1,港珠澳大橋香港口岸,border_stop_no_num
+3201,NA31,1,荃灣(如心廣場),border_stop_no_num
+3202,NA31,1,港珠澳大橋香港口岸,border_stop_no_num
+3203,NA32,1,葵涌邨,border_stop_no_num
+3204,NA32,1,港珠澳大橋香港口岸,border_stop_no_num
+3205,NA33,1,屯門(富泰邨),border_stop_no_num
+3206,NA33,1,國泰城,border_stop_no_num
+3207,NA36,1,錦上路站,border_stop_no_num
+3208,NA36,1,國泰城,border_stop_no_num
+3209,NA37,1,天水圍市中心,border_stop_no_num
+3210,NA37,1,國泰城,border_stop_no_num
+3211,NA40,1,烏溪沙站,border_stop_no_num
+3212,NA40,1,港珠澳大橋香港口岸,border_stop_no_num
+3213,NA41,1,水泉澳,border_stop_no_num
+3214,NA41,1,港珠澳大橋香港口岸,border_stop_no_num
+3215,NA43,1,港珠澳大橋香港口岸,border_stop_no_num
+3216,NA43,1,粉嶺(聯和墟),border_stop_no_num
+3217,NA47,1,大埔(太和),border_stop_no_num
+3218,NA47,1,港珠澳大橋香港口岸,border_stop_no_num
+3219,NA52,1,屯門公路轉車站(九龍方向),border_stop_no_num
+3220,NA52,1,國泰城,border_stop_no_num
+3228,S1,1,機場(循環線),airport_stop_no_num
+3228,S1,1,機場(循環線),border_stop_no_num
+3229,S52,1,東涌 (逸東邨),airport_stop_no_num
+3230,S52,1,飛機維修區,airport_stop_no_num
+3231,S52,2,東涌站,airport_stop_no_num
+3232,S52,2,飛機維修區,airport_stop_no_num
+3233,S52,3,飛機維修區,airport_stop_no_num
+3234,S52A,1,裕雅苑,airport_stop_no_num
+3235,S52A,1,飛機維修區,airport_stop_no_num
+3236,S52P,1,駿坪路 (亞洲空運中心),airport_stop_no_num
+3237,S56,1,機場 (一號客運大樓),airport_stop_no_num
+3238,S56,2,"海堤灣畔, 惠東路",airport_stop_no_num
+3239,S56,3,"一號客運大樓(南), 暢達路",airport_stop_no_num
+3240,S64,1,機場(循環線),airport_stop_no_num
+3241,S64C,1,航膳東路(循環線),airport_stop_no_num
+3242,S64C,3,東涌(逸東),airport_stop_no_num
+3243,S64P,1,機場(貨運及航膳區),airport_stop_no_num
+3244,S64P,2,機場(貨運及航膳區),airport_stop_no_num
+3245,S64X,1,機場(循環線),airport_stop_no_num
+3246,S64X,3,機場(循環線),airport_stop_no_num
+3246,S64X,3,機場(循環線),border_stop_no_num
+3370,1,1,大澳,airport_stop_no_num
+3371,1,1,梅窩碼頭,airport_stop_no_num
+3372,1,2,大澳,airport_stop_no_num
+3373,1,2,梅窩碼頭,airport_stop_no_num
+3374,1,3,大澳,airport_stop_no_num
+3375,1,3,梅窩碼頭,airport_stop_no_num
+3376,1,4,大澳,airport_stop_no_num
+3377,1,4,梅窩碼頭,airport_stop_no_num
+3378,1,5,大澳,airport_stop_no_num
+3379,1,5,梅窩碼頭,airport_stop_no_num
+3380,1,6,大澳,airport_stop_no_num
+3381,11,1,東涌站巴士總站,airport_stop_no_num
+3382,11,1,東涌站巴士總站,airport_stop_no_num
+3383,11,1,東涌站巴士總站,airport_stop_no_num
+3384,11,1,東涌站巴士總站,airport_stop_no_num
+3385,11,1,大澳,airport_stop_no_num
+3386,11,2,東涌站巴士總站,airport_stop_no_num
+3387,11,2,大澳,airport_stop_no_num
+3388,11,3,東涌站巴士總站,airport_stop_no_num
+3389,11,3,大澳,airport_stop_no_num
+3390,11,4,東涌站巴士總站,airport_stop_no_num
+3391,11,4,大澳,airport_stop_no_num
+3392,11,5,東涌站巴士總站,airport_stop_no_num
+3393,11,5,大澳,airport_stop_no_num
+3394,11,6,東涌站巴士總站,airport_stop_no_num
+3395,11,6,大澳,airport_stop_no_num
+3396,11A,1,東涌站巴士總站,airport_stop_no_num
+3397,11A,1,東涌站巴士總站,airport_stop_no_num
+3398,11A,1,沙咀懲教所,airport_stop_no_num
+3399,11A,1,石壁,airport_stop_no_num
+3400,1R,1,昂坪,airport_stop_no_num
+3401,2,1,昂坪,airport_stop_no_num
+3402,2,1,梅窩碼頭,airport_stop_no_num
+3403,21,1,大澳,airport_stop_no_num
+3404,21,1,昂坪,airport_stop_no_num
+3405,23,1,東涌達東路巴士總站,airport_stop_no_num
+3406,23,1,昂坪,airport_stop_no_num
+3407,34,1,東涌達東路巴士總站,airport_stop_no_num
+3408,34,1,石門甲,airport_stop_no_num
+3409,34,2,東涌達東路巴士總站,airport_stop_no_num
+3410,34,2,石門甲,airport_stop_no_num
+3411,34S,5,十八區墳場 (循環線),airport_stop_no_num
+3412,36,1,東涌達東路巴士總站,airport_stop_no_num
+3413,36,1,迪士尼樂園,airport_stop_no_num
+3414,36,2,東涌達東路巴士總站,airport_stop_no_num
+3415,36M,5,欣澳站,airport_stop_no_num
+3416,36X,1,迪士尼樂園,airport_stop_no_num
+3417,37,1,迎東邨,airport_stop_no_num
+3418,37,1,逸東邨,airport_stop_no_num
+3419,37,2,迎東邨,airport_stop_no_num
+3420,37A,1,東涌站巴士總站 (循環線),airport_stop_no_num
+3421,37H,1,北大嶼山醫院 (循環線),airport_stop_no_num
+3422,37H,2,迎東邨,airport_stop_no_num
+3423,37M,1,東涌站巴士總站 (循環線),airport_stop_no_num
+3424,37M,1,迎東邨,airport_stop_no_num
+3425,37P,1,映灣園,airport_stop_no_num
+3426,37S,1,東涌站巴士總站,airport_stop_no_num
+3427,38,1,東涌站巴士總站 (循環線),airport_stop_no_num
+3428,38X,1,東涌站巴士總站 (循環線),airport_stop_no_num
+3429,39M,1,滿東邨 (循環線),airport_stop_no_num
+3430,39M,2,東涌站巴士總站,airport_stop_no_num
+3431,3M,1,東涌站巴士總站,airport_stop_no_num
+3432,3M,1,東涌站巴士總站,airport_stop_no_num
+3433,3M,1,梅窩碼頭,airport_stop_no_num
+3434,3M,2,東涌站巴士總站,airport_stop_no_num
+3435,3M,2,梅窩碼頭,airport_stop_no_num
+3436,3M,3,梅窩碼頭,airport_stop_no_num
+3437,4,1,塘福,airport_stop_no_num
+3438,4,1,塘福 (至水口),airport_stop_no_num
+3439,4,1,梅窩碼頭,airport_stop_no_num
+3440,4,1,梅窩碼頭,airport_stop_no_num
+3441,4,2,梅窩碼頭,airport_stop_no_num
+3442,4,2,梅窩碼頭,airport_stop_no_num
+3443,7S,5,梅窩碼頭,airport_stop_no_num
+3444,7S,5,禮智園墳場,airport_stop_no_num
+3445,A35,1,梅窩碼頭,border_stop_no_num
+3446,A35,1,大橋香港口岸,border_stop_no_num
+3447,A35,2,梅窩碼頭,border_stop_no_num
+3448,A35,2,大橋香港口岸,border_stop_no_num
+3449,A35,3,梅窩碼頭,border_stop_no_num
+3450,A35,3,大橋香港口岸,border_stop_no_num
+3451,A35,4,大橋香港口岸,border_stop_no_num
+3460,B4,1,機場 (客運大樓) (循環線),airport_stop_no_num
+3461,B6,1,滿東邨,airport_stop_no_num
+3462,B6,1,大橋香港口岸,airport_stop_no_num
+3463,B6S,5,大橋香港口岸,airport_stop_no_num
+3465,N35,3,梅窩碼頭,border_stop_no_num
+3466,N35,3,大橋香港口岸,border_stop_no_num
+3471,X11R,5,大澳,airport_stop_no_num
+3472,X11R,5,東涌世茂喜來登酒店,airport_stop_no_num
+3473,XB2,1,元朗港鐵站(特快),border_stop_no_num
+3474,XB2,1,深圳灣口岸(特快),border_stop_no_num
+3619,R33,1,迪士尼樂園,airport_stop_no_num
+3620,R33,2,迪士尼樂園,airport_stop_no_num
+3621,R33,1,屯門站,airport_stop_no_num
+3622,R33,2,屯門站,airport_stop_no_num
+3623,R42,1,迪士尼樂園,airport_stop_no_num
+3624,R42,1,大圍站,airport_stop_no_num
+3625,R8,1,青嶼幹線轉車站(循環線),airport_stop_no_num
+3626,R8,2,青嶼幹線轉車站(循環線),airport_stop_no_num

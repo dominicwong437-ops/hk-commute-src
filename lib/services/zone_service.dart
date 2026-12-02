@@ -45,12 +45,14 @@ class RouteFlags {
   final int harbourCrossAfterStopPos;
   final bool isAirport;
   final bool isBorder;
+  final bool isHidden;
 
   const RouteFlags({
     required this.isCrossHarbour,
     required this.harbourCrossAfterStopPos,
     required this.isAirport,
     required this.isBorder,
+    this.isHidden = false,
   });
 }
 
@@ -187,6 +189,7 @@ class ZoneService {
           harbourCrossAfterStopPos: (m['ha'] as num? ?? -1).toInt(),
           isAirport: (m['ap'] as num? ?? 0) == 1,
           isBorder: (m['bd'] as num? ?? 0) == 1,
+          isHidden: (m['hd'] as num? ?? 0) == 1,
         );
       }
       _routeFlagsList = list;
@@ -274,6 +277,8 @@ class ZoneService {
       (routeIdx >= 0 && routeIdx < _routeFlagsList.length)
           ? _routeFlagsList[routeIdx]
           : null;
+
+  bool isRouteHidden(int routeIdx) => flagsForRoute(routeIdx)?.isHidden ?? false;
 
   static bool _pointInPolygon(
       double lat, double lng, List<List<double>> poly) {

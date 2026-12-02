@@ -11,6 +11,7 @@ import 'hk_geo_utils.dart';
 import 'hot_update_service.dart';
 import 'remote_data_service.dart';
 import 'stop_merger.dart';
+import 'zone_service.dart';
 
 /// A deduplicated route entry holding the canonical [primary] route (preferring
 /// regular `serviceType == '1'`) and any special-departure [variants] sharing
@@ -549,7 +550,11 @@ class TransitDatabase {
     return r.routeNo;
   }
 
-  /// Search all 3,283 real HK routes (KMB, CTB, MTR, LWB, GMB) by route number,
+  /// Returns true when [routeIdx] is marked hidden (`"hd": 1`) in `route_flags.json`.
+  bool isRouteHidden(int routeIdx) =>
+      ZoneService.instance.isRouteHidden(routeIdx);
+
+  /// Search all real HK routes (KMB, CTB, MTR, LWB, GMB, etc.) by route number,
   /// origin/destination, or MTR Chinese line name
   List<DbRoute> searchRoutes(
     String query, {
@@ -571,6 +576,7 @@ class TransitDatabase {
     }
 
     for (final r in routes) {
+      if (isRouteHidden(r.idx)) continue;
       if (!matchesMode(r)) continue;
       final rNo = r.routeNo.toLowerCase();
       final disp = routeDisplayName(r).toLowerCase();

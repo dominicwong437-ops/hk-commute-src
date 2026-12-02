@@ -1,9 +1,9 @@
 # Data Sources & Attribution
 
-## Outlying Island Kaito Ferry Data (`tools/kaito_ferry.json`)
+## Ferry Timetables & Fares
 
-- **Timetables, route descriptions, and fares**: Derived from [香港渡輪大典 (hkferry.fandom.com)](https://hkferry.fandom.com/zh/), used under **CC-BY-SA 3.0**. `tools/kaito_ferry.json` is a CC-BY-SA derivative work recording per-route source URLs, MediaWiki revision IDs, timestamps, and attribution.
-- **Pier coordinates**: Sourced from verified ferry stop entries already bundled in `assets/hk_transit_db.bin` (`FERRY_*` stop IDs).
+- **Kept ferry routes (Star Ferry & Sun Ferry)**: Official timetables and fares sourced from Transport Department Open Data (`hk-td-wcms_8-ferry-services-tt-ft`), Star Ferry, and Sun Ferry Services Company Limited.
+- **Hidden non-Star / non-Sun ferry & kaito routes**: Hidden in app UI via `assets/route_flags.json` (`"hd": 1`) while preserving positional DB route indices.
 
 ## Bus Interchange (BBI) Data (`assets/hkbus_wiki_bbi.bin`)
 

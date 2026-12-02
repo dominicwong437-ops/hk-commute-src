@@ -21,8 +21,9 @@
                 "11:15",
                 "12:00",
                 "12:45",
+                "13:30",
                 "15:15",
-                "16:40"
+                "16:45"
               ],
               "remark": "經東龍洲公眾碼頭後前往東龍洲北碼頭（惡劣天氣除外）；12:00及12:45抵達後提供船上釣魚；年初一、二停航；星期一至五不設服務"
             }
@@ -33,14 +34,14 @@
               "class": "round_trip",
               "adult": 60.0,
               "child": 40.0,
-              "elderly": 12.0,
+              "elderly": 30.0,
               "dayType": "saturday_sunday_holiday"
             },
             {
               "class": "resident_round_trip",
               "adult": 40.0,
               "child": 40.0,
-              "elderly": 12.0,
+              "elderly": 30.0,
               "dayType": "saturday_sunday_holiday"
             }
           ]
@@ -57,6 +58,7 @@
                 "10:30",
                 "11:15",
                 "12:00",
+                "12:45",
                 "14:30",
                 "16:00",
                 "16:45",
@@ -71,14 +73,14 @@
               "class": "single_inbound_only",
               "adult": 30.0,
               "child": 30.0,
-              "elderly": 6.0,
+              "elderly": 30.0,
               "dayType": "saturday_sunday_holiday"
             },
             {
               "class": "round_trip",
               "adult": 60.0,
               "child": 40.0,
-              "elderly": 12.0,
+              "elderly": 30.0,
               "dayType": "saturday_sunday_holiday"
             }
           ]
@@ -798,14 +800,14 @@
               "class": "round_trip",
               "adult": 100.0,
               "child": 100.0,
-              "elderly": 100.0,
+              "elderly": 50.0,
               "dayType": "saturday_sunday_holiday"
             },
             {
               "class": "resident_round_trip",
               "adult": 60.0,
               "child": 60.0,
-              "elderly": 60.0,
+              "elderly": 50.0,
               "dayType": "saturday_sunday_holiday"
             }
           ]
@@ -829,14 +831,14 @@
               "class": "round_trip",
               "adult": 100.0,
               "child": 100.0,
-              "elderly": 100.0,
+              "elderly": 50.0,
               "dayType": "saturday_sunday_holiday"
             },
             {
               "class": "resident_round_trip",
               "adult": 60.0,
               "child": 60.0,
-              "elderly": 60.0,
+              "elderly": 50.0,
               "dayType": "saturday_sunday_holiday"
             }
           ]

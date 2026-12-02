@@ -692,6 +692,62 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(nlb_rec[8], [12.7, 6.2, 0.0])
         self.assertEqual(nlb_rec[11], [21.4, 9.8, 0.0])
 
+    def test_kaito_duration_min_updates_matched_route_and_official_ferry_timetables(self):
+        hb, base = self._sample_inputs()
+        base['stops'].extend([
+            ['FERRY_101133', '馬料水', 'MLS', 22.417, 114.214, 512],
+            ['FERRY_101132', '東平洲', 'TPC', 22.545, 114.433, 512],
+            ['FERRY_101108', '中環六', 'Central 6', 22.286, 114.158, 512],
+            ['FERRY_101107', '梅窩', 'Mui Wo', 22.265, 114.001, 512],
+        ])
+        base['routes'].extend([
+            [10, '馬料水-東平洲', 'O', '1', '馬料水', '東平洲', 67, [2, 3], [50.0, 50.0], '7016', [[127, 420, 1380]]],
+            [10, '中環六-梅窩', 'O', '1', '中環六', '梅窩', 55, [4, 5], [33.5], '7006', [[127, 420, 1380]]],
+        ])
+        kaito_data = {
+            'routes': [
+                {
+                    'id': 'kaito_tsuiwah_tp1_maliushui_tungpingchau',
+                    'routeName': '馬料水-東平洲',
+                    'operator': '翠華船務',
+                    'bounds': [
+                        {
+                            'bound': 'O',
+                            'fromPier': 'FERRY_101133',
+                            'toPier': 'FERRY_101132',
+                            'departures': [
+                                {'dayType': 'saturday', 'times': ['09:00', '15:30'], 'remark': '來回'},
+                                {'dayType': 'sunday_holiday', 'times': ['09:00'], 'remark': '來回'},
+                            ],
+                            'durationMin': 90,
+                            'fares': [{'class': 'round_trip', 'adult': 100.0, 'child': 100.0}],
+                        },
+                    ],
+                    'piers': [],
+                },
+            ],
+        }
+        official_ferry_timetables = {
+            'routes': {
+                '7006_O': {
+                    'jt': 40,
+                    'schedules': [[126, 180, 1470, 44, [180, 370, 420, 1470]]],
+                },
+            },
+        }
+        out, _ = build_db(
+            hb,
+            base,
+            kaito_data=kaito_data,
+            official_ferry_timetables=official_ferry_timetables,
+        )
+        tpc_route = out['routes'][2]
+        self.assertEqual(tpc_route[6], 90)
+        self.assertEqual(tpc_route[10], [[1, 540, 540, None, [540]], [64, 540, 930, 390, [540, 930]]])
+        mw_route = out['routes'][3]
+        self.assertEqual(mw_route[6], 40)
+        self.assertEqual(mw_route[10], [[126, 180, 1470, 44, [180, 370, 420, 1470]]])
+
 
 if __name__ == '__main__':
     unittest.main()

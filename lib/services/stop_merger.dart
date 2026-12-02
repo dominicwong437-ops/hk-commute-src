@@ -70,6 +70,7 @@ class StopCluster {
     for (final st in stops) {
       if (st.idx < 0 || st.idx >= db.stopToRoutes.length) continue;
       for (final rIdx in db.stopToRoutes[st.idx]) {
+        if (db.isRouteHidden(rIdx)) continue;
         final r = db.routes[rIdx];
         if (enabledModes != null &&
             enabledModes.isNotEmpty &&
@@ -618,6 +619,7 @@ class StopMerger {
       if (a.idx >= 0 && a.idx < transitDb.stopToRoutes.length) {
         final setA = <String>{};
         for (final rIdx in transitDb.stopToRoutes[a.idx]) {
+          if (transitDb.isRouteHidden(rIdx)) continue;
           final r = transitDb.routes[rIdx];
           setA.add(r.routeNo);
           if (r.stopIndices.isNotEmpty &&
@@ -630,6 +632,7 @@ class StopMerger {
       if (b.idx >= 0 && b.idx < transitDb.stopToRoutes.length) {
         final setB = <String>{};
         for (final rIdx in transitDb.stopToRoutes[b.idx]) {
+          if (transitDb.isRouteHidden(rIdx)) continue;
           final r = transitDb.routes[rIdx];
           setB.add(r.routeNo);
           if (r.stopIndices.isNotEmpty &&

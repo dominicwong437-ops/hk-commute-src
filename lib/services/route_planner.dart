@@ -1283,6 +1283,10 @@ class RoutePlanner {
       final hits = [
         for (final e in db.findNearbyStops(place.lat, place.lng, w))
           if ((db.stops[e.$1].mask & _ferryStopMask) != 0 &&
+              db.stopToRoutes[e.$1].any((rIdx) =>
+                  !ZoneService.instance.isRouteHidden(rIdx) &&
+                  (db.routes[rIdx].mode == TransportMode.ferry ||
+                      db.routes[rIdx].mode == TransportMode.starFerry)) &&
               (e.$2 <= 1500.0 ||
                   (islandKw != null &&
                       db.stops[e.$1].nameZh.contains(islandKw))))
@@ -1341,6 +1345,7 @@ class RoutePlanner {
     final out = <DbRoute>[];
     for (final sIdx in destStopIds) {
       for (final rIdx in db.stopToRoutes[sIdx]) {
+        if (ZoneService.instance.isRouteHidden(rIdx)) continue;
         final r = db.routes[rIdx];
         if (r.mode == TransportMode.mtr || !modeAllowed(r)) continue;
         final pos = r.stopIndices.indexOf(sIdx);
@@ -1707,6 +1712,7 @@ class RoutePlanner {
     final origRouteIndices = <int>{};
     for (final sIdx in origDistMap.keys) {
       for (final rIdx in db.stopToRoutes[sIdx]) {
+        if (ZoneService.instance.isRouteHidden(rIdx)) continue;
         final r = db.routes[rIdx];
         if (r.mode != TransportMode.mtr &&
             routeModeAllowed(r) &&
@@ -1719,6 +1725,7 @@ class RoutePlanner {
     final destRouteIndices = <int>{};
     for (final sIdx in destDistMap.keys) {
       for (final rIdx in db.stopToRoutes[sIdx]) {
+        if (ZoneService.instance.isRouteHidden(rIdx)) continue;
         final r = db.routes[rIdx];
         if (r.mode != TransportMode.mtr &&
             routeModeAllowed(r) &&

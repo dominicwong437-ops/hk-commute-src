@@ -595,7 +595,6 @@ void showAppSettingsSheet(
                                             '• 政府資訊科技總監辦公室 (OGCIO) 地址搜尋服務\n'
                                             '• © OpenStreetMap contributors (ODbL)\n'
                                             '• 本地交通路線及港鐵出口參考資料\n'
-                                            '• 街渡班次參考 香港渡輪大典 (hkferry.fandom.com)，CC-BY-SA 3.0\n'
                                             '• 巴士轉乘優惠資料參考 香港巴士大典 (hkbus.fandom.com)，CC-BY-SA 3.0',
                                             style: TextStyle(
                                               fontSize: 13,
