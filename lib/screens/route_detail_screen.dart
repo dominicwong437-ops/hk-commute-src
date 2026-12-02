@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
 import '../services/bbi_rule_engine.dart';
+import '../services/ferry_fare_service.dart';
 import '../services/hk_gov_api.dart';
 import '../services/location_service.dart';
 import '../services/route_bbi_summary.dart';
@@ -15,6 +16,7 @@ import '../services/route_geometry_service.dart';
 import '../services/route_label.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
+import '../widgets/ferry_timetable_section.dart';
 import '../widgets/hk_map_tiles.dart';
 
 class RouteDetailScreen extends StatefulWidget {
@@ -194,6 +196,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   void initState() {
     super.initState();
     _currentRoute = widget.route;
+    if (!FerryFareService.instance.isLoaded) {
+      FerryFareService.instance.ensureLoaded().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
     _loadRouteGeometry();
     _currentGpsLocation = widget.userGpsLocation;
     final db = TransitDatabase.instance;
@@ -564,7 +571,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final fullFare = r.fullFareAt(hkTime: nowHk, holidays: db.holidays);
     final isHolidayFareActive = r.usesHolidayFareAt(nowHk, db.holidays);
     final isNowRunning = db.isRouteOperating(r, nowHk);
-    final statusBanner = r.statusAndScheduleBanner(nowHk, db.holidays);
+    final hasSplitFerryTimetables = FerryFareService.instance.isLoaded &&
+        FerryFareService.instance.hasMultipleVesselTimetables(
+          r.opCode,
+          r.routeNo,
+          r.bound,
+          hkTime: nowHk,
+        );
+    final statusBanner = hasSplitFerryTimetables
+        ? (isNowRunning ? '服務中 · ${r.serviceHoursRange}' : '現已收車 · ${r.serviceHoursRange}')
+        : r.statusAndScheduleBanner(nowHk, db.holidays);
     final dayNote = RouteLabel.routeDayNote(r);
     final fareDayNote = isHolidayFareActive ? '星期日及公眾假期車費' : null;
     final headerParts = <String>[
@@ -1198,6 +1214,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  FerryTimetableSection(
+                    route: r,
+                    nowHk: nowHk,
+                    holidays: db.holidays,
+                  ),
                   if (bbiItems.isNotEmpty)
                     _buildBbiExpansionSection(context, db, bbiItems),
                   for (int i = 0; i < stops.length; i++) ...[

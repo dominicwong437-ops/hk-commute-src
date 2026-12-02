@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/controllers/planner_controller.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/screens/route_detail_screen.dart';
+import 'package:hk_transit_app/screens/route_search_screen.dart';
+import 'package:hk_transit_app/services/app_prefs.dart';
 import 'package:hk_transit_app/services/ferry_fare_service.dart';
 import 'package:hk_transit_app/services/planner_input_persistence.dart';
 import 'package:hk_transit_app/services/route_planner.dart';
@@ -1197,5 +1200,103 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 350));
     ctrl.dispose();
+  });
+
+  testWidgets('16) Real DB: 中環–長洲 displays separate ordinary (普通位／豪華位同船) and fast timetable lines in RouteSearchTab and RouteDetailScreen', (tester) async {
+    await tester.runAsync(() async {
+      await TransitDatabase.instance.ensureLoaded();
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+      await FerryFareService.instance.ensureLoaded();
+    });
+
+    final ccRoute = TransitDatabase.instance.routes.firstWhere(
+      (r) =>
+          r.mode == TransportMode.ferry &&
+          r.opCode == 10 &&
+          r.routeNo == '民光街中環五-新興海傍街長' &&
+          r.bound == 'O',
+    );
+    final testNow = DateTime(2026, 11, 30, 8, 15); // Monday 08:15 HKT
+
+    // 1) RouteSearchTab detail view
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            userGpsLocation: null,
+            onPickPlaceForPlanner: (_, _) {},
+            overrideRoutes: [ccRoute],
+            overrideStops: TransitDatabase.instance.stops,
+            overrideStopEtas: const {},
+            nowHkProvider: () => testNow,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('ferry_timetable_section')), findsOneWidget);
+    final ordSearch = find.byKey(const ValueKey('ferry_timetable_group_Ordinary'));
+    final fastSearch = find.byKey(const ValueKey('ferry_timetable_group_Fast'));
+    expect(ordSearch, findsOneWidget);
+    expect(fastSearch, findsOneWidget);
+
+    expect(find.descendant(of: ordSearch, matching: find.text('普通渡輪')), findsOneWidget);
+    expect(find.descendant(of: ordSearch, matching: find.text('普通位／豪華位同船')), findsOneWidget);
+    expect(
+      find.descendant(of: ordSearch, matching: find.text('下一班 09:00 · 約 60 分鐘一班')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: fastSearch, matching: find.text('下一班 08:40 · 約 60 分鐘一班')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: fastSearch, matching: find.text('普通位／豪華位同船')),
+      findsNothing,
+    );
+
+    final searchHeaderStatus = tester
+        .widget<Text>(find.byKey(const ValueKey('route_search_header_status')))
+        .data!;
+    expect(searchHeaderStatus, isNot(contains('約 60 分鐘')));
+    expect(searchHeaderStatus, isNot(contains('下一班')));
+
+    // 2) RouteDetailScreen detail view
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RouteDetailScreen(
+          route: ccRoute,
+          onPickPlaceForPlanner: (_, _) {},
+          nowHkProvider: () => testNow,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('ferry_timetable_section')), findsOneWidget);
+    final ordDetail = find.byKey(const ValueKey('ferry_timetable_group_Ordinary'));
+    final fastDetail = find.byKey(const ValueKey('ferry_timetable_group_Fast'));
+    expect(ordDetail, findsOneWidget);
+    expect(fastDetail, findsOneWidget);
+    expect(find.descendant(of: ordDetail, matching: find.text('普通渡輪')), findsOneWidget);
+    expect(find.descendant(of: ordDetail, matching: find.text('普通位／豪華位同船')), findsOneWidget);
+    expect(
+      find.descendant(of: ordDetail, matching: find.text('下一班 09:00 · 約 60 分鐘一班')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: fastDetail, matching: find.text('下一班 08:40 · 約 60 分鐘一班')),
+      findsOneWidget,
+    );
+
+    final detailHeaderStatus = tester
+        .widget<Text>(find.byKey(const ValueKey('route_detail_header_status')))
+        .data!;
+    expect(detailHeaderStatus, isNot(contains('約 60 分鐘')));
+    expect(detailHeaderStatus, isNot(contains('下一班')));
   });
 }

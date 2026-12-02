@@ -31,6 +31,34 @@ class FerryFareClass {
   }
 }
 
+/// Schedule summary grouped by ferry vessel type (Ordinary vs Fast), combining
+/// same-vessel seat classes (e.g. Ordinary & Deluxe) onto one entry.
+class FerryVesselScheduleGroup {
+  final String vesselClass;
+  final String boatTypeLabel;
+  final List<String> seatClasses;
+  final String? seatClassSummary;
+  final int? nextDepartureMin;
+  final int? headwayMin;
+  final int? journeyMin;
+  final int combinedDayMask;
+  final bool operatesToday;
+  final String? dayNote;
+
+  const FerryVesselScheduleGroup({
+    required this.vesselClass,
+    required this.boatTypeLabel,
+    required this.seatClasses,
+    required this.seatClassSummary,
+    required this.nextDepartureMin,
+    required this.headwayMin,
+    required this.journeyMin,
+    required this.combinedDayMask,
+    required this.operatesToday,
+    required this.dayNote,
+  });
+}
+
 class FerryFareService {
   FerryFareService._();
   static final FerryFareService instance = FerryFareService._();
@@ -417,6 +445,112 @@ class FerryFareService {
       }
     }
     return null;
+  }
+
+  /// Groups ferry timetables by vessel type (`Ordinary` vs `Fast`), keeping
+  /// same-vessel seat classes (`普通位／豪華位同船`) on a single entry.
+  List<FerryVesselScheduleGroup> vesselScheduleGroups({
+    required int opCode,
+    required String routeNo,
+    required String bound,
+    required DateTime hkTime,
+    required Set<String> holidays,
+  }) {
+    final byClass = _routeTimetables(opCode, routeNo, bound, hkTime: hkTime);
+    if (byClass == null || byClass.isEmpty) return const [];
+
+    final nonEmptyKeys = [
+      for (final entry in byClass.entries)
+        if (entry.value.isNotEmpty) entry.key,
+    ];
+    if (nonEmptyKeys.isEmpty) return const [];
+
+    final orderedKeys = <String>[
+      if (nonEmptyKeys.contains('Ordinary')) 'Ordinary',
+      if (nonEmptyKeys.contains('Fast')) 'Fast',
+      for (final k in nonEmptyKeys)
+        if (k != 'Ordinary' && k != 'Fast') k,
+    ];
+
+    final allClasses = getClasses(opCode, routeNo, bound, hkTime: hkTime);
+    final availableToday = getAvailableClassNames(
+      opCode,
+      routeNo,
+      bound,
+      hkTime: hkTime,
+      holidays: holidays,
+    );
+    final dayBit = _dayBitForDate(hkTime, holidays);
+
+    final groups = <FerryVesselScheduleGroup>[];
+    for (final vesselKey in orderedKeys) {
+      final ivs = byClass[vesselKey]!;
+      var combinedMask = 0;
+      for (final iv in ivs) {
+        if (iv.isEmpty || iv[0] is! num) continue;
+        combinedMask |= (iv[0] as num).toInt();
+      }
+
+      final seatsToday = [
+        for (final c in availableToday)
+          if (vesselClassFor(c) == vesselKey) c,
+      ];
+      final seatsAll = [
+        for (final c in allClasses)
+          if (vesselClassFor(c.name) == vesselKey) c.name,
+      ].toSet().toList();
+      final seatClasses = seatsToday.isNotEmpty
+          ? seatsToday
+          : (seatsAll.isNotEmpty ? seatsAll : [vesselKey]);
+
+      final hasOrdinary = seatClasses.contains('Ordinary');
+      final hasDeluxe = seatClasses.contains('Deluxe');
+      final seatClassSummary =
+          (hasOrdinary && hasDeluxe) ? '普通位／豪華位同船' : null;
+
+      final nextDep = nextDepartureMinForClass(
+        opCode: opCode,
+        routeNo: routeNo,
+        bound: bound,
+        hkTime: hkTime,
+        holidays: holidays,
+        className: vesselKey,
+      );
+      final hw = headwayMinForClass(
+        opCode: opCode,
+        routeNo: routeNo,
+        bound: bound,
+        hkTime: hkTime,
+        holidays: holidays,
+        className: vesselKey,
+      );
+      final jm = resolveJourneyMin(
+        opCode: opCode,
+        routeNo: routeNo,
+        bound: bound,
+        hkTime: hkTime,
+        holidays: holidays,
+        className: seatClasses.first,
+      );
+      final operatesToday =
+          combinedMask == 0 || (combinedMask & (1 << dayBit)) != 0 || nextDep != null;
+
+      groups.add(
+        FerryVesselScheduleGroup(
+          vesselClass: vesselKey,
+          boatTypeLabel: boatTypeLabelForClass(vesselKey),
+          seatClasses: seatClasses,
+          seatClassSummary: seatClassSummary,
+          nextDepartureMin: nextDep,
+          headwayMin: hw,
+          journeyMin: jm,
+          combinedDayMask: combinedMask,
+          operatesToday: operatesToday,
+          dayNote: DbRoute.formatDayMask(combinedMask, omitDaily: true),
+        ),
+      );
+    }
+    return groups;
   }
 
   List<String> getAvailableClassNames(

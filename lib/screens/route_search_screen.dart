@@ -11,6 +11,7 @@ import '../services/route_bbi_summary.dart';
 import '../services/route_label.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
+import '../widgets/ferry_timetable_section.dart';
 import 'route_detail_screen.dart';
 
 /// Single-select operator filter for [RouteSearchTab].
@@ -952,6 +953,12 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             _buildSelectedRouteHeader(context, selected, displayStops, t),
             if (selectedEntry != null && selectedEntry.opposite != null)
               _buildDirectionToggleBar(selectedEntry, selected, t),
+            FerryTimetableSection(
+              route: selected,
+              nowHk: widget.nowHkProvider?.call() ??
+                  TransitDatabase.nowHongKong(),
+              holidays: TransitDatabase.instance.holidays,
+            ),
             if (bbiGroups.isNotEmpty)
               _buildBbiBar(context, selected, bbiGroups, t),
             _buildEtaSubBar(selected, displayStops, t),
@@ -1373,6 +1380,17 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
 
     if (!r.operatesOnDay(nowHk, holidays)) {
       return '今日無服務 · ${r.serviceHoursRange}';
+    }
+    if (FerryFareService.instance.isLoaded &&
+        FerryFareService.instance.hasMultipleVesselTimetables(
+          r.opCode,
+          r.routeNo,
+          r.bound,
+          hkTime: nowHk,
+        )) {
+      return r.isOperatingAt(nowHk, holidays)
+          ? '服務中 · ${r.serviceHoursRange}'
+          : '現已收車 · ${r.serviceHoursRange}';
     }
     if (r.isOperatingAt(nowHk, holidays)) {
       if (r.hasExplicitDeparturesAt(nowHk, holidays)) {
