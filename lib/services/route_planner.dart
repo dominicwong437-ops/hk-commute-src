@@ -1430,6 +1430,7 @@ class RoutePlanner {
         enabledModes.length == 1 &&
         enabledModes.contains(TransportMode.mtr);
     final mtrRadius = isMtrOnly ? max(radius, 800.0) : radius;
+    final destMtrRadius = ZoneService.instance.destWideMtrRadius(dest, mtrRadius);
     final origNearby = db.findNearbyStops(origin.lat, origin.lng, radius);
     final destNearby = db.findNearbyStops(dest.lat, dest.lng, radius);
 
@@ -1610,7 +1611,7 @@ class RoutePlanner {
         ? _findNearbyMtrByExit(db, origin.lat, origin.lng, mtrRadius).take(3).toList()
         : <(int, double, MtrExitInfo?)>[];
     final destMtrs = mtrOperating
-        ? _findNearbyMtrByExit(db, dest.lat, dest.lng, mtrRadius).take(3).toList()
+        ? _findNearbyMtrByExit(db, dest.lat, dest.lng, destMtrRadius).take(3).toList()
         : <(int, double, MtrExitInfo?)>[];
 
     if (mtrOperating && origin.dbStopIdx != null && db.stops[origin.dbStopIdx!].isMtr) {

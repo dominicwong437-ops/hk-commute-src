@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import '../models/transit_models.dart';
 import 'remote_data_service.dart';
 import 'transit_database.dart';
 
@@ -102,6 +103,10 @@ class ZoneService {
   _AreaConfig _borderArea = const _AreaConfig([], [], []);
   _AreaConfig _islandExempt = const _AreaConfig([], [], []);
   List<RouteFlags?> _routeFlagsList = const [];
+  List<({String zh, double radiusM})> _destWideAccess = const [
+    (zh: '香港中文大學', radiusM: 1000.0),
+    (zh: '中文大學', radiusM: 1000.0),
+  ];
   Uint8List _stopZone = Uint8List(0);
   Uint8List _stopAreaFlags = Uint8List(0);
   bool _precomputed = false;
@@ -195,6 +200,24 @@ class ZoneService {
       _routeFlagsList = list;
     } catch (_) {}
 
+    try {
+      final wideStr =
+          await rootBundle.loadString('assets/dest_wide_access.json');
+      final wideJson = jsonDecode(wideStr) as Map<String, dynamic>;
+      final rawEntries = wideJson['entries'] as List<dynamic>? ?? const [];
+      final parsed = <({String zh, double radiusM})>[];
+      for (final e in rawEntries) {
+        if (e is! Map<String, dynamic>) continue;
+        final zh = (e['zh'] ?? '').toString().trim();
+        final radiusM = (e['radiusM'] as num?)?.toDouble();
+        if (zh.isEmpty || radiusM == null || radiusM <= 0) continue;
+        parsed.add((zh: zh, radiusM: radiusM));
+      }
+      if (parsed.isNotEmpty) {
+        _destWideAccess = parsed;
+      }
+    } catch (_) {}
+
     _loaded = true;
     if (TransitDatabase.instance.isLoaded) {
       precomputeForDatabase(TransitDatabase.instance);
@@ -279,6 +302,25 @@ class ZoneService {
           : null;
 
   bool isRouteHidden(int routeIdx) => flagsForRoute(routeIdx)?.isHidden ?? false;
+
+  /// Returns widened destination MTR search radius for large campuses,
+  /// universities, hospitals, or parks listed in `assets/dest_wide_access.json`;
+  /// leaves ordinary destinations and origin searches unchanged at [baseRadius].
+  double destWideMtrRadius(TransitPlace dest, double baseRadius) {
+    if (dest.category != PlaceCategory.landmark) return baseRadius;
+    final norm = dest.nameZh.trim();
+    if (norm.isEmpty) return baseRadius;
+    double radius = baseRadius;
+    for (final entry in _destWideAccess) {
+      if (norm == entry.zh ||
+          norm.startsWith('${entry.zh} ') ||
+          norm.startsWith('${entry.zh}(') ||
+          norm.startsWith('${entry.zh}（')) {
+        if (entry.radiusM > radius) radius = entry.radiusM;
+      }
+    }
+    return radius;
+  }
 
   static bool _pointInPolygon(
       double lat, double lng, List<List<double>> poly) {

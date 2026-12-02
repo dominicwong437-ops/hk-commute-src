@@ -83,6 +83,7 @@ flutter:
     - assets/route_flags.json
     - assets/ferry_fares.json
     - assets/bbi_rules_config.json
+    - assets/dest_wide_access.json
     - assets/images/app_logo.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
