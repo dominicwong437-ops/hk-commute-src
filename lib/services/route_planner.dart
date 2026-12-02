@@ -455,17 +455,18 @@ class RoutePlanner {
           final estWait =
               leg.estimatedWaitMin ?? estimateWaitMinutesForLeg(leg, refTime);
 
-          int? tValid;
+          EtaEntry? bestEta;
           if (useLiveEta && leg.etas.isNotEmpty) {
             for (final eta in leg.etas) {
-              final m = eta.minutes.clamp(0, 90);
-              if (m >= w1) {
-                if (tValid == null || m < tValid) {
-                  tValid = m;
+              if (eta.isCatchableAfter(w1)) {
+                if (bestEta == null ||
+                    eta.catchSortSeconds < bestEta.catchSortSeconds) {
+                  bestEta = eta;
                 }
               }
             }
           }
+          final int? tValid = bestEta?.minutes.clamp(0, 90);
 
           final RouteLeg updatedFirstLeg;
           if (tValid != null) {
@@ -530,23 +531,24 @@ class RoutePlanner {
       } else {
         // Any 2nd / 3rd / Nth transit leg (MTR interchange, Bus->MTR, MTR->Bus, Bus->Bus, etc.)
         final tArriveStop = cumulativeMin;
-        final minCatchableEta = tArriveStop + 1; // +1 min boarding/alighting buffer
+        final minCatchableEta = tArriveStop + 1; // fallback +1 min integer buffer
         final baseRide = leg.rideMin ?? leg.durationMin;
         final estWait = pendingEstWaitMin ??
             leg.estimatedWaitMin ??
             estimateWaitMinutesForLeg(leg, refTime);
 
-        int? tValid;
+        EtaEntry? bestEta;
         if (useLiveEta && leg.etas.isNotEmpty) {
           for (final eta in leg.etas) {
-            final m = eta.minutes.clamp(0, 90);
-            if (m >= minCatchableEta) {
-              if (tValid == null || m < tValid) {
-                tValid = m;
+            if (eta.isCatchableAfter(tArriveStop, fallbackBufferMin: 1)) {
+              if (bestEta == null ||
+                  eta.catchSortSeconds < bestEta.catchSortSeconds) {
+                bestEta = eta;
               }
             }
           }
         }
+        final int? tValid = bestEta?.minutes.clamp(0, 90);
 
         final RouteLeg updatedTransitLeg;
         if (tValid != null) {
@@ -559,7 +561,7 @@ class RoutePlanner {
             headwayHint: pendingHeadwayHint ?? leg.headwayHint,
             liveWaitMin: actualWait,
             matchedEtaMin: tValid,
-            isTightConnection: (tValid == minCatchableEta) && pendingHasWalk,
+            isTightConnection: (tValid <= minCatchableEta) && pendingHasWalk,
           );
         } else {
           updatedTransitLeg = leg.copyWith(

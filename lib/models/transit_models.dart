@@ -1221,8 +1221,13 @@ class MtrFareTuple {
   }
 }
 
+/// Minimum safety margin (seconds) required to catch a bus/GMB/NLB arrival
+/// when sub-minute ETA timestamps (`secondsToArrival`) are available.
+const int kCatchBufferSec = 45;
+
 class EtaEntry {
   final int minutes;
+  final int? secondsToArrival;
   final String remark;
   final String? operatorTag; // e.g. '九巴' or '城巴' for joint cross-harbour routes
   final String? platform;
@@ -1230,11 +1235,27 @@ class EtaEntry {
 
   const EtaEntry({
     required this.minutes,
+    this.secondsToArrival,
     this.remark = '',
     this.operatorTag,
     this.platform,
     this.isLive = true,
   });
+
+  /// Whether this ETA is catchable after arriving at the stop at
+  /// [arriveStopMin] minutes. When [secondsToArrival] is known, requires
+  /// `secondsToArrival >= arriveStopMin * 60 + kCatchBufferSec`; otherwise falls
+  /// back to integer-minute comparison with [fallbackBufferMin].
+  bool isCatchableAfter(int arriveStopMin, {int fallbackBufferMin = 0}) {
+    final sec = secondsToArrival;
+    if (sec != null) {
+      return sec >= arriveStopMin * 60 + kCatchBufferSec;
+    }
+    return minutes.clamp(0, 90) >= arriveStopMin + fallbackBufferMin;
+  }
+
+  /// Comparison key (seconds) for ordering catchable ETAs consistently.
+  int get catchSortSeconds => secondsToArrival ?? minutes.clamp(0, 90) * 60;
 
   String formatShort() {
     final base = minutes == 0 ? '即將到站' : '$minutes分鐘';
@@ -1466,16 +1487,17 @@ class RouteOption {
         walkBeforeFirstTransit += l.durationMin;
       } else {
         if (l.etas.isEmpty) return null;
-        int? bestCatchableEta;
+        EtaEntry? bestCatchable;
         for (final eta in l.etas) {
-          final etaMin = eta.minutes.clamp(0, 90);
-          if (etaMin >= walkBeforeFirstTransit) {
-            if (bestCatchableEta == null || etaMin < bestCatchableEta) {
-              bestCatchableEta = etaMin;
+          if (eta.isCatchableAfter(walkBeforeFirstTransit)) {
+            if (bestCatchable == null ||
+                eta.catchSortSeconds < bestCatchable.catchSortSeconds) {
+              bestCatchable = eta;
             }
           }
         }
-        if (bestCatchableEta == null) return null;
+        if (bestCatchable == null) return null;
+        final bestCatchableEta = bestCatchable.minutes.clamp(0, 90);
         final wait = (bestCatchableEta - walkBeforeFirstTransit).clamp(0, 90);
         return FirstLegEtaMatch(
           walkMin: walkBeforeFirstTransit,

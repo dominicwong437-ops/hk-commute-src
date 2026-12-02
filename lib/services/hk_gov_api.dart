@@ -91,6 +91,27 @@ class HkGovApi {
     return future;
   }
 
+  static DateTime? _parseIsoTimestamp(dynamic raw) {
+    if (raw == null) return null;
+    final s = raw.toString().trim();
+    if (s.isEmpty) return null;
+    return DateTime.tryParse(
+      s.contains(' ') && !s.contains('T') ? s.replaceFirst(' ', 'T') : s,
+    );
+  }
+
+  static DateTime? _extractGeneratedTime(
+    Map<String, dynamic> decoded, [
+    Map<String, dynamic>? item,
+  ]) {
+    return _parseIsoTimestamp(decoded['data_generated_timestamp']) ??
+        _parseIsoTimestamp(decoded['generated_timestamp']) ??
+        (item != null
+            ? (_parseIsoTimestamp(item['data_timestamp']) ??
+                _parseIsoTimestamp(item['data_generated_timestamp']))
+            : null);
+  }
+
   /// Live KMB / LWB / Joint KMB+CTB ETA for exact stop + route + serviceType
   static Future<List<EtaEntry>> fetchKmbRouteStopEta({
     required String stopId,
@@ -114,7 +135,8 @@ class HkGovApi {
         if (resp.statusCode != 200) return [];
         final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
         final data = decoded['data'] as List<dynamic>? ?? [];
-        final now = DateTime.now();
+        final topGen = _extractGeneratedTime(decoded);
+        final nowFallback = DateTime.now();
         final etas = <EtaEntry>[];
         final seen = <String>{};
 
@@ -136,14 +158,19 @@ class HkGovApi {
           }
           final etaStr = m['eta']?.toString();
           if (etaStr == null || etaStr.isEmpty) continue;
-          final dt = DateTime.tryParse(etaStr);
+          final dt = _parseIsoTimestamp(etaStr);
           if (dt == null) continue;
-          final diffMin = dt.difference(now).inMinutes;
+          final refNow =
+              topGen ?? _extractGeneratedTime(decoded, m) ?? nowFallback;
+          final diffMin = dt.difference(refNow).inMinutes;
           if (diffMin >= 0 && diffMin <= 90) {
+            final rawSec = dt.difference(refNow).inSeconds;
+            final diffSec = rawSec < 0 ? 0 : rawSec;
             final rmk = (m['rmk_tc'] ?? '').toString();
             if (seen.add('$diffMin|$rmk')) {
               etas.add(EtaEntry(
                 minutes: diffMin,
+                secondsToArrival: diffSec,
                 remark: rmk,
                 operatorTag: operatorTag,
                 isLive: true,
@@ -184,7 +211,8 @@ class HkGovApi {
         if (resp.statusCode != 200) return [];
         final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
         final data = decoded['data'] as List<dynamic>? ?? [];
-        final now = DateTime.now();
+        final topGen = _extractGeneratedTime(decoded);
+        final nowFallback = DateTime.now();
         final etas = <EtaEntry>[];
         final seen = <String>{};
 
@@ -202,14 +230,19 @@ class HkGovApi {
           }
           final etaStr = m['eta']?.toString();
           if (etaStr == null || etaStr.isEmpty) continue;
-          final dt = DateTime.tryParse(etaStr);
+          final dt = _parseIsoTimestamp(etaStr);
           if (dt == null) continue;
-          final diffMin = dt.difference(now).inMinutes;
+          final refNow =
+              topGen ?? _extractGeneratedTime(decoded, m) ?? nowFallback;
+          final diffMin = dt.difference(refNow).inMinutes;
           if (diffMin >= 0 && diffMin <= 90) {
+            final rawSec = dt.difference(refNow).inSeconds;
+            final diffSec = rawSec < 0 ? 0 : rawSec;
             final rmk = (m['rmk_tc'] ?? '').toString();
             if (seen.add('$diffMin|$rmk')) {
               etas.add(EtaEntry(
                 minutes: diffMin,
+                secondsToArrival: diffSec,
                 remark: rmk,
                 operatorTag: operatorTag,
                 isLive: true,
@@ -423,6 +456,7 @@ class HkGovApi {
         if (resp.statusCode != 200) return [];
         final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
         final data = decoded['data'] as List<dynamic>? ?? [];
+        final topGen = _extractGeneratedTime(decoded);
         final etas = <EtaEntry>[];
 
         for (final seqBlock in data) {
@@ -433,8 +467,17 @@ class HkGovApi {
             final em = e as Map<String, dynamic>;
             final diff = int.tryParse((em['diff'] ?? '').toString());
             if (diff != null && diff >= 0 && diff <= 90) {
+              final etaDt = _parseIsoTimestamp(em['timestamp']);
+              int? diffSec;
+              if (etaDt != null) {
+                final refNow =
+                    topGen ?? _extractGeneratedTime(decoded, em) ?? DateTime.now();
+                final rawSec = etaDt.difference(refNow).inSeconds;
+                diffSec = rawSec < 0 ? 0 : rawSec;
+              }
               etas.add(EtaEntry(
                 minutes: diff,
+                secondsToArrival: diffSec,
                 remark: (em['remarks_tc'] ?? '').toString(),
                 isLive: true,
               ));
@@ -697,19 +740,41 @@ class HkGovApi {
             jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true))
                 as Map<String, dynamic>;
         final list = decoded['estimatedArrivals'] as List<dynamic>? ?? const [];
-        final nowHk = DateTime.now().toUtc().add(const Duration(hours: 8));
+        final genDt = _extractGeneratedTime(decoded);
+        final nowHk = genDt != null
+            ? (genDt.isUtc ? genDt.add(const Duration(hours: 8)) : genDt)
+            : DateTime.now().toUtc().add(const Duration(hours: 8));
+        final nowWallUtc = DateTime.utc(
+          nowHk.year,
+          nowHk.month,
+          nowHk.day,
+          nowHk.hour,
+          nowHk.minute,
+          nowHk.second,
+        );
         final out = <EtaEntry>[];
         for (final item in list) {
           if (item is! Map<String, dynamic>) continue;
           final rawTime = (item['estimatedArrivalTime']?.toString() ?? '').trim();
           if (rawTime.isEmpty) continue;
-          final dt = DateTime.tryParse(rawTime.replaceFirst(' ', 'T'));
+          final dt = _parseIsoTimestamp(rawTime);
           if (dt == null) continue;
-          final diffMin = dt.difference(nowHk).inSeconds ~/ 60;
+          final dtHk = dt.isUtc ? dt.add(const Duration(hours: 8)) : dt;
+          final dtWallUtc = DateTime.utc(
+            dtHk.year,
+            dtHk.month,
+            dtHk.day,
+            dtHk.hour,
+            dtHk.minute,
+            dtHk.second,
+          );
+          final diffSecRaw = dtWallUtc.difference(nowWallUtc).inSeconds;
+          final diffMin = diffSecRaw ~/ 60;
           if (diffMin < -1) continue;
           final rmk = item['departed']?.toString() == '0' ? '原定班次' : '';
           out.add(EtaEntry(
             minutes: diffMin < 0 ? 0 : diffMin,
+            secondsToArrival: diffSecRaw < 0 ? 0 : diffSecRaw,
             remark: rmk,
             operatorTag: '嶼巴',
           ));
@@ -1016,7 +1081,8 @@ class HkGovApi {
       final data = decoded['data'];
       if (data is! List) return null;
 
-      final now = nowOverride ?? DateTime.now();
+      final topGen = _extractGeneratedTime(decoded);
+      final nowFallback = nowOverride ?? topGen ?? DateTime.now();
       final bySeq = <int, List<EtaEntry>>{};
       final seenBySeq = <int, Set<String>>{};
 
@@ -1033,10 +1099,16 @@ class HkGovApi {
 
         final etaStr = item['eta']?.toString();
         if (etaStr == null || etaStr.isEmpty) continue;
-        final dt = DateTime.tryParse(etaStr);
+        final dt = _parseIsoTimestamp(etaStr);
         if (dt == null) continue;
-        final diffMin = dt.difference(now).inMinutes;
+        final refNow = nowOverride ??
+            topGen ??
+            _extractGeneratedTime(decoded, item) ??
+            nowFallback;
+        final diffMin = dt.difference(refNow).inMinutes;
         if (diffMin < 0 || diffMin > 90) continue;
+        final rawSec = dt.difference(refNow).inSeconds;
+        final diffSec = rawSec < 0 ? 0 : rawSec;
 
         final rmk = (item['rmk_tc'] ?? '').toString();
         final seen = seenBySeq.putIfAbsent(seq, () => <String>{});
@@ -1044,6 +1116,7 @@ class HkGovApi {
           bySeq.putIfAbsent(seq, () => <EtaEntry>[]).add(
             EtaEntry(
               minutes: diffMin,
+              secondsToArrival: diffSec,
               remark: rmk,
               isLive: true,
             ),
