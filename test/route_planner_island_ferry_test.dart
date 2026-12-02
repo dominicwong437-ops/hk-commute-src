@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/models/transit_models.dart';
-import '../lib/services/route_planner.dart';
-import '../lib/services/transit_database.dart';
-import '../lib/services/zone_service.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/services/route_planner.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:hk_transit_app/services/zone_service.dart';
 
 TransitPlace _place(String nameZh, double lat, double lng) => TransitPlace(
       id: nameZh,
