@@ -519,8 +519,9 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    // Walk 18m vs bus 2m at 360px scales bus up to >= 44px; FittedBox keeps "2 分鐘" visible inside the chip.
-    expect(find.text('2 分鐘'), findsOneWidget);
+    // Walk 18m vs bus 2m at 360px scales bus up to >= 44px; N969R won't fit at 1.3x -> shown below strip.
+    expect(find.text('城巴 N969R'), findsOneWidget);
+    expect(find.text('2 分鐘'), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 350));
     controller.dispose();

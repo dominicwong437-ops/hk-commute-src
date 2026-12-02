@@ -235,7 +235,7 @@ void main() {
     expect(tueAfterLast, isNot(contains('估算')));
   });
 
-  testWidgets('RouteOptionCard 360dp 3-ride itinerary (MTR + MTR + ferry) shows 分鐘 on every chip without overflow',
+  testWidgets('RouteOptionCard 360dp 3-ride itinerary (MTR + MTR + ferry) shows route labels without 分鐘 or overflow',
       (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -309,7 +309,10 @@ void main() {
     await tester.pump();
 
     expect(tester.takeException(), isNull);
-    expect(find.textContaining('19 分鐘'), findsNWidgets(2));
-    expect(find.textContaining('20 分鐘'), findsOneWidget);
+    expect(find.text('東鐵綫'), findsOneWidget);
+    expect(find.text('港島綫'), findsOneWidget);
+    expect(find.text('5號碼頭'), findsOneWidget);
+    expect(find.textContaining('19 分鐘'), findsNothing);
+    expect(find.textContaining('20 分鐘'), findsNothing);
   });
 }

@@ -291,70 +291,106 @@ class RouteLabel {
   /// Operator color/icon/short-label descriptor for left list badges and headers.
   /// Never returns a full long `orig-dest` route name as badge text.
   static RouteBadgeSpec badgeSpec(DbRoute r) {
-    switch (r.mode) {
+    return _badgeSpecFromFields(
+      mode: r.mode,
+      routeNo: r.routeNo,
+      gtfsId: r.gtfsId,
+      origZh: r.origZh,
+      destZh: r.destZh,
+      isKaito: isKaitoFerry(r),
+    );
+  }
+
+  /// Operator color/icon/short-label descriptor for a planner [RouteLeg].
+  /// Uses [dbRoute] when available so schedule-based kaito detection & pier
+  /// extraction match route list badges identically.
+  static RouteBadgeSpec badgeSpecForLeg(RouteLeg leg, {DbRoute? dbRoute}) {
+    if (dbRoute != null) return badgeSpec(dbRoute);
+    final gid = (leg.gtfsId ?? '').trim();
+    final isKaito = leg.mode == TransportMode.ferry &&
+        (gid.startsWith('kaito_') || _kaitoGtfsIds.contains(gid));
+    return _badgeSpecFromFields(
+      mode: leg.mode,
+      routeNo: leg.routeNo,
+      gtfsId: gid,
+      origZh: leg.fromName,
+      destZh: leg.toName,
+      isKaito: isKaito,
+    );
+  }
+
+  static RouteBadgeSpec _badgeSpecFromFields({
+    required TransportMode mode,
+    required String routeNo,
+    required String gtfsId,
+    required String origZh,
+    required String destZh,
+    required bool isKaito,
+  }) {
+    switch (mode) {
       case TransportMode.kmb:
       case TransportMode.kmbCtb:
         return RouteBadgeSpec(
-          text: r.routeNo,
-          operatorLabel: r.mode.label,
+          text: routeNo,
+          operatorLabel: mode.label,
           backgroundColor: OperatorColors.kmb,
           foregroundColor: OperatorColors.onKmb,
           hasUsableNumber: true,
         );
       case TransportMode.ctb:
         return RouteBadgeSpec(
-          text: r.routeNo,
-          operatorLabel: r.mode.label,
+          text: routeNo,
+          operatorLabel: mode.label,
           backgroundColor: OperatorColors.ctb,
           foregroundColor: OperatorColors.onCtb,
           hasUsableNumber: true,
         );
       case TransportMode.lwb:
         return RouteBadgeSpec(
-          text: r.routeNo,
-          operatorLabel: r.mode.label,
+          text: routeNo,
+          operatorLabel: mode.label,
           backgroundColor: OperatorColors.lwb,
           foregroundColor: OperatorColors.onLwb,
           hasUsableNumber: true,
         );
       case TransportMode.nlb:
         return RouteBadgeSpec(
-          text: r.routeNo,
-          operatorLabel: r.mode.label,
+          text: routeNo,
+          operatorLabel: mode.label,
           backgroundColor: OperatorColors.nlb,
           foregroundColor: OperatorColors.onNlb,
           hasUsableNumber: true,
         );
       case TransportMode.gmb:
         return RouteBadgeSpec(
-          text: r.routeNo,
-          operatorLabel: r.mode.label,
+          text: routeNo,
+          operatorLabel: mode.label,
           backgroundColor: OperatorColors.gmb,
           foregroundColor: OperatorColors.onGmb,
           hasUsableNumber: true,
         );
       case TransportMode.lrt:
         return RouteBadgeSpec(
-          text: r.routeNo,
-          operatorLabel: r.mode.label,
+          text: routeNo,
+          operatorLabel: mode.label,
           backgroundColor: AppTokens.mtrLineColor('LRT'),
           foregroundColor: AppTokens.mtrLineOnColor('LRT'),
           hasUsableNumber: true,
         );
       case TransportMode.mtrBus:
         return RouteBadgeSpec(
-          text: r.routeNo,
-          operatorLabel: r.mode.label,
+          text: routeNo,
+          operatorLabel: mode.label,
           backgroundColor: OperatorColors.mtrBrand,
           foregroundColor: OperatorColors.onMtrBrand,
           hasUsableNumber: true,
         );
       case TransportMode.mtr:
         return RouteBadgeSpec(
-          text: r.routeNo,
-          operatorLabel: r.mode.label,
-          backgroundColor: AppTokens.mtrLineColor(r.routeNo),
-          foregroundColor: AppTokens.mtrLineOnColor(r.routeNo),
+          text: routeNo,
+          operatorLabel: mode.label,
+          backgroundColor: AppTokens.mtrLineColor(routeNo),
+          foregroundColor: AppTokens.mtrLineOnColor(routeNo),
           icon: Icons.directions_subway,
           hasUsableNumber: false,
         );
@@ -368,7 +404,7 @@ class RouteLabel {
           hasUsableNumber: false,
         );
       case TransportMode.starFerry:
-        final pier = extractPierBadge(r.origZh);
+        final pier = extractPierBadge(origZh);
         return RouteBadgeSpec(
           text: pier ?? '天星',
           operatorLabel: '天星',
@@ -378,17 +414,17 @@ class RouteLabel {
           hasUsableNumber: false,
         );
       case TransportMode.ferry:
-        final gid = r.gtfsId.trim();
+        final gid = gtfsId.trim();
         final Color bg;
         final Color fg;
         final String opLabel;
         if (_discoveryBayGtfsIds.contains(gid) ||
-            r.origZh.contains('愉景灣') ||
-            r.destZh.contains('愉景灣')) {
+            origZh.contains('愉景灣') ||
+            destZh.contains('愉景灣')) {
           bg = OperatorColors.discoveryBayFerry;
           fg = OperatorColors.onDiscoveryBayFerry;
           opLabel = '愉景灣';
-        } else if (_hkkfGtfsIds.contains(gid) || r.routeNo.startsWith('KF')) {
+        } else if (_hkkfGtfsIds.contains(gid) || routeNo.startsWith('KF')) {
           bg = OperatorColors.hkkfFerry;
           fg = OperatorColors.onHkkfFerry;
           opLabel = '港九';
@@ -396,7 +432,7 @@ class RouteLabel {
           bg = OperatorColors.sunFerry;
           fg = OperatorColors.onSunFerry;
           opLabel = '新渡輪';
-        } else if (isKaitoFerry(r)) {
+        } else if (isKaito) {
           bg = OperatorColors.ferry;
           fg = OperatorColors.onFerry;
           opLabel = '街渡';
@@ -405,7 +441,7 @@ class RouteLabel {
           fg = OperatorColors.onFerry;
           opLabel = '渡輪';
         }
-        final pier = extractPierBadge(r.origZh);
+        final pier = extractPierBadge(origZh);
         return RouteBadgeSpec(
           text: pier ?? opLabel,
           operatorLabel: opLabel,

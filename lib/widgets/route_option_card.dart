@@ -5,6 +5,7 @@ import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import '../services/fare_calculator.dart';
 import '../services/ferry_fare_service.dart';
+import '../services/route_label.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
 import 'route_leg_timeline.dart';
@@ -273,7 +274,7 @@ class RouteOptionCard extends StatelessWidget {
 
   static String _shortMtrName(RouteLeg leg) {
     final disp = leg.routeDisplay.trim();
-    if (disp.endsWith('線') && disp.length > 2) {
+    if ((disp.endsWith('線') || disp.endsWith('綫')) && disp.length > 2) {
       return disp.substring(0, disp.length - 1);
     }
     return disp.isNotEmpty ? disp : leg.routeNo;
@@ -953,30 +954,42 @@ class RouteOptionCard extends StatelessWidget {
       height: 1.0,
     );
 
-    final String baseLabel;
-    String? shortBase;
+    String primaryText;
+    String? richSuffix;
+    String? shortFallback;
+    String belowLabel;
+
     if (leg.mode == TransportMode.mtr) {
-      baseLabel = leg.routeDisplay.isNotEmpty ? leg.routeDisplay : leg.routeNo;
-      shortBase = _shortMtrName(leg);
+      primaryText = leg.routeDisplay.isNotEmpty ? leg.routeDisplay : leg.routeNo;
+      final shortened = _shortMtrName(leg);
+      if (shortened != primaryText) shortFallback = shortened;
+      belowLabel = primaryText;
     } else if (leg.mode == TransportMode.ferry ||
         leg.mode == TransportMode.starFerry) {
-      baseLabel = shortFerryLineName(leg);
+      DbRoute? dbRoute;
+      if (leg.routeIdx != null &&
+          TransitDatabase.instance.isLoaded &&
+          leg.routeIdx! >= 0 &&
+          leg.routeIdx! < TransitDatabase.instance.routes.length) {
+        dbRoute = TransitDatabase.instance.routes[leg.routeIdx!];
+      }
+      final badge = RouteLabel.badgeSpecForLeg(leg, dbRoute: dbRoute);
+      primaryText = badge.text;
+      if (badge.operatorLabel != badge.text) {
+        shortFallback = badge.operatorLabel;
+      }
+      belowLabel = badge.text;
     } else {
-      baseLabel = leg.routeNo;
+      final numLabel =
+          (leg.mode == TransportMode.tram && leg.routeNo.contains('-'))
+              ? '電車'
+              : leg.routeNo;
+      primaryText = numLabel;
+      belowLabel = numLabel == '電車' ? '電車' : '${leg.mode.label} $numLabel';
+      if (isDirectSingle) {
+        richSuffix = ' ${leg.mode.label} · 直達';
+      }
     }
-
-    final primaryText = '$baseLabel $minutes 分鐘';
-    final shortFallback = (shortBase != null && shortBase != baseLabel)
-        ? '$shortBase $minutes 分鐘'
-        : '$minutes 分鐘';
-    final belowLabel = primaryText;
-    final String? richSuffix =
-        (isDirectSingle &&
-                leg.mode != TransportMode.mtr &&
-                leg.mode != TransportMode.ferry &&
-                leg.mode != TransportMode.starFerry)
-            ? ' ${leg.mode.label} · 直達'
-            : null;
 
     final avail = segWidth - 10;
     Widget inner = const SizedBox.shrink();
@@ -1021,7 +1034,7 @@ class RouteOptionCard extends StatelessWidget {
         }
       }
 
-      if (!fitted) {
+      if (!fitted && shortFallback != null) {
         final shortSpan = TextSpan(text: shortFallback, style: primaryStyle);
         if (measureSpan(shortSpan) <= segWidth - 4) {
           inner = Center(
@@ -1030,20 +1043,6 @@ class RouteOptionCard extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               style: primaryStyle,
-            ),
-          );
-          fitted = true;
-        } else if (segWidth >= 40) {
-          inner = Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                shortFallback,
-                maxLines: 1,
-                softWrap: false,
-                style: primaryStyle,
-              ),
             ),
           );
           fitted = true;
