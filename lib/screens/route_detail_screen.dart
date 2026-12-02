@@ -562,96 +562,98 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       onPointerDown: (_) => _onUserInteraction(),
       child: Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Builder(builder: (_) {
-                  final badge = RouteLabel.badgeSpec(r);
-                  final pillText = badge.hasUsableNumber
-                      ? '${r.mode.label} ${badge.text}'
-                      : (r.mode == TransportMode.mtr
-                          ? db.routeDisplayName(r)
-                          : badge.text);
-                  return ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 120),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: badge.backgroundColor,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (badge.icon != null) ...[
-                            Icon(
-                              badge.icon,
-                              size: 12,
-                              color: badge.foregroundColor,
-                            ),
-                            const SizedBox(width: 3),
-                          ],
-                          Flexible(
-                            child: Text(
-                              pillText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
+        titleSpacing: 0,
+        title: Builder(builder: (context) {
+          final termini = RouteLabel.shortRouteTermini(r, compactList: true);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Builder(builder: (_) {
+                    final badge = RouteLabel.badgeSpec(r);
+                    final pillText = badge.hasUsableNumber
+                        ? '${r.mode.label} ${badge.text}'
+                        : (r.mode == TransportMode.mtr
+                            ? db.routeDisplayName(r)
+                            : badge.text);
+                    return ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badge.backgroundColor,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (badge.icon != null) ...[
+                              Icon(
+                                badge.icon,
+                                size: 12,
                                 color: badge.foregroundColor,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
+                              ),
+                              const SizedBox(width: 3),
+                            ],
+                            Flexible(
+                              child: Text(
+                                pillText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: badge.foregroundColor,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                }),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: r.isCircular
-                      ? Text.rich(
-                          TextSpan(
+                    );
+                  }),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: r.isCircular
+                        ? Text.rich(
+                            key: const ValueKey('route_detail_header_title'),
+                            TextSpan(
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              children: [
+                                TextSpan(text: termini.shortOrig),
+                                const WidgetSpan(
+                                  alignment: PlaceholderAlignment.middle,
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(horizontal: 4),
+                                    child: Icon(Icons.loop, size: 15),
+                                  ),
+                                ),
+                                TextSpan(text: termini.shortDest),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          )
+                        : Text(
+                            '往 ${termini.shortDest}',
+                            key: const ValueKey('route_detail_header_title'),
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
                             ),
-                            children: [
-                              TextSpan(
-                                text: PlaceNames.instance.display(r.origZh),
-                              ),
-                              const WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 4),
-                                  child: Icon(Icons.loop, size: 15),
-                                ),
-                              ),
-                              TextSpan(
-                                text: PlaceNames.instance.display(r.destZh),
-                              ),
-                            ],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        )
-                      : Text(
-                          '${PlaceNames.instance.display(r.origZh)} → ${PlaceNames.instance.display(r.destZh)}',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                ),
-              ],
-            ),
+                  ),
+                ],
+              ),
             Row(
               children: [
                 Container(
@@ -666,6 +668,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 Expanded(
                   child: Text(
                     headerStatus,
+                    key: const ValueKey('route_detail_header_status'),
                     style: TextStyle(
                       fontSize: 12,
                       color: colorScheme.onSurfaceVariant,
@@ -677,7 +680,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ],
             ),
           ],
-        ),
+        );
+        }),
         actions: [
           IconButton(
             tooltip: isFav ? '取消收藏路線' : '收藏此路線',

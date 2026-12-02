@@ -57,6 +57,12 @@ class RouteLabel {
   ];
 
   static const List<String> _busCompactSuffixes = [
+    '公共小型巴士(專綫)服務總站',
+    '公共小型巴士(專線)服務總站',
+    '公共小型巴士總站',
+    '專綫小巴總站',
+    '專線小巴總站',
+    '小巴總站',
     '公共運輸交匯處',
     '巴士總站',
   ];

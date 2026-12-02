@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/route_detail_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/route_label.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -159,5 +161,73 @@ void main() {
     expect(jointOpp.opCode, jointSample.opCode);
     expect(jointOpp.routeNo, jointSample.routeNo);
     expect(jointOpp.bound, isNot(jointSample.bound));
+  });
+
+  testWidgets('RouteDetailScreen 360dp header title has no ellipsis for ferry/kaito, 37M, and 258D and keeps day note', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.runAsync(() async {
+      await TransitDatabase.instance.ensureLoaded();
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+    });
+
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final db = TransitDatabase.instance;
+    final kaito = db.routes.firstWhere(
+      (r) => r.mode == TransportMode.ferry && r.destZh.contains('蒲台'),
+    );
+    final ferryCc = db.routes.firstWhere(
+      (r) => r.mode == TransportMode.ferry && r.origZh.contains('中環五') && r.destZh.contains('長洲'),
+    );
+    final bus37m = db.routes.firstWhere(
+      (r) => r.routeNo == '37M' && r.isCircular,
+    );
+    final bus258d = db.routes.firstWhere(
+      (r) => r.routeNo == '258D',
+    );
+
+    for (final r in [kaito, ferryCc, bus37m, bus258d]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RouteDetailScreen(
+            key: ValueKey(r.idx),
+            route: r,
+            onPickPlaceForPlanner: (_, _) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'No overflow/exception for ${r.routeNo}');
+
+      final titleFinder = find.byKey(const ValueKey('route_detail_header_title'));
+      expect(titleFinder, findsOneWidget);
+      final rp = tester.renderObject<RenderParagraph>(titleFinder);
+      expect(
+        rp.didExceedMaxLines,
+        isFalse,
+        reason: 'Header title truncated at 360dp for ${r.routeNo} (${r.origZh} -> ${r.destZh}): "${rp.text.toPlainText()}"',
+      );
+
+      if (r.isCircular) {
+        expect(
+          find.descendant(of: titleFinder, matching: find.byIcon(Icons.loop)),
+          findsOneWidget,
+        );
+      }
+
+      final expectedDayNote = RouteLabel.routeDayNote(r);
+      if (expectedDayNote != null) {
+        final statusText = tester.widget<Text>(
+          find.byKey(const ValueKey('route_detail_header_status')),
+        );
+        expect(statusText.data, contains(expectedDayNote));
+      }
+    }
   });
 }
