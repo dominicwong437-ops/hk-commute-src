@@ -1052,4 +1052,150 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     ph.ctrl.dispose();
   });
+
+  testWidgets('15) Item B: Pure tag recomputation across displayed options when switching seat class or boat type on real-DB 沙田 -> 長洲', (tester) async {
+    await tester.runAsync(() async {
+      await TransitDatabase.instance.ensureLoaded();
+      await ZoneService.instance.load();
+      await FerryFareService.instance.ensureLoaded();
+    });
+    addTearDown(() => TransitDatabase.clockOverrideForTesting = null);
+
+    const shaTin = TransitPlace(
+      id: 'st',
+      nameZh: '沙田站',
+      nameEn: 'Sha Tin Station',
+      category: PlaceCategory.mtr,
+      subtitle: '',
+      lat: 22.38315,
+      lng: 114.18758,
+    );
+    const cheungChau = TransitPlace(
+      id: 'cc',
+      nameZh: '長洲',
+      nameEn: 'Cheung Chau',
+      category: PlaceCategory.landmark,
+      subtitle: '',
+      lat: 22.20963,
+      lng: 114.02919,
+    );
+
+    // Wed 09:20: Sha Tin -> Cheung Chau ferry option has:
+    // Ordinary = 118m ($33.8), Deluxe = 118m ($43.2), Fast = 128m ($50.0)
+    TransitDatabase.clockOverrideForTesting = () => DateTime(2026, 12, 2, 9, 20);
+    final realOpts = await tester.runAsync(
+      () => RoutePlanner.planRoutes(shaTin, cheungChau, fetchLiveEta: false),
+    );
+    expect(realOpts, isNotEmpty);
+    final ferryOpt = realOpts!.first;
+    final ferryLeg = ferryOpt.legs.firstWhere((l) => l.mode == TransportMode.ferry);
+
+    // Add a competing alternative card (120m, $40.0):
+    // - While Ordinary (118m, $33.8) selected: ferryOpt wins 最快 & 最平; alt gets neither.
+    // - Switch to Deluxe (118m, $43.2): same sailing -> ferryOpt keeps 最快, loses 最平; alt gains 最平!
+    // - Switch to Fast (128m, $50.0): ferryOpt loses 最快 & 最平; alt gains BOTH 最快 (120 < 128) & 最平 (40 < 50)!
+    // - Switch back to Ordinary: ferryOpt regains both 最快 & 最平; alt loses both!
+    final altOpt = RouteOption(
+      id: 'alt_competing',
+      title: '替代方案',
+      totalTimeMin: 120,
+      originalAdultFare: 40.0,
+      discountedAdultFare: 40.0,
+      legs: [
+        RouteLeg(
+          mode: TransportMode.kmb,
+          routeNo: '988',
+          routeDisplay: '九巴 988',
+          fromName: '沙田',
+          toName: '長洲',
+          stopsCount: 10,
+          durationMin: 120,
+          rideMin: 120,
+          adultFare: 40.0,
+          note: '',
+        ),
+      ],
+    );
+
+    final ctrl = PlannerController();
+    ctrl.sortBy = 'less_walk';
+    ctrl.routes = [ferryOpt, altOpt];
+    ctrl.recomputeRouteOrder();
+    final visible = ctrl.getFilteredSortedRoutes();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: ctrl,
+              builder: (_, __) => Column(
+                children: [
+                  for (final opt in visible)
+                    Builder(builder: (_) {
+                      final b = ctrl.cardTagBadges(opt, visible);
+                      return RouteOptionCard(
+                        route: opt,
+                        controller: ctrl,
+                        isPrimary: opt.id == visible.first.id,
+                        isCheapest: b.isCheapest,
+                        isFastest: b.isFastest,
+                        onRefreshLiveEta: () {},
+                        onPickPlaceForPlanner: (_, __) {},
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    Finder badgesOnCard(String id, String tag) => find.descendant(
+          of: find.byKey(ValueKey(id)),
+          matching: find.text(tag),
+        );
+
+    // 1) Initial Ordinary (118m, $33.8) + same-departure caption + selected indicator
+    expect(ctrl.ferryClassForLeg(ferryOpt.id, ferryLeg), 'Ordinary');
+    expect(badgesOnCard(ferryOpt.id, '最快'), findsOneWidget);
+    expect(badgesOnCard(ferryOpt.id, '最平'), findsOneWidget);
+    expect(badgesOnCard(altOpt.id, '最快'), findsNothing);
+    expect(badgesOnCard(altOpt.id, '最平'), findsNothing);
+    expect(find.textContaining('普通渡輪（普通／豪華位同船） · 下一班 10:15'), findsOneWidget);
+    expect(find.textContaining('普通位・平日'), findsOneWidget);
+
+    // 2) Switch seat class Ordinary -> Deluxe (same 10:15 sailing, 118m, $43.2)
+    await tester.tap(find.text('豪華位'));
+    await tester.pump();
+    expect(badgesOnCard(ferryOpt.id, '最快'), findsOneWidget); // tie on sailing time keeps 最快
+    expect(badgesOnCard(ferryOpt.id, '最平'), findsNothing); // $43.2 > $40.0 removes 最平
+    expect(badgesOnCard(altOpt.id, '最快'), findsNothing);
+    expect(badgesOnCard(altOpt.id, '最平'), findsOneWidget); // alt becomes cheapest ($40.0 < $43.2)
+    expect(find.textContaining('普通渡輪（與普通位同船） · 下一班 10:15'), findsOneWidget);
+    expect(find.textContaining('豪華位・平日'), findsOneWidget);
+
+    // 3) Switch boat type Deluxe -> Fast (later 10:45 sailing, 128m, $50.0)
+    await tester.tap(find.text('快船'));
+    await tester.pump();
+    expect(badgesOnCard(ferryOpt.id, '最快'), findsNothing); // 128m > 120m
+    expect(badgesOnCard(ferryOpt.id, '最平'), findsNothing); // $50.0 > $40.0
+    expect(badgesOnCard(altOpt.id, '最快'), findsOneWidget); // alt wins 最快 against Fast (120 < 128)
+    expect(badgesOnCard(altOpt.id, '最平'), findsOneWidget);
+    expect(find.textContaining('高速船 · 下一班 10:45'), findsOneWidget);
+    expect(find.textContaining('快船・平日'), findsOneWidget);
+
+    // 4) Switch back Fast -> Ordinary (118m, $33.8) -> tags & caption restore cleanly
+    await tester.tap(find.text('普通位'));
+    await tester.pump();
+    expect(badgesOnCard(ferryOpt.id, '最快'), findsOneWidget);
+    expect(badgesOnCard(ferryOpt.id, '最平'), findsOneWidget);
+    expect(badgesOnCard(altOpt.id, '最快'), findsNothing);
+    expect(badgesOnCard(altOpt.id, '最平'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 350));
+    ctrl.dispose();
+  });
 }

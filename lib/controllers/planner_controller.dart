@@ -1245,20 +1245,15 @@ class PlannerController extends ChangeNotifier {
   }
 
   /// Evaluates `最快` / `最平` badges for the currently displayed card [route]
-  /// within [visibleRoutes].
-  /// - `最快`: decided solely by minimum door-to-door total journey time across
-  ///   all displayed options (and their selectable classes); all tied minimum
-  ///   options are tagged.
-  /// - `最平`: decided solely by minimum actual total fare across displayed
-  ///   known-fare options (excluding `hasUnknownFare`); all tied minimum options
-  ///   are tagged.
+  /// within [visibleRoutes] purely from each option's currently selected
+  /// variant (plus [route]'s own selectable card variants); zero stored state.
   ({bool isFastest, bool isCheapest}) cardTagBadges(
     RouteOption route,
     List<RouteOption> visibleRoutes,
   ) {
     if (visibleRoutes.isEmpty) return (isFastest: false, isCheapest: false);
 
-    int bestTimeForOption(RouteOption opt) {
+    int ownBestTime(RouteOption opt) {
       var best = effectiveTimeMin(opt);
       final base = opt.effectiveTotalTimeMin(
         includeLiveWait: customDepartureHk == null,
@@ -1279,7 +1274,7 @@ class PlannerController extends ChangeNotifier {
       return best;
     }
 
-    double? bestFareForOption(RouteOption opt) {
+    double? ownBestFare(RouteOption opt) {
       if (opt.hasUnknownFare) return null;
       var best = fareFor(opt);
       for (final leg in opt.legs) {
@@ -1301,24 +1296,38 @@ class PlannerController extends ChangeNotifier {
       return best.isFinite ? best : null;
     }
 
-    double? minFare;
+    double? selectedMinFare;
     for (final opt in visibleRoutes) {
-      final f = bestFareForOption(opt);
-      if (f == null) continue;
-      if (minFare == null || f < minFare) minFare = f;
+      if (opt.hasUnknownFare) continue;
+      final f = fareFor(opt);
+      if (!f.isFinite) continue;
+      if (selectedMinFare == null || f < selectedMinFare) {
+        selectedMinFare = f;
+      }
     }
+    final ownMinFare = ownBestFare(route);
+    final effectiveMinFare = (selectedMinFare != null && ownMinFare != null)
+        ? (ownMinFare < selectedMinFare ? ownMinFare : selectedMinFare)
+        : (selectedMinFare ?? ownMinFare);
     final currentFare = fareFor(route);
-    final bool isCheapest = minFare != null &&
+    final bool isCheapest = effectiveMinFare != null &&
         !route.hasUnknownFare &&
-        (currentFare - minFare).abs() < 0.05;
+        (currentFare - effectiveMinFare).abs() < 0.05;
 
-    int? minTime;
+    int? selectedMinTime;
     for (final opt in visibleRoutes) {
-      final t = bestTimeForOption(opt);
-      if (minTime == null || t < minTime) minTime = t;
+      final t = effectiveTimeMin(opt);
+      if (selectedMinTime == null || t < selectedMinTime) {
+        selectedMinTime = t;
+      }
     }
+    final ownMinTime = ownBestTime(route);
+    final effectiveMinTime =
+        selectedMinTime != null && ownMinTime < selectedMinTime
+            ? ownMinTime
+            : (selectedMinTime ?? ownMinTime);
     final currentTime = effectiveTimeMin(route);
-    final bool isFastest = minTime != null && currentTime == minTime;
+    final bool isFastest = currentTime == effectiveMinTime;
 
     return (isFastest: isFastest, isCheapest: isCheapest);
   }
