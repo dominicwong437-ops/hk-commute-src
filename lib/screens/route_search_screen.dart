@@ -1072,6 +1072,12 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         final termini = RouteLabel.shortRouteTermini(r, compactList: true);
         final origDisp = termini.shortOrig;
         final destDisp = termini.shortDest;
+        final ferryDayNote = isFerry ? RouteLabel.routeDayNote(r) : null;
+        final subtitleParts = <String>[
+          if (entry.nearestMeters != null)
+            _formatNearestStopDistance(entry.nearestMeters!),
+          if (ferryDayNote != null) ferryDayNote,
+        ];
         Widget buildTagChip(String label) => Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
@@ -1261,13 +1267,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                               ],
                             ],
                           ),
-                        final ferryDayNote =
-                            isFerry ? RouteLabel.routeDayNote(r) : null;
-                        final subtitleParts = <String>[
-                          if (entry.nearestMeters != null)
-                            _formatNearestStopDistance(entry.nearestMeters!),
-                          if (ferryDayNote != null) ferryDayNote,
-                        ];
                         if (subtitleParts.isNotEmpty) ...[
                           const SizedBox(height: 2),
                           Text(
