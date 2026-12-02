@@ -119,10 +119,11 @@ def _schedules_from_freq(
     *,
     merge_gap_min: int = 45,
     include_headway: bool = True,
-) -> list[list[int]]:
+) -> list[list[Any]]:
     if not isinstance(freq, dict):
         return []
-    by_interval: dict[tuple[int, int, int], int | None] = {}
+    freq_by_mask: dict[int, list[tuple[int, int, int | None]]] = {}
+    explicit_by_mask: dict[int, list[int]] = {}
     for svc_id in sorted(freq.keys(), key=str):
         windows = freq[svc_id]
         if not isinstance(windows, dict) or not windows:
@@ -133,7 +134,6 @@ def _schedules_from_freq(
         day_mask = _day_mask_from_service(days)
         if day_mask == 0:
             continue
-        segs: list[tuple[int, int, int | None]] = []
         for start_str, val in windows.items():
             st = _parse_hhmm(start_str)
             if st is None:
@@ -147,33 +147,65 @@ def _schedules_from_freq(
                     en += 1440
                 if include_headway and len(val) >= 2:
                     hw_min = _parse_headway_min(val[1])
+                if include_headway and hw_min is None and en == st:
+                    explicit_by_mask.setdefault(day_mask, []).append(st)
+                else:
+                    freq_by_mask.setdefault(day_mask, []).append((st, en, hw_min))
+            elif include_headway:
+                explicit_by_mask.setdefault(day_mask, []).append(st)
             else:
-                en = st + 20
-            segs.append((st, en, hw_min))
-        if not segs:
-            continue
-        segs.sort(key=lambda s: (s[0], s[1]))
+                freq_by_mask.setdefault(day_mask, []).append((st, st + 20, None))
+
+    out: list[list[Any]] = []
+    all_masks = sorted(set(freq_by_mask.keys()) | set(explicit_by_mask.keys()))
+    for dm in all_masks:
+        segs = sorted(set(freq_by_mask.get(dm, ())), key=lambda s: (s[0], s[1]))
         merged: list[list[Any]] = []
         for st, en, hw_min in segs:
-            if merged and st <= merged[-1][1] + merge_gap_min:
-                if en > merged[-1][1]:
-                    merged[-1][1] = en
-                if hw_min is not None:
-                    prev_hw = merged[-1][2]
-                    merged[-1][2] = hw_min if prev_hw is None else min(prev_hw, hw_min)
-            else:
+            if not merged:
                 merged.append([st, en, hw_min])
+                continue
+            prev = merged[-1]
+            if not include_headway:
+                if st <= prev[1] + merge_gap_min:
+                    if en > prev[1]:
+                        prev[1] = en
+                else:
+                    merged.append([st, en, None])
+            else:
+                # Preserve distinct headway bands and positive gaps; only merge
+                # abutting/overlapping intervals with the exact same headway.
+                if hw_min is not None and prev[2] == hw_min and st <= prev[1]:
+                    if en > prev[1]:
+                        prev[1] = en
+                elif hw_min is None and prev[2] is None and st <= prev[1] + merge_gap_min:
+                    if en > prev[1]:
+                        prev[1] = en
+                else:
+                    merged.append([st, en, hw_min])
         for st, en, hw_min in merged:
-            tup = (day_mask, st, en)
-            prev = by_interval.get(tup)
-            if tup not in by_interval:
-                by_interval[tup] = hw_min
-            elif hw_min is not None:
-                by_interval[tup] = hw_min if prev is None else min(prev, hw_min)
-    out = [
-        [dm, st, en, hw] if (include_headway and hw is not None) else [dm, st, en]
-        for (dm, st, en), hw in sorted(by_interval.items())
-    ]
+            if include_headway and hw_min is not None:
+                out.append([dm, st, en, hw_min])
+            else:
+                out.append([dm, st, en])
+
+        deps = sorted(set(explicit_by_mask.get(dm, ())))
+        if deps:
+            clusters: list[list[int]] = []
+            for d in deps:
+                if not clusters or d - clusters[-1][-1] > 60:
+                    clusters.append([d])
+                else:
+                    clusters[-1].append(d)
+            for cl in clusters:
+                if len(cl) == 1:
+                    out.append([dm, cl[0], cl[0], None, cl])
+                else:
+                    gaps = [cl[i + 1] - cl[i] for i in range(len(cl) - 1)]
+                    avg_hw = max(1, round(sum(gaps) / len(gaps)))
+                    out.append([dm, cl[0], cl[-1], avg_hw, cl])
+
+    out.sort(key=lambda iv: (iv[0], iv[1], iv[2]))
     return out
 
 

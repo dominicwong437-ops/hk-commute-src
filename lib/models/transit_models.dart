@@ -978,19 +978,67 @@ class DbRoute {
     return (mask & (1 << dayBit)) != 0;
   }
 
-  /// Whether any interval matching [hkTime]'s date (holiday-aware) carries
-  /// an explicit departures list at `iv[4]`.
+  /// Whether [hkTime] should resolve against an explicit departures list
+  /// (`iv[4]`) rather than frequency-band headways.
+  ///
+  /// For mixed-mode routes that have both fixed-time trips and frequency bands
+  /// on the same day, an active or sooner-upcoming frequency band takes precedence
+  /// over an already-departed or later fixed trip.
   bool hasExplicitDeparturesAt(DateTime hkTime, Set<String> holidays) {
     if (schedules.isEmpty) return false;
     final dayBit = _dayBitForDate(hkTime, holidays);
+    final prevDayBit =
+        _dayBitForDate(hkTime.subtract(const Duration(days: 1)), holidays);
+    final curMin = hkTime.hour * 60 + hkTime.minute;
+
+    final explicitIvs = <List<dynamic>>[];
+    final freqOnlyIvs = <List<dynamic>>[];
     for (final iv in schedules) {
-      if (iv.length >= 5 &&
-          iv[4] is List &&
-          ((iv[0] as num).toInt() & (1 << dayBit)) != 0) {
-        return true;
+      if (iv.length < 3) continue;
+      final mask = (iv[0] as num).toInt();
+      final endM = (iv[2] as num).toInt();
+      final matchesToday = (mask & (1 << dayBit)) != 0;
+      final matchesPrevOvernight =
+          endM >= 1440 && (mask & (1 << prevDayBit)) != 0 && curMin <= endM - 1440;
+      if (!matchesToday && !matchesPrevOvernight) continue;
+      if (iv.length >= 5 && iv[4] is List) {
+        explicitIvs.add(iv);
+      } else {
+        freqOnlyIvs.add(iv);
       }
     }
-    return false;
+    if (explicitIvs.isEmpty) return false;
+    if (freqOnlyIvs.isEmpty) return true;
+
+    int? nextFreqStart;
+    for (final iv in freqOnlyIvs) {
+      final mask = (iv[0] as num).toInt();
+      final sM = (iv[1] as num).toInt();
+      final eM = (iv[2] as num).toInt();
+      if ((mask & (1 << dayBit)) != 0) {
+        if (curMin >= sM && curMin <= eM) return false;
+        if (sM > curMin && (nextFreqStart == null || sM < nextFreqStart)) {
+          nextFreqStart = sM;
+        }
+      }
+      if (eM >= 1440 &&
+          (mask & (1 << prevDayBit)) != 0 &&
+          curMin <= eM - 1440) {
+        return false;
+      }
+    }
+
+    for (final iv in explicitIvs) {
+      final mask = (iv[0] as num).toInt();
+      if ((mask & (1 << dayBit)) == 0) continue;
+      final sM = (iv[1] as num).toInt();
+      final eM = (iv[2] as num).toInt();
+      if (curMin >= sM - 15 && curMin <= eM + 25) return true;
+    }
+
+    final nextDep = nextDepartureMin(hkTime, holidays);
+    return nextDep != null &&
+        (nextFreqStart == null || nextDep < nextFreqStart);
   }
 
   /// Next departure minute (`>= curMin`) from `schedules` intervals matching

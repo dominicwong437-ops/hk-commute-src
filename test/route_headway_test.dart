@@ -388,28 +388,67 @@ void main() {
     final sun10 = DateTime(2026, 12, 6, 10, 0); // between Sun [360..520] and [730..1425]
     final sun16 = DateTime(2026, 12, 6, 16, 0);
 
-    // Outbound 170: weekday 20m, Sat 18m, Sun 10:00 between intervals -> 下時段 12:10–23:45 約 20 分鐘一班 (no 估算)
-    expect(out170.headwayOrEstimatedDisplay(wed08, db.holidays), '約 20 分鐘一班');
-    expect(out170.headwayOrEstimatedDisplay(wed16, db.holidays), '約 20 分鐘一班');
-    expect(out170.headwayOrEstimatedDisplay(sat10, db.holidays), '約 18 分鐘一班');
+    // Outbound 170: weekday 08:00 = 07:30-15:00 30m, 16:00 = 15:00-17:05 25m, Sat 10:00 = 09:40-10:30 25m,
+    // Sun 10:00 between intervals -> 下時段 12:10–12:35 約 25 分鐘一班 (no 估算)
+    expect(
+      out170.headwayOrEstimatedDisplay(wed08, db.holidays),
+      '07:30–15:00 約 30 分鐘一班',
+    );
+    expect(
+      out170.headwayOrEstimatedDisplay(wed16, db.holidays),
+      '15:00–17:05 約 25 分鐘一班',
+    );
+    expect(
+      out170.headwayOrEstimatedDisplay(sat10, db.holidays),
+      '09:40–10:30 約 25 分鐘一班',
+    );
     expect(
       out170.headwayOrEstimatedDisplay(sun10, db.holidays),
-      '下時段 12:10–23:45 約 20 分鐘一班',
+      '下時段 12:10–12:35 約 25 分鐘一班',
     );
     expect(
       out170.headwayOrEstimatedDisplay(sun16, db.holidays),
-      '12:10–23:45 約 20 分鐘一班',
+      '12:35–17:35 約 20 分鐘一班',
     );
     expect(out170.statusAndScheduleBanner(sun10, db.holidays), isNot(contains('估算')));
 
-    // Inbound 170: Sun 10:00 is in first window (06:00–15:40 約 20 分鐘一班), Sun 16:00 between -> 下時段 18:50–23:45 約 15 分鐘一班
+    // Inbound 170: Sun 10:00 in 07:40–10:20 約 20 分鐘一班; Sun 16:00 between -> 下時段 18:50–19:10 約 20 分鐘一班
     expect(
       in170.headwayOrEstimatedDisplay(sun10, db.holidays),
-      '06:00–15:40 約 20 分鐘一班',
+      '07:40–10:20 約 20 分鐘一班',
     );
     expect(
       in170.headwayOrEstimatedDisplay(sun16, db.holidays),
-      '下時段 18:50–23:45 約 15 分鐘一班',
+      '下時段 18:50–19:10 約 20 分鐘一班',
+    );
+
+    // KMB 39M preserves distinct time-of-day headway bands (never collapsed to all-day 5m)
+    final r39m = db.routes.firstWhere(
+      (r) => r.opCode == 0 && r.routeNo == '39M' && r.serviceType == '1',
+    );
+    expect(
+      r39m.headwayOrEstimatedDisplay(DateTime(2026, 12, 2, 7, 2), db.holidays),
+      '07:00–07:05 約 5 分鐘一班',
+    );
+    expect(
+      r39m.headwayOrEstimatedDisplay(DateTime(2026, 12, 2, 10, 0), db.holidays),
+      '09:29–13:05 約 12 分鐘一班',
+    );
+    expect(
+      r39m.headwayOrEstimatedDisplay(DateTime(2026, 12, 2, 23, 30), db.holidays),
+      '23:20–00:40 約 20 分鐘一班',
+    );
+
+    // Mixed explicit + frequency route (e.g. KMB 11C Sun 05:30 fixed + 05:50+ freq)
+    final mixed = _routeWithSchedules([
+      [1, 330, 330, null, [330]],
+      [1, 350, 560, 30],
+    ]);
+    expect(mixed.hasExplicitDeparturesAt(DateTime(2026, 12, 6, 5, 20), db.holidays), isTrue);
+    expect(mixed.hasExplicitDeparturesAt(DateTime(2026, 12, 6, 8, 0), db.holidays), isFalse);
+    expect(
+      mixed.statusAndScheduleBanner(DateTime(2026, 12, 6, 8, 0), db.holidays),
+      '服務中 · 05:30–09:20 · 05:50–09:20 約 30 分鐘一班',
     );
 
     // Verify RoutePlanner leg headwayHint on 170 uses real intervals cleanly
@@ -445,7 +484,7 @@ void main() {
     final sat170Leg = optsSat!
         .expand((o) => o.legs)
         .firstWhere((l) => l.routeNo == '170');
-    expect(sat170Leg.headwayHint, '約 18 分鐘一班');
+    expect(sat170Leg.headwayHint, '09:40–10:30 約 25 分鐘一班');
 
     final optsSun16 = await tester.runAsync(
       () => RoutePlanner.planRoutes(
@@ -458,7 +497,7 @@ void main() {
     final sun170Leg = optsSun16!
         .expand((o) => o.legs)
         .firstWhere((l) => l.routeNo == '170');
-    expect(sun170Leg.headwayHint, '12:10–23:45 約 20 分鐘一班');
+    expect(sun170Leg.headwayHint, '12:35–17:35 約 20 分鐘一班');
 
     // Verify RouteDetailScreen injectable clock renders exact status banner
     await tester.pumpWidget(
@@ -474,7 +513,7 @@ void main() {
       find.byKey(const ValueKey('route_detail_header_status')),
       findsOneWidget,
     );
-    expect(find.textContaining('約 18 分鐘一班'), findsOneWidget);
+    expect(find.textContaining('09:40–10:30 約 25 分鐘一班'), findsOneWidget);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -485,7 +524,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.textContaining('下時段 12:10–23:45 約 20 分鐘一班'), findsOneWidget);
+    expect(find.textContaining('下時段 12:10–12:35 約 25 分鐘一班'), findsOneWidget);
 
     // Verify RouteSearchTab header card updates via TransitDatabase.clockOverrideForTesting
     addTearDown(() => TransitDatabase.clockOverrideForTesting = null);
@@ -507,6 +546,6 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('170').first);
     await tester.pump();
-    expect(find.textContaining('12:10–23:45 約 20 分鐘一班'), findsOneWidget);
+    expect(find.textContaining('12:35–17:35 約 20 分鐘一班'), findsOneWidget);
   });
 }

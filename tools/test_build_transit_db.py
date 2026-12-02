@@ -393,7 +393,7 @@ class BuildTransitDbTest(unittest.TestCase):
             ],
         )
 
-    def test_headway_present_absent_and_merged_min(self):
+    def test_headway_present_absent_and_explicit_departures(self):
         from build_transit_db import _schedules_from_freq
 
         sdm = {
@@ -403,8 +403,11 @@ class BuildTransitDbTest(unittest.TestCase):
         freq = {
             '287': {
                 '0700': ['0800', '720'],  # 12 min
-                '0800': ['0900', '360'],  # merged with 0700..0800 -> min(12, 6) = 6 min
+                '0800': ['0900', '360'],  # different headway -> MUST NOT collapse into 6 min
+                '0900': ['1000', '360'],  # same headway (6 min), touching -> merges into 0800..1000
                 '1800': ['1900', None],   # null headway -> length 3
+                '2100': None,             # explicit fixed departure -> iv[4]
+                '2130': None,
             },
             '288': {
                 '0900': ['1000', '30'],   # 30s -> rounds to 0, clamped to min 1
@@ -414,8 +417,10 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(
             with_hw,
             [
-                [62, 420, 540, 6],
+                [62, 420, 480, 12],
+                [62, 480, 600, 6],
                 [62, 1080, 1140],
+                [62, 1260, 1290, 30, [1260, 1290]],
                 [64, 540, 600, 1],
             ],
         )
@@ -423,11 +428,40 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(
             no_hw,
             [
-                [62, 420, 540],
+                [62, 420, 600],
                 [62, 1080, 1140],
+                [62, 1260, 1310],
                 [64, 540, 600],
             ],
         )
+
+    def test_kmb_39m_preserves_headway_bands_without_min_collapsing(self):
+        from build_transit_db import _schedules_from_freq
+
+        sdm = {
+            '287': ['0', '1', '1', '1', '1', '1', '0'],
+            '448': ['1', '0', '0', '0', '0', '0', '0'],
+        }
+        freq = {
+            '287': {
+                '0545': ['0645', '1200'], # 20m
+                '0700': ['0705', '300'],  # 5m peak
+                '0929': ['1305', '720'],  # 12m midday
+                '2320': ['2440', '1200'], # 20m night
+            },
+            '448': {
+                '0545': ['0645', '1200'], # 20m
+                '0915': ['2035', '600'],  # 10m
+            },
+        }
+        scheds = _schedules_from_freq(freq, sdm)
+        self.assertIn([62, 345, 405, 20], scheds)
+        self.assertIn([62, 420, 425, 5], scheds)
+        self.assertIn([62, 569, 785, 12], scheds)
+        self.assertIn([62, 1400, 1480, 20], scheds)
+        self.assertNotIn([62, 345, 1480, 5], scheds)
+        self.assertIn([1, 345, 405, 20], scheds)
+        self.assertIn([1, 555, 1235, 10], scheds)
 
     def test_fare_repair_priority_warnings_and_guard(self):
         import json
