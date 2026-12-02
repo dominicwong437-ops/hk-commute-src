@@ -456,7 +456,7 @@ class FerryFareService {
     required Set<String> holidays,
     String className = 'Ordinary',
   }) {
-    final all = getClasses(opCode, routeNo, bound);
+    final all = getClasses(opCode, routeNo, bound, hkTime: hkTime);
     if (all.isEmpty) return null;
     final candidates = dayTypeCandidates(hkTime, holidays);
     for (final dt in candidates) {
@@ -547,7 +547,7 @@ class FerryFareService {
     required Set<String> holidays,
     String className = 'Ordinary',
   }) {
-    final all = getClasses(opCode, routeNo, bound);
+    final all = getClasses(opCode, routeNo, bound, hkTime: hkTime);
     if (all.isEmpty) return null;
     final candidates = dayTypeCandidates(hkTime, holidays);
     for (final dt in candidates) {
@@ -588,7 +588,7 @@ class FerryFareService {
     String className = 'Ordinary',
     bool isJoyYou60to64 = false,
   }) {
-    final all = getClasses(opCode, routeNo, bound);
+    final all = getClasses(opCode, routeNo, bound, hkTime: hkTime);
     if (all.isEmpty) return null;
     final candidates = dayTypeCandidates(hkTime, holidays);
     FerryFareClass? match;

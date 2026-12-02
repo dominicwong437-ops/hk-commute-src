@@ -295,7 +295,7 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('6) Cheapest tie rule: equal adult fare, different journeyMin -> both available, default = shorter journeyMin', (tester) async {
+  testWidgets('6) Cheapest tie rule: equal actual fare, different total time -> keeps single shorter-time variant', (tester) async {
     FerryFareService.instance.loadForTesting({
       '10_TEST_CHEAPEST_TIE_O': const [
         FerryFareClass(name: 'Ordinary', dayType: 'daily', adult: 20.0, journeyMin: 60),
@@ -332,7 +332,8 @@ void main() {
     controller.setSortBy('cheapest');
 
     await tester.pumpWidget(wrapCard(controller, opt));
-    expect(find.byType(FerryClassButton), findsNWidgets(2));
+    expect(find.byType(FerryClassButton), findsNothing);
+    expect(controller.availableFerryClassesForLeg(opt.legs[0]), ['Fast']);
     expect(controller.ferryClassForLeg(opt.id, opt.legs[0]), 'Fast');
     expect(controller.effectiveTimeMin(opt), 35);
 
@@ -925,5 +926,130 @@ void main() {
     expect(ctrlFast.cardTagBadges(routeFast, visFast), (isFastest: true, isCheapest: false));
 
     ctrlFast.dispose();
+  });
+
+  testWidgets('14) Item A: Real DB + injectable clock per-tab variant policy and day-tier fares on Weekday & Sunday/PH (沙田站 -> 長洲)', (tester) async {
+    await tester.runAsync(() async {
+      await TransitDatabase.instance.ensureLoaded();
+      await ZoneService.instance.load();
+      await FerryFareService.instance.ensureLoaded();
+    });
+    addTearDown(() => TransitDatabase.clockOverrideForTesting = null);
+
+    const shaTin = TransitPlace(
+      id: 'st',
+      nameZh: '沙田站',
+      nameEn: 'Sha Tin Station',
+      category: PlaceCategory.mtr,
+      subtitle: '',
+      lat: 22.38315,
+      lng: 114.18758,
+    );
+    const cheungChau = TransitPlace(
+      id: 'cc',
+      nameZh: '長洲',
+      nameEn: 'Cheung Chau',
+      category: PlaceCategory.landmark,
+      subtitle: '',
+      lat: 22.20963,
+      lng: 114.02919,
+    );
+
+    Future<({PlannerController ctrl, RouteOption route, RouteLeg leg})> planAt(
+      DateTime hkNow,
+    ) async {
+      TransitDatabase.clockOverrideForTesting = () => hkNow;
+      final opts = await tester.runAsync(
+        () => RoutePlanner.planRoutes(
+          shaTin,
+          cheungChau,
+          fetchLiveEta: false,
+        ),
+      );
+      expect(opts, isNotEmpty);
+      final ctrl = PlannerController();
+      ctrl.routes = opts!;
+      ctrl.recomputeRouteOrder();
+      final route = ctrl.getFilteredSortedRoutes().first;
+      final leg = route.legs.firstWhere((l) => l.mode == TransportMode.ferry);
+      return (ctrl: ctrl, route: route, leg: leg);
+    }
+
+    // 1) Weekday (Wed 2026-12-02):
+    //    - 09:20: Ordinary wins fastest -> 最快 shows Ordinary + Deluxe; 最平 shows Ordinary only ($33.8);
+    //      少步行 / 少轉車 show all 3 classes.
+    final wdEarly = await planAt(DateTime(2026, 12, 2, 9, 20));
+    wdEarly.ctrl.setSortBy('fastest');
+    expect(wdEarly.ctrl.availableFerryClassesForLeg(wdEarly.leg), ['Ordinary', 'Deluxe']);
+    expect(wdEarly.ctrl.ferryClassForLeg(wdEarly.route.id, wdEarly.leg), 'Ordinary');
+
+    wdEarly.ctrl.setSortBy('cheapest');
+    expect(wdEarly.ctrl.availableFerryClassesForLeg(wdEarly.leg), ['Ordinary']);
+    expect(wdEarly.ctrl.fareFor(wdEarly.route), closeTo(33.8, 0.05));
+    await tester.pumpWidget(wrapCard(wdEarly.ctrl, wdEarly.route));
+    expect(find.byType(FerryClassButton), findsNothing);
+    expect(find.textContaining('普通位・平日'), findsOneWidget);
+
+    wdEarly.ctrl.setSortBy('less_walk');
+    expect(wdEarly.ctrl.availableFerryClassesForLeg(wdEarly.leg), ['Ordinary', 'Deluxe', 'Fast']);
+    wdEarly.ctrl.setSortBy('transfers');
+    expect(wdEarly.ctrl.availableFerryClassesForLeg(wdEarly.leg), ['Ordinary', 'Deluxe', 'Fast']);
+    await tester.pump(const Duration(milliseconds: 350));
+    wdEarly.ctrl.dispose();
+
+    //    - 09:45: Fast wins fastest -> 最快 shows Fast only; 最平 shows Ordinary only.
+    final wdFast = await planAt(DateTime(2026, 12, 2, 9, 45));
+    wdFast.ctrl.setSortBy('fastest');
+    expect(wdFast.ctrl.availableFerryClassesForLeg(wdFast.leg), ['Fast']);
+    expect(wdFast.ctrl.ferryClassForLeg(wdFast.route.id, wdFast.leg), 'Fast');
+    await tester.pumpWidget(wrapCard(wdFast.ctrl, wdFast.route));
+    expect(find.byType(FerryClassButton), findsNothing);
+    expect(find.textContaining('快船・平日'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 350));
+    wdFast.ctrl.dispose();
+
+    // 2) Sunday (Sun 2026-12-06):
+    //    - 08:35: Ordinary (09:30 -> 10:30) beats Fast (10:00 -> 10:40) -> 最快 shows Ordinary + Deluxe;
+    //      最平 shows Ordinary only with Sunday fare ($17.1 + $24.8 = $41.9).
+    final sunEarly = await planAt(DateTime(2026, 12, 6, 8, 35));
+    sunEarly.ctrl.setSortBy('fastest');
+    expect(sunEarly.ctrl.availableFerryClassesForLeg(sunEarly.leg), ['Ordinary', 'Deluxe']);
+    await tester.pumpWidget(wrapCard(sunEarly.ctrl, sunEarly.route));
+    expect(find.byType(FerryClassButton), findsNWidgets(2));
+    expect(find.text('普通位'), findsOneWidget);
+    expect(find.text('豪華位'), findsOneWidget);
+    expect(find.text('快船'), findsNothing);
+
+    sunEarly.ctrl.setSortBy('cheapest');
+    expect(sunEarly.ctrl.availableFerryClassesForLeg(sunEarly.leg), ['Ordinary']);
+    expect(sunEarly.ctrl.fareFor(sunEarly.route), closeTo(41.9, 0.05));
+    await tester.pump();
+    expect(find.byType(FerryClassButton), findsNothing);
+    expect(find.textContaining('普通位・假日(星期日或公眾假期)'), findsOneWidget);
+
+    sunEarly.ctrl.setSortBy('less_walk');
+    expect(sunEarly.ctrl.availableFerryClassesForLeg(sunEarly.leg), ['Ordinary', 'Deluxe', 'Fast']);
+    sunEarly.ctrl.setSortBy('transfers');
+    expect(sunEarly.ctrl.availableFerryClassesForLeg(sunEarly.leg), ['Ordinary', 'Deluxe', 'Fast']);
+    await tester.pump(const Duration(milliseconds: 350));
+    sunEarly.ctrl.dispose();
+
+    //    - 09:00: Fast (10:00 -> 10:40) beats Ordinary (10:30 -> 11:30) -> 最快 shows Fast only ($64.7).
+    final sunFast = await planAt(DateTime(2026, 12, 6, 9, 0));
+    sunFast.ctrl.setSortBy('fastest');
+    expect(sunFast.ctrl.availableFerryClassesForLeg(sunFast.leg), ['Fast']);
+    expect(sunFast.ctrl.fareFor(sunFast.route), closeTo(64.7, 0.05));
+    sunFast.ctrl.dispose();
+
+    // 3) Public holiday falling on a weekday (Fri 2026-12-25 Christmas Day in db.holidays):
+    expect(TransitDatabase.instance.holidays.contains('20261225'), isTrue);
+    final ph = await planAt(DateTime(2026, 12, 25, 8, 35));
+    ph.ctrl.setSortBy('fastest');
+    expect(ph.ctrl.availableFerryClassesForLeg(ph.leg), ['Ordinary', 'Deluxe']);
+    ph.ctrl.setSortBy('cheapest');
+    expect(ph.ctrl.availableFerryClassesForLeg(ph.leg), ['Ordinary']);
+    expect(ph.ctrl.fareFor(ph.route), closeTo(41.9, 0.05));
+    await tester.pump(const Duration(milliseconds: 350));
+    ph.ctrl.dispose();
   });
 }

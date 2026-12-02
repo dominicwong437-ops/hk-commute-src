@@ -643,6 +643,91 @@ class PlannerController extends ChangeNotifier {
   static String _ferryClassKey(String routeId, RouteLeg leg) =>
       '$routeId:${leg.routeNo}:${leg.bound ?? "O"}';
 
+  int _legTotalTimeForClass(RouteLeg leg, String c) {
+    final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+    final bound = leg.bound ?? 'O';
+    final hkTime = effectiveDepartureHk();
+    final holidays = TransitDatabase.instance.holidays;
+    final svc = FerryFareService.instance;
+    final fallback = leg.rideMin ?? leg.durationMin;
+    final jm = svc.resolveJourneyMin(
+          opCode: opCode,
+          routeNo: leg.routeNo,
+          bound: bound,
+          hkTime: hkTime,
+          holidays: holidays,
+          className: c,
+        ) ??
+        fallback;
+    if (leg.routeIdx == null ||
+        !svc.hasTimetables(
+          opCode,
+          leg.routeNo,
+          bound,
+          className: c,
+          hkTime: hkTime,
+        )) {
+      return jm;
+    }
+    final boardTime = hkTime.add(Duration(minutes: leg.arriveStopMin ?? 0));
+    final w = svc.waitMinutesForClass(
+      opCode: opCode,
+      routeNo: leg.routeNo,
+      bound: bound,
+      boardTime: boardTime,
+      holidays: holidays,
+      className: c,
+    );
+    if (w == null) return 1 << 20;
+    return jm + w;
+  }
+
+  String? _singleCheapestClassForLeg(RouteLeg leg) {
+    final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
+    final hkTime = effectiveDepartureHk();
+    final holidays = TransitDatabase.instance.holidays;
+    final svc = FerryFareService.instance;
+    final all = svc.getAvailableClassNames(
+      opCode,
+      leg.routeNo,
+      leg.bound ?? 'O',
+      hkTime: hkTime,
+      holidays: holidays,
+    );
+    if (all.isEmpty) return null;
+    String? bestClass;
+    double bestFare = double.infinity;
+    int bestTime = 1 << 20;
+    for (final c in all) {
+      final raw = svc.resolveFare(
+        opCode: opCode,
+        routeNo: leg.routeNo,
+        bound: leg.bound ?? 'O',
+        passengerType: passengerType,
+        className: c,
+        hkTime: hkTime,
+        holidays: holidays,
+      );
+      if (raw == null) continue;
+      final f = FareCalculator.legFareForPassenger(
+        leg,
+        passengerType,
+        paymentMethod: paymentMethod,
+        departureTimeHk: hkTime,
+        ferryClass: c,
+      );
+      final t = _legTotalTimeForClass(leg, c);
+      final isLowerFare = f < bestFare - 0.001;
+      final isTieShorterTime = (f - bestFare).abs() < 0.001 && t < bestTime;
+      if (isLowerFare || isTieShorterTime) {
+        bestFare = f;
+        bestTime = t;
+        bestClass = c;
+      }
+    }
+    return bestClass;
+  }
+
   List<String> availableFerryClassesForLeg(RouteLeg leg) {
     final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
     final hkTime = effectiveDepartureHk();
@@ -657,28 +742,9 @@ class PlannerController extends ChangeNotifier {
     );
     if (all.length <= 1) return all;
     if (sortBy == 'cheapest') {
-      double minFare = double.infinity;
-      final fares = <String, double>{};
-      for (final c in all) {
-        final f = svc.resolveFare(
-          opCode: opCode,
-          routeNo: leg.routeNo,
-          bound: leg.bound ?? 'O',
-          passengerType: PassengerType.adult,
-          className: c,
-          hkTime: hkTime,
-          holidays: holidays,
-        );
-        if (f != null) {
-          fares[c] = f;
-          if (f < minFare) minFare = f;
-        }
-      }
-      if (minFare == double.infinity) return all;
-      return [
-        for (final c in all)
-          if (fares[c] != null && (fares[c]! - minFare).abs() < 0.001) c,
-      ];
+      final bestClass = _singleCheapestClassForLeg(leg);
+      if (bestClass == null) return all;
+      return [bestClass];
     }
     if (sortBy == 'fastest') {
       final hasTimeData = opCode == 9 ||
@@ -688,40 +754,11 @@ class PlannerController extends ChangeNotifier {
             leg.bound ?? 'O',
           );
       if (!hasTimeData) return all;
-      final fallback = leg.rideMin ?? leg.durationMin;
-      final boardTime = hkTime.add(Duration(minutes: leg.arriveStopMin ?? 0));
       int minTime = 1 << 20;
       final times = <String, int>{};
       for (final c in all) {
-        final jm = svc.resolveJourneyMin(
-              opCode: opCode,
-              routeNo: leg.routeNo,
-              bound: leg.bound ?? 'O',
-              hkTime: hkTime,
-              holidays: holidays,
-              className: c,
-            ) ??
-            fallback;
-        int t = jm;
-        if (leg.routeIdx != null &&
-            svc.hasTimetables(
-              opCode,
-              leg.routeNo,
-              leg.bound ?? 'O',
-              className: c,
-              hkTime: hkTime,
-            )) {
-          final w = svc.waitMinutesForClass(
-            opCode: opCode,
-            routeNo: leg.routeNo,
-            bound: leg.bound ?? 'O',
-            boardTime: boardTime,
-            holidays: holidays,
-            className: c,
-          );
-          if (w == null) continue;
-          t = jm + w;
-        }
+        final t = _legTotalTimeForClass(leg, c);
+        if (t >= (1 << 20)) continue;
         times[c] = t;
         if (t < minTime) minTime = t;
       }
@@ -748,38 +785,8 @@ class PlannerController extends ChangeNotifier {
     if (sortBy == 'cheapest') {
       String best = available.first;
       int bestTime = 1 << 20;
-      final fallback = leg.rideMin ?? leg.durationMin;
-      final boardTime = hkTime.add(Duration(minutes: leg.arriveStopMin ?? 0));
       for (final c in available) {
-        final jm = svc.resolveJourneyMin(
-              opCode: opCode,
-              routeNo: leg.routeNo,
-              bound: leg.bound ?? 'O',
-              hkTime: hkTime,
-              holidays: holidays,
-              className: c,
-            ) ??
-            fallback;
-        int t = jm;
-        if (leg.routeIdx != null &&
-            svc.hasTimetables(
-              opCode,
-              leg.routeNo,
-              leg.bound ?? 'O',
-              className: c,
-              hkTime: hkTime,
-            )) {
-          final w = svc.waitMinutesForClass(
-            opCode: opCode,
-            routeNo: leg.routeNo,
-            bound: leg.bound ?? 'O',
-            boardTime: boardTime,
-            holidays: holidays,
-            className: c,
-          );
-          if (w == null) continue;
-          t = jm + w;
-        }
+        final t = _legTotalTimeForClass(leg, c);
         if (t < bestTime) {
           bestTime = t;
           best = c;
@@ -787,20 +794,28 @@ class PlannerController extends ChangeNotifier {
       }
       return best;
     }
-    // Fastest (with ties) or less_walk / transfers: lowest adult fare among available
+    // Fastest (with ties) or less_walk / transfers: lowest actual fare among available
     String best = available.first;
     double bestFare = double.infinity;
     for (final c in available) {
-      final f = svc.resolveFare(
+      final raw = svc.resolveFare(
         opCode: opCode,
         routeNo: leg.routeNo,
         bound: leg.bound ?? 'O',
-        passengerType: PassengerType.adult,
+        passengerType: passengerType,
         className: c,
         hkTime: hkTime,
         holidays: holidays,
       );
-      if (f != null && f < bestFare) {
+      if (raw == null) continue;
+      final f = FareCalculator.legFareForPassenger(
+        leg,
+        passengerType,
+        paymentMethod: paymentMethod,
+        departureTimeHk: hkTime,
+        ferryClass: c,
+      );
+      if (f < bestFare - 0.001) {
         bestFare = f;
         best = c;
       }
@@ -963,6 +978,8 @@ class PlannerController extends ChangeNotifier {
   }
 
   String _cheapestClassForHighlight(RouteLeg leg) {
+    final single = _singleCheapestClassForLeg(leg);
+    if (single != null) return single;
     final opCode = leg.mode == TransportMode.starFerry ? 9 : 10;
     return FerryFareService.instance.defaultClassName(
       opCode,
