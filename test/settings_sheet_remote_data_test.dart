@@ -571,5 +571,9 @@ void main() {
       find.textContaining('街渡班次參考 香港渡輪大典 (hkferry.fandom.com)，CC-BY-SA 3.0'),
       findsOneWidget,
     );
+    expect(
+      find.textContaining('巴士轉乘優惠資料參考 香港巴士大典 (hkbus.fandom.com)，CC-BY-SA 3.0'),
+      findsOneWidget,
+    );
   });
 }
