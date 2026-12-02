@@ -16,6 +16,7 @@ import argparse
 import gzip
 import json
 import os
+import statistics
 import sys
 import urllib.request
 from pathlib import Path
@@ -86,7 +87,7 @@ def _map_co_to_opcode(co: list[str], route_no: str, base_lwb_routes: set[str]) -
 
 
 def _parse_hhmm(hhmm: str) -> int | None:
-    s = str(hhmm).strip()
+    s = str(hhmm).strip().replace(':', '')
     if len(s) != 4 or not s.isdigit():
         return None
     return int(s[:2]) * 60 + int(s[2:])
@@ -194,7 +195,83 @@ ZERO_FARE_ALLOWLIST = frozenset({
 })
 
 
-def find_disallowed_zero_fare_routes(routes: list[list[Any]]) -> list[tuple[int, str, str, str, str]]:
+KAITO_SKIP_IDS = frozenset({'kaito_singwai_shataukok_kato'})
+
+# Match DbRoute.isOperatingAt bitmask: bit 0 = Sun/PH, bit 1..6 = Mon..Sat
+KAITO_DAY_TYPE_MASKS: dict[str, int] = {
+    'weekday': (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5),
+    'tue_thu': (1 << 2) | (1 << 4),
+    'saturday': 1 << 6,
+    'sunday_holiday': 1 << 0,
+    'sun_hol': 1 << 0,
+    'saturday_sunday_holiday': (1 << 0) | (1 << 6),
+    'sat_sun_hol': (1 << 0) | (1 << 6),
+    'wed_to_mon_and_holiday': 127 & ~(1 << 2),
+    'monday_to_saturday': 127 & ~(1 << 0),
+    'daily': 127,
+}
+
+
+def kaito_day_mask(day_type: str) -> int:
+    key = day_type.strip().lower()
+    if key not in KAITO_DAY_TYPE_MASKS:
+        raise ValueError(f'Unknown kaito dayType: {day_type!r}')
+    return KAITO_DAY_TYPE_MASKS[key]
+
+
+def _kaito_bound_schedules(departures: list[dict[str, Any]]) -> list[list[Any]]:
+    intervals: list[list[Any]] = []
+    for dep in departures:
+        mask = kaito_day_mask(str(dep.get('dayType') or ''))
+        mins = sorted({
+            m
+            for t in (dep.get('times') or [])
+            for m in [_parse_hhmm(str(t))]
+            if m is not None
+        })
+        if not mins:
+            continue
+        if len(mins) >= 2:
+            gaps = [mins[i + 1] - mins[i] for i in range(len(mins) - 1)]
+            hw = max(1, round(statistics.median(gaps)))
+            intervals.append([mask, mins[0], mins[-1], hw, mins])
+        else:
+            # Omit headwayMin when only 1 departure; keep sorted explicit minutes at iv[4]
+            intervals.append([mask, mins[0], mins[0], None, mins])
+    intervals.sort(key=lambda iv: (iv[0], iv[1], iv[2]))
+    return intervals
+
+
+def _kaito_bound_fare(fares: list[dict[str, Any]]) -> float:
+    single_cands: list[tuple[int, float]] = []
+    priority = {
+        'weekday': 0,
+        'monday_to_saturday': 1,
+        'daily': 2,
+        'saturday_sunday_holiday': 3,
+        'sunday_holiday': 4,
+    }
+    for f in fares:
+        cls = str(f.get('class') or '').lower()
+        if 'resident' in cls:
+            continue
+        if cls in ('single_standard', 'single_inbound_only', 'single'):
+            dt = str(f.get('dayType') or 'daily').lower()
+            adult = float(f.get('adult') or 0.0)
+            if adult > 0:
+                single_cands.append((priority.get(dt, 9), adult))
+    if single_cands:
+        single_cands.sort(key=lambda x: x[0])
+        return round(single_cands[0][1], 1)
+    # Round-trip-only or ambiguous fare -> 0.0 (app renders 車資待定)
+    return 0.0
+
+
+def find_disallowed_zero_fare_routes(
+    routes: list[list[Any]],
+    *,
+    extra_allowlist: frozenset[tuple[int, str, str, str, str]] | set[tuple[int, str, str, str, str]] = frozenset(),
+) -> list[tuple[int, str, str, str, str]]:
     """Returns stable keys of routes ending with all-zero/empty fares not in allowlist."""
     bad: list[tuple[int, str, str, str, str]] = []
     for r in routes:
@@ -205,7 +282,7 @@ def find_disallowed_zero_fare_routes(routes: list[list[Any]]) -> list[tuple[int,
         fares = r[8]
         if not fares or all(float(x) == 0.0 for x in fares):
             key = stable_route_key(r)
-            if key not in ZERO_FARE_ALLOWLIST:
+            if key not in ZERO_FARE_ALLOWLIST and key not in extra_allowlist:
                 bad.append(key)
     return bad
 
@@ -400,6 +477,7 @@ def build_db(
     base: dict[str, Any],
     *,
     include_headway: bool = True,
+    kaito_data: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Builds the index-stable hk_transit_db dict from hkbus JSON + base .bin."""
     base_stops = base['stops']
@@ -809,6 +887,78 @@ def build_db(
     )
     ordered_routes_tmp.extend(new_routes_tmp)
 
+    kaito_skipped: list[str] = []
+    kaito_refreshed_indices: set[int] = set()
+    kaito_appended_tmp: list[tuple[list[Any], list[str]]] = []
+    kaito_stops: dict[str, dict[str, Any]] = {}
+    kaito_zero_fare_keys: set[tuple[int, str, str, str, str]] = set()
+    if kaito_data is not None:
+        op10_by_od: dict[tuple[str, str], list[int]] = {}
+        for ri, (rec, sids) in enumerate(ordered_routes_tmp):
+            if int(rec[0]) == 10 and len(sids) >= 2:
+                op10_by_od.setdefault((sids[0], sids[-1]), []).append(ri)
+
+        for kr in kaito_data.get('routes') or []:
+            kid = str(kr.get('id') or '')
+            if kid in KAITO_SKIP_IDS:
+                kaito_skipped.append(kid)
+                continue
+            piers_by_id = {
+                str(p['id']): p
+                for p in (kr.get('piers') or [])
+                if p.get('id')
+            }
+            for b in kr.get('bounds') or []:
+                fp = str(b['fromPier'])
+                tp = str(b['toPier'])
+                kaito_scheds = _kaito_bound_schedules(b.get('departures') or [])
+                kaito_fare = _kaito_bound_fare(b.get('fares') or [])
+                matched_indices = op10_by_od.get((fp, tp), [])
+                if matched_indices:
+                    for ri in matched_indices:
+                        rec, _ = ordered_routes_tmp[ri]
+                        rec[10] = [list(iv) for iv in kaito_scheds]
+                        if kaito_fare == 0.0:
+                            rec[8] = [0.0]
+                            kaito_zero_fare_keys.add(stable_route_key(rec))
+                        elif not rec[8] or all(float(x) == 0.0 for x in rec[8]):
+                            rec[8] = [kaito_fare]
+                        if ri < len(base_routes) and ri not in base_to_hb and ri not in kaito_refreshed_indices:
+                            stale_routes_count -= 1
+                        kaito_refreshed_indices.add(ri)
+                else:
+                    p_from = piers_by_id[fp]
+                    p_to = piers_by_id[tp]
+                    for sid, pobj in ((fp, p_from), (tp, p_to)):
+                        if pobj.get('lat') is not None and pobj.get('lng') is not None:
+                            kaito_stops.setdefault(sid, pobj)
+                    route_no = f"{p_from['nameZh']}-{p_to['nameZh']}"
+                    rec = [
+                        10,
+                        route_no,
+                        str(b.get('bound') or 'O'),
+                        '1',
+                        str(p_from['nameZh']),
+                        str(p_to['nameZh']),
+                        int(b.get('durationMin') or 30),
+                        [],
+                        [kaito_fare],
+                        kid,
+                        kaito_scheds,
+                    ]
+                    if kaito_fare == 0.0:
+                        kaito_zero_fare_keys.add(stable_route_key(rec))
+                    kaito_appended_tmp.append((rec, [fp, tp]))
+
+        kaito_appended_tmp.sort(
+            key=lambda item: (
+                str(item[0][9]),
+                str(item[0][2]),
+                str(item[0][1]),
+            )
+        )
+        ordered_routes_tmp.extend(kaito_appended_tmp)
+
     # Keep all base stops at exact original indices; append newly referenced stops deterministically
     base_stop_ids = [str(s[0]) for s in base_stops]
     base_stop_id_set = set(base_stop_ids)
@@ -834,7 +984,7 @@ def build_db(
     stale_stops_count = 0
     for idx, sid in enumerate(ordered_stop_ids):
         is_base = idx < len(base_stops)
-        if is_base and sid not in hb_stops:
+        if is_base and sid not in hb_stops and sid not in kaito_stops:
             stale_stops_count += 1
         if sid in hb_stops:
             hs = hb_stops[sid]
@@ -849,7 +999,7 @@ def build_db(
                 float(loc.get('lng') or 0.0),
                 mask,
             ])
-        else:
+        elif is_base:
             bs = base_stops[idx]
             final_stops.append([
                 sid,
@@ -858,6 +1008,16 @@ def build_db(
                 float(bs[3]),
                 float(bs[4]),
                 stop_masks[idx] or int(bs[5]),
+            ])
+        elif sid in kaito_stops:
+            kp = kaito_stops[sid]
+            final_stops.append([
+                sid,
+                str(kp.get('nameZh') or ''),
+                str(kp.get('nameEn') or ''),
+                float(kp['lat']),
+                float(kp['lng']),
+                stop_masks[idx] or OP_STOP_MASK[10],
             ])
 
     remapped_bbi, unmapped_bbi = remap_kmb_bbi(
@@ -876,14 +1036,32 @@ def build_db(
     }
     verify_prefix_identity(base, out)
 
-    disallowed_zero_fares = find_disallowed_zero_fare_routes(final_routes)
+    disallowed_zero_fares = find_disallowed_zero_fare_routes(
+        final_routes,
+        extra_allowlist=kaito_zero_fare_keys,
+    )
+    stale_by_op: dict[int, int] = {}
+    for idx in range(len(base_routes)):
+        if idx not in base_to_hb and idx not in kaito_refreshed_indices:
+            op = int(final_routes[idx][0])
+            stale_by_op[op] = stale_by_op.get(op, 0) + 1
+    new_by_op: dict[int, int] = {}
+    for rec, _ in new_routes_tmp + kaito_appended_tmp:
+        op = int(rec[0])
+        new_by_op[op] = new_by_op.get(op, 0) + 1
+
     stats = {
         'stops': len(final_stops),
         'routes': len(final_routes),
         'stale_routes': stale_routes_count,
+        'stale_by_op': dict(sorted(stale_by_op.items())),
         'stale_stops': stale_stops_count,
-        'new_routes': len(new_routes_tmp),
+        'new_routes': len(new_routes_tmp) + len(kaito_appended_tmp),
+        'new_by_op': dict(sorted(new_by_op.items())),
         'new_stops': len(new_stop_ids),
+        'kaito_skipped': kaito_skipped,
+        'kaito_refreshed': len(kaito_refreshed_indices),
+        'kaito_appended': len(kaito_appended_tmp),
         'fallback_a_count': sum(fallback_a_by_op.values()),
         'fallback_b_count': sum(fallback_b_by_op.values()),
         'fallback_c_count': sum(fallback_c_by_op.values()),
@@ -920,6 +1098,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description='Build hk_transit_db.bin (stage 1)')
     parser.add_argument('--hb', default='/tmp/routeFareList.min.json', help='Path to routeFareList.min.json')
     parser.add_argument('--base', default='assets/hk_transit_db.bin', help='Path to current hk_transit_db.bin')
+    parser.add_argument('--kaito', default=None, help='Optional curated kaito ferry JSON path')
     parser.add_argument('--out', default='/tmp/hk_transit_db.new.bin', help='Output .bin path')
     parser.add_argument('--no-headway', action='store_true', help='Omit iv[3] headwayMin (emit length-3 intervals only)')
     args = parser.parse_args()
@@ -936,7 +1115,19 @@ def main() -> int:
 
     hb = json.loads(hb_path.read_text(encoding='utf-8'))
     base = json.loads(gzip.decompress(Path(args.base).read_bytes()))
-    out_data, stats = build_db(hb, base, include_headway=not args.no_headway)
+    kaito_data = (
+        json.loads(Path(args.kaito).read_text(encoding='utf-8'))
+        if args.kaito
+        else None
+    )
+    out_data, stats = build_db(
+        hb,
+        base,
+        include_headway=not args.no_headway,
+        kaito_data=kaito_data,
+    )
+    for skipped_id in stats.get('kaito_skipped') or []:
+        print(f'SKIP kaito route (Closed Area permit): {skipped_id}')
     if stats['fare_warnings']:
         print(
             f"Fare warnings ({stats['fare_warnings_count']}, "

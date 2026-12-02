@@ -8,7 +8,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from build_transit_db import build_db, remap_kmb_bbi, write_deterministic_bin
+from build_transit_db import (
+    _kaito_bound_schedules,
+    build_db,
+    kaito_day_mask,
+    remap_kmb_bbi,
+    write_deterministic_bin,
+)
 
 
 class BuildTransitDbTest(unittest.TestCase):
@@ -482,6 +488,132 @@ class BuildTransitDbTest(unittest.TestCase):
             )
             self.assertNotEqual(proc.returncode, 0)
             self.assertFalse(out_p.exists())
+
+    def test_kaito_daymask_mapping_including_holidays(self):
+        # Bit 0 = Sun/Public Holiday, bits 1..6 = Mon..Sat (non-holiday)
+        self.assertEqual(kaito_day_mask('weekday'), 62)
+        self.assertEqual(kaito_day_mask('tue_thu'), 20)
+        self.assertEqual(kaito_day_mask('saturday'), 64)
+        self.assertEqual(kaito_day_mask('sunday_holiday'), 1)
+        self.assertEqual(kaito_day_mask('saturday_sunday_holiday'), 65)
+        self.assertEqual(kaito_day_mask('wed_to_mon_and_holiday'), 123)
+
+        # On a public holiday falling on a Monday/Tuesday/Saturday, isOperatingAt maps dayBit -> 0
+        self.assertEqual(kaito_day_mask('weekday') & (1 << 0), 0)
+        self.assertEqual(kaito_day_mask('tue_thu') & (1 << 0), 0)
+        self.assertEqual(kaito_day_mask('saturday') & (1 << 0), 0)
+        self.assertNotEqual(kaito_day_mask('sunday_holiday') & (1 << 0), 0)
+        self.assertNotEqual(kaito_day_mask('sat_sun_hol') & (1 << 0), 0)
+        self.assertNotEqual(kaito_day_mask('wed_to_mon_and_holiday') & (1 << 0), 0)
+
+        scheds = _kaito_bound_schedules([
+            {'dayType': 'tue_thu', 'times': ['10:00'], 'remark': ''},
+            {'dayType': 'sunday_holiday', 'times': ['10:00', '11:30', '15:30', '17:00'], 'remark': ''},
+        ])
+        # Single departure omits iv[3] (None) while keeping sorted explicit list at iv[4]
+        self.assertEqual(scheds[0], [1, 600, 1020, 90, [600, 690, 930, 1020]])
+        self.assertEqual(scheds[1], [20, 600, 600, None, [600]])
+
+    def test_kaito_inplace_refresh_vs_append_and_explicit_departures(self):
+        hb, base = self._sample_inputs()
+        base['stops'].extend([
+            ['FERRY_101125', '香港仔', 'Aberdeen', 22.247, 114.154, 512],
+            ['FERRY_101326', '蒲台公眾碼頭', 'Po Toi', 22.163, 114.253, 512],
+            ['FERRY_101133', '馬料水', 'MLS', 22.417, 114.214, 512],
+            ['FERRY_101132', '東平洲', 'TPC', 22.545, 114.433, 512],
+        ])
+        base['routes'].extend([
+            [10, '香港仔-蒲台', 'O', '1', '香港仔', '蒲台', 50, [2, 3], [30.0], '7057', [[127, 420, 1380]]],
+            [10, '馬料水-東平洲', 'O', '1', '馬料水', '東平洲', 90, [4, 5], [50.0], '7016', [[127, 420, 1380]]],
+        ])
+        kaito_data = {
+            'routes': [
+                {
+                    'id': 'kaito_singwai_shataukok_kato',
+                    'routeName': '沙頭角-吉澳',
+                    'operator': '聲威實業',
+                    'bounds': [],
+                    'piers': [],
+                },
+                {
+                    'id': 'kaito_tsuiwah_aberdeen_potoi',
+                    'routeName': '香港仔-蒲台島',
+                    'operator': '翠華船務',
+                    'bounds': [
+                        {
+                            'bound': 'O',
+                            'fromPier': 'FERRY_101125',
+                            'toPier': 'FERRY_101326',
+                            'departures': [
+                                {'dayType': 'tue_thu', 'times': ['10:00'], 'remark': ''},
+                                {'dayType': 'saturday', 'times': ['10:00', '15:00'], 'remark': ''},
+                            ],
+                            'durationMin': 50,
+                            'fares': [{'class': 'single_standard', 'adult': 30.0, 'child': 30.0}],
+                        }
+                    ],
+                    'piers': [
+                        {'id': 'FERRY_101125', 'nameZh': '香港仔', 'nameEn': 'Aberdeen', 'lat': 22.247, 'lng': 114.154},
+                        {'id': 'FERRY_101326', 'nameZh': '蒲台公眾碼頭', 'nameEn': 'Po Toi', 'lat': 22.163, 'lng': 114.253},
+                    ],
+                },
+                {
+                    'id': 'kaito_tsuiwah_tp1_maliushui_tungpingchau',
+                    'routeName': '馬料水-東平洲',
+                    'operator': '翠華船務',
+                    'bounds': [
+                        {
+                            'bound': 'O',
+                            'fromPier': 'FERRY_101133',
+                            'toPier': 'FERRY_101132',
+                            'departures': [{'dayType': 'sunday_holiday', 'times': ['09:00'], 'remark': '來回'}],
+                            'durationMin': 90,
+                            'fares': [{'class': 'round_trip', 'adult': 100.0, 'child': 100.0}],
+                        }
+                    ],
+                    'piers': [
+                        {'id': 'FERRY_101133', 'nameZh': '馬料水', 'nameEn': 'MLS', 'lat': 22.417, 'lng': 114.214},
+                        {'id': 'FERRY_101132', 'nameZh': '東平洲', 'nameEn': 'TPC', 'lat': 22.545, 'lng': 114.433},
+                    ],
+                },
+                {
+                    'id': 'kaito_skw6_saiwanho_tunglung',
+                    'routeName': '西灣河-東龍島',
+                    'operator': '碧海船務',
+                    'bounds': [
+                        {
+                            'bound': 'O',
+                            'fromPier': 'FERRY_101351',
+                            'toPier': 'FERRY_101326',
+                            'departures': [{'dayType': 'saturday_sunday_holiday', 'times': ['09:00', '09:45'], 'remark': ''}],
+                            'durationMin': 40,
+                            'fares': [{'class': 'round_trip', 'adult': 60.0, 'child': 40.0}],
+                        }
+                    ],
+                    'piers': [
+                        {'id': 'FERRY_101351', 'nameZh': '筲箕灣十號梯台', 'nameEn': 'SKW10', 'lat': 22.285, 'lng': 114.225},
+                        {'id': 'FERRY_101326', 'nameZh': '蒲台公眾碼頭', 'nameEn': 'Po Toi', 'lat': 22.163, 'lng': 114.253},
+                    ],
+                },
+            ]
+        }
+        out, stats = build_db(hb, base, kaito_data=kaito_data)
+        self.assertEqual(stats['kaito_skipped'], ['kaito_singwai_shataukok_kato'])
+        self.assertEqual(stats['kaito_refreshed'], 2)
+        self.assertEqual(stats['kaito_appended'], 1)
+        self.assertEqual(stats['disallowed_zero_fares'], [])
+        # Po Toi refreshed in place at idx 2
+        self.assertEqual(out['routes'][2][8], [30.0])
+        self.assertEqual(out['routes'][2][10], [[20, 600, 600, None, [600]], [64, 600, 900, 300, [600, 900]]])
+        # Tung Ping Chau round-trip-only refreshed in place at idx 3 with ambiguous fare 0.0
+        self.assertEqual(out['routes'][3][8], [0.0])
+        self.assertEqual(out['routes'][3][10], [[1, 540, 540, None, [540]]])
+        # Appended Tung Lung route reuses FERRY_101326 and adds FERRY_101351
+        appended = out['routes'][-1]
+        self.assertEqual(appended[0], 10)
+        self.assertEqual(appended[8], [0.0])
+        self.assertEqual(out['stops'][-1][0], 'FERRY_101351')
+        self.assertEqual(len(out['stops']), 7)
 
 
 if __name__ == '__main__':

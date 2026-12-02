@@ -204,7 +204,10 @@ class TransitDatabase {
       final fares = (r[8] as List<dynamic>).map((e) => (e as num).toDouble()).toList();
       final rawSched = r.length > 10 ? (r[10] as List<dynamic>? ?? const []) : const [];
       final schedules = rawSched
-          .map((iv) => (iv as List<dynamic>).map((n) => (n as num).toInt()).toList())
+          .map((iv) => (iv as List<dynamic>)
+              .whereType<num>()
+              .map((n) => n.toInt())
+              .toList())
           .toList();
 
       for (final sIdx in stopIndices.toSet()) {
