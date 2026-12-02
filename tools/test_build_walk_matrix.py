@@ -109,6 +109,38 @@ class BuildWalkMatrixTest(unittest.TestCase):
         self.assertNotIn("MTR_EXIT_UNI_D", kept_ids)
         self.assertNotIn("MTR_EXIT_SHT_A", kept_ids)
 
+    def test_wide_access_campus_keeps_all_stops_within_1500m(self):
+        # 12 stops within 1500m + 1 beyond 1500m
+        stops = bwm.dedupe_stops_by_coord(
+            [
+                {"id": f"STOP_{i:02d}", "lat": 22.4196 + i * 0.0005, "lng": 114.2068, "priority": 1}
+                for i in range(1, 13)
+            ]
+            + [{"id": "STOP_FAR", "lat": 22.4400, "lng": 114.2068, "priority": 1}]
+        )
+        places = [
+            {"id": "cuhk", "zh": "香港中文大學 (中大)", "type": "landmark", "lat": 22.4196, "lng": 114.2068},
+            {"id": "near_cuhk", "zh": "文物館", "type": "poi", "lat": 22.4190, "lng": 114.2062},  # <300m
+            {"id": "ordinary", "zh": "沙田第一城", "type": "estate", "lat": 22.4196, "lng": 114.2068},  # same coord? test >300m
+        ]
+        # Move ordinary >300m away (at 22.4240 -> ~490m away, still has >8 stops within 1500m)
+        places[2]["lat"] = 22.4240
+
+        wide_ids = bwm.find_wide_access_place_ids(places, ["香港中文大學"])
+        self.assertEqual(wide_ids, {"cuhk", "near_cuhk"})
+
+        payload, _ = bwm.build_walk_matrix(
+            places,
+            stops,
+            "2026-12-01",
+            distance_fn=lambda p, cands, straight: [round(m * 1.2) for m in straight],
+            wide_access_place_ids=wide_ids,
+        )
+        # Wide-access campus places keep all 12 stops within 1500m; ordinary stays capped at 8
+        self.assertEqual(len(payload["places"]["cuhk"]), 12)
+        self.assertEqual(len(payload["places"]["near_cuhk"]), 12)
+        self.assertEqual(len(payload["places"]["ordinary"]), 8)
+
 
 if __name__ == "__main__":
     unittest.main()

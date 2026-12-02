@@ -25,6 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PLACES = ROOT / "assets" / "hk_places.json"
 DEFAULT_DB = ROOT / "assets" / "hk_transit_db.bin"
 DEFAULT_EXITS = ROOT / "assets" / "mtr_exits_official.json"
+DEFAULT_WIDE_ACCESS = ROOT / "assets" / "dest_wide_access.json"
 DEFAULT_OUT = ROOT / "assets" / "walk_matrix.bin"
 GEOFABRIK_HK_URL = "https://download.geofabrik.de/asia/china/hong-kong-latest.osm.pbf"
 DEFAULT_OSRM_IMAGES = (
@@ -38,6 +39,7 @@ MAX_CANDIDATES_PER_PLACE = 8
 MAX_MTR_STRAIGHT_M = 1200.0
 MAX_MTR_STATIONS_PER_PLACE = 2
 MAX_ROAD_TO_STRAIGHT_RATIO = 6.0
+WIDE_ACCESS_PROXIMITY_M = 300.0
 
 
 def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -62,9 +64,68 @@ def load_places(path: pathlib.Path) -> list[dict]:
         if not pid or pid in seen or lat is None or lng is None:
             continue
         seen.add(pid)
-        out.append({"id": pid, "lat": float(lat), "lng": float(lng)})
+        out.append(
+            {
+                "id": pid,
+                "lat": float(lat),
+                "lng": float(lng),
+                "zh": str(p.get("zh", "")).strip(),
+                "type": str(p.get("type", "")).strip(),
+            }
+        )
     out.sort(key=lambda x: x["id"])
     return out
+
+
+def load_wide_access_zh(path: pathlib.Path) -> list[str]:
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    entries = data.get("entries", []) if isinstance(data, dict) else []
+    out = [str(e.get("zh", "")).strip() for e in entries if isinstance(e, dict) and str(e.get("zh", "")).strip()]
+    return out
+
+
+def _matches_wide_access_name(name_zh: str, wide_zh_list: Sequence[str]) -> bool:
+    norm = name_zh.strip()
+    if not norm:
+        return False
+    for entry_zh in wide_zh_list:
+        if (
+            norm == entry_zh
+            or norm.startswith(f"{entry_zh} ")
+            or norm.startswith(f"{entry_zh}(")
+            or norm.startswith(f"{entry_zh}（")
+        ):
+            return True
+    return False
+
+
+def find_wide_access_place_ids(
+    places: Sequence[dict],
+    wide_zh_list: Sequence[str],
+    *,
+    proximity_m: float = WIDE_ACCESS_PROXIMITY_M,
+) -> set[str]:
+    """Return place IDs within [proximity_m] of any curated wide-access destination pin."""
+    if not wide_zh_list:
+        return set()
+    pins = [
+        p
+        for p in places
+        if p.get("type", "") not in ("mtr", "mtr_exit", "station", "bus_stop", "ferry")
+        and _matches_wide_access_name(str(p.get("zh", "")), wide_zh_list)
+    ]
+    if not pins:
+        return set()
+    matched: set[str] = set()
+    for p in places:
+        plat, plng = float(p["lat"]), float(p["lng"])
+        for pin in pins:
+            if haversine_m(plat, plng, float(pin["lat"]), float(pin["lng"])) <= proximity_m:
+                matched.add(str(p["id"]))
+                break
+    return matched
 
 
 def load_stops_and_exits(
@@ -163,7 +224,7 @@ def nearest_candidates_for_place(
     grid: dict[tuple[int, int], list[int]],
     *,
     max_straight_m: float = MAX_STRAIGHT_M,
-    limit: int = MAX_CANDIDATES_PER_PLACE,
+    limit: int | None = MAX_CANDIDATES_PER_PLACE,
     max_mtr_m: float = MAX_MTR_STRAIGHT_M,
     mtr_limit: int = MAX_MTR_STATIONS_PER_PLACE,
 ) -> list[tuple[int, float]]:
@@ -187,8 +248,9 @@ def nearest_candidates_for_place(
                     if prev is None or cand < prev:
                         best_by_mtr_sta[mtr_sta] = cand
     hits.sort(key=lambda item: (item[0], item[1]))
+    top_hits = hits if limit is None else hits[:limit]
     chosen: dict[int, tuple[float, str, int]] = {
-        s_idx: (d, sid, s_idx) for d, sid, s_idx in hits[:limit]
+        s_idx: (d, sid, s_idx) for d, sid, s_idx in top_hits
     }
     mtr_sorted = sorted(best_by_mtr_sta.values(), key=lambda item: (item[0], item[1]))
     for d, sid, s_idx in mtr_sorted[:mtr_limit]:
@@ -360,11 +422,19 @@ def build_walk_matrix(
     max_straight_m: float = MAX_STRAIGHT_M,
     limit: int = MAX_CANDIDATES_PER_PLACE,
     max_ratio: float = MAX_ROAD_TO_STRAIGHT_RATIO,
+    wide_access_place_ids: set[str] | None = None,
 ) -> tuple[dict, int]:
     """Construct deterministic walk_matrix payload and return (payload, pair_count)."""
     grid = build_stop_grid(stops)
+    wide_ids = wide_access_place_ids or set()
     place_candidates = [
-        nearest_candidates_for_place(p, stops, grid, max_straight_m=max_straight_m, limit=limit)
+        nearest_candidates_for_place(
+            p,
+            stops,
+            grid,
+            max_straight_m=max_straight_m,
+            limit=None if p["id"] in wide_ids else limit,
+        )
         for p in places
     ]
 
@@ -438,11 +508,22 @@ def run_build(
     pbf_path: pathlib.Path | None,
     osrm_image: str | None,
     port: int,
+    wide_access_path: pathlib.Path = DEFAULT_WIDE_ACCESS,
 ) -> tuple[int, int]:
     places = load_places(places_path)
+    wide_zh_list = load_wide_access_zh(wide_access_path)
+    wide_ids = find_wide_access_place_ids(places, wide_zh_list)
     stops = load_stops_and_exits(db_path, exits_path)
     grid = build_stop_grid(stops)
-    place_candidates = [nearest_candidates_for_place(p, stops, grid) for p in places]
+    place_candidates = [
+        nearest_candidates_for_place(
+            p,
+            stops,
+            grid,
+            limit=None if p["id"] in wide_ids else MAX_CANDIDATES_PER_PLACE,
+        )
+        for p in places
+    ]
 
     actual_pbf = pbf_path or (workdir / "hong-kong-latest.osm.pbf")
     osm_date = _download_pbf_if_needed(actual_pbf)
@@ -505,6 +586,7 @@ def run_build(
         stops,
         osm_date,
         batch_distances=batch_dists,
+        wide_access_place_ids=wide_ids,
     )
     out_bytes = encode_walk_matrix_bytes(payload)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -513,7 +595,7 @@ def run_build(
     print(
         f"Wrote {out_path} ({len(out_bytes)} bytes / {len(out_bytes)/1024:.1f} KB, "
         f"places={len(payload['places'])}, stops={len(payload['stops'])}, "
-        f"pairs={pair_count}, osm={osm_date}, sha256={sha})"
+        f"wide_places={len(wide_ids)}, pairs={pair_count}, osm={osm_date}, sha256={sha})"
     )
     return len(out_bytes), pair_count
 
@@ -523,6 +605,7 @@ def main() -> None:
     parser.add_argument("--places", type=pathlib.Path, default=DEFAULT_PLACES)
     parser.add_argument("--db", type=pathlib.Path, default=DEFAULT_DB)
     parser.add_argument("--exits", type=pathlib.Path, default=DEFAULT_EXITS)
+    parser.add_argument("--wide-access", type=pathlib.Path, default=DEFAULT_WIDE_ACCESS)
     parser.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
     parser.add_argument("--pbf", type=pathlib.Path, default=None)
     parser.add_argument("--workdir", type=pathlib.Path, default=pathlib.Path("/tmp/hk_osrm_walk"))
@@ -538,6 +621,7 @@ def main() -> None:
         args.pbf,
         args.image,
         args.port,
+        args.wide_access,
     )
 
 
