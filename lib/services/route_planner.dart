@@ -1215,8 +1215,43 @@ class RoutePlanner {
     final origNearby = db.findNearbyStops(origin.lat, origin.lng, radius);
     final destNearby = db.findNearbyStops(dest.lat, dest.lng, radius);
 
-    final origDistMap = <int, double>{for (final e in origNearby) e.$1: e.$2};
-    final destDistMap = <int, double>{for (final e in destNearby) e.$1: e.$2};
+    // Outlying islands often place landmark coordinates >1 km from the single
+    // pier; progressively widen (1000 -> 2000 -> 3000 m) for ferry stops only
+    // when no regular stop exists within `radius` and ferry mode is enabled.
+    const ferryStopMask = 256 | 512; // starFerry (op 9) | ferry (op 10)
+    final ferryEnabled = enabledModes == null ||
+        enabledModes.isEmpty ||
+        enabledModes.contains(TransportMode.ferry) ||
+        enabledModes.contains(TransportMode.starFerry);
+    List<(int, double)> findWidenedFerryStops(double lat, double lng) {
+      for (final w in const [1000.0, 2000.0, 3000.0]) {
+        if (w <= radius) continue;
+        final hits = [
+          for (final e in db.findNearbyStops(lat, lng, w))
+            if ((db.stops[e.$1].mask & ferryStopMask) != 0) e,
+        ];
+        if (hits.isNotEmpty) return hits;
+      }
+      return const [];
+    }
+
+    final origFerryFallback =
+        (origNearby.isEmpty && origin.dbStopIdx == null && ferryEnabled)
+            ? findWidenedFerryStops(origin.lat, origin.lng)
+            : const <(int, double)>[];
+    final destFerryFallback =
+        (destNearby.isEmpty && dest.dbStopIdx == null && ferryEnabled)
+            ? findWidenedFerryStops(dest.lat, dest.lng)
+            : const <(int, double)>[];
+
+    final origDistMap = <int, double>{
+      for (final e in origNearby) e.$1: e.$2,
+      for (final e in origFerryFallback) e.$1: e.$2,
+    };
+    final destDistMap = <int, double>{
+      for (final e in destNearby) e.$1: e.$2,
+      for (final e in destFerryFallback) e.$1: e.$2,
+    };
     if (origin.dbStopIdx != null) origDistMap[origin.dbStopIdx!] = 0.0;
     if (dest.dbStopIdx != null) destDistMap[dest.dbStopIdx!] = 0.0;
 
