@@ -755,6 +755,141 @@ class DbRoute {
     return '約 12–18 分鐘一班';
   }
 
+  /// Resolves today's real headway interval (active at [hkTime], or next
+  /// interval today if between intervals). Returns `null` when today has no
+  /// intervals carrying real `iv[3]` headways (or if already past the last one).
+  ({
+    int startMin,
+    int endMin,
+    int headwayMin,
+    bool isActiveNow,
+    bool hasMultipleIntervalsToday,
+  })? realHeadwayInterval(DateTime hkTime, Set<String> holidays) {
+    if (schedules.isEmpty) return null;
+    final dayBit = _dayBitForDate(hkTime, holidays);
+    final prevDayBit =
+        _dayBitForDate(hkTime.subtract(const Duration(days: 1)), holidays);
+    final curMin = hkTime.hour * 60 + hkTime.minute;
+
+    final todayWithHw = <({int s, int e, int hw})>[];
+    int todayIntervalCount = 0;
+    for (final iv in schedules) {
+      if (iv.length < 3) continue;
+      final mask = (iv[0] as num).toInt();
+      if ((mask & (1 << dayBit)) != 0) {
+        todayIntervalCount++;
+        if (iv.length >= 4 && iv[3] is num) {
+          final hw = (iv[3] as num).toInt();
+          if (hw > 0) {
+            todayWithHw.add((
+              s: (iv[1] as num).toInt(),
+              e: (iv[2] as num).toInt(),
+              hw: hw,
+            ));
+          }
+        }
+      }
+    }
+
+    // 1. Active interval on today's schedule
+    for (final iv in todayWithHw) {
+      if (curMin >= iv.s && curMin <= iv.e) {
+        return (
+          startMin: iv.s,
+          endMin: iv.e,
+          headwayMin: iv.hw,
+          isActiveNow: true,
+          hasMultipleIntervalsToday: todayIntervalCount > 1,
+        );
+      }
+    }
+
+    // 2. Overnight continuation from yesterday (end >= 1440)
+    for (final iv in schedules) {
+      if (iv.length < 4 || iv[3] is! num) continue;
+      final hw = (iv[3] as num).toInt();
+      if (hw <= 0) continue;
+      final mask = (iv[0] as num).toInt();
+      final endM = (iv[2] as num).toInt();
+      if (endM >= 1440 &&
+          (mask & (1 << prevDayBit)) != 0 &&
+          curMin <= endM - 1440) {
+        return (
+          startMin: (iv[1] as num).toInt(),
+          endMin: endM,
+          headwayMin: hw,
+          isActiveNow: true,
+          hasMultipleIntervalsToday: todayIntervalCount > 1,
+        );
+      }
+    }
+
+    // 3. Between intervals today -> next upcoming interval
+    todayWithHw.sort((a, b) => a.s.compareTo(b.s));
+    for (final iv in todayWithHw) {
+      if (iv.s > curMin) {
+        return (
+          startMin: iv.s,
+          endMin: iv.e,
+          headwayMin: iv.hw,
+          isActiveNow: false,
+          hasMultipleIntervalsToday: todayIntervalCount > 1,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// Whether any interval matching [hkTime]'s day-of-week/holiday bitmask
+  /// carries real `iv[3]` headway data.
+  bool hasRealHeadwayIntervalsToday(DateTime hkTime, Set<String> holidays) {
+    if (schedules.isEmpty) return false;
+    final dayBit = _dayBitForDate(hkTime, holidays);
+    for (final iv in schedules) {
+      if (iv.length < 4 || iv[3] is! num) continue;
+      if ((iv[3] as num).toInt() <= 0) continue;
+      if (((iv[0] as num).toInt() & (1 << dayBit)) != 0) return true;
+    }
+    return false;
+  }
+
+  /// Formats the real headway text for [hkTime] (active window if >1 interval
+  /// today, next interval if between intervals, `'今日已無班次'` if all today's
+  /// intervals ended), or returns `null` if today lacks real `iv[3]` headways.
+  String? realHeadwayDisplay(DateTime hkTime, Set<String> holidays) {
+    final match = realHeadwayInterval(hkTime, holidays);
+    if (match != null) {
+      if (!match.isActiveNow) {
+        return '下時段 ${_fmtMin(match.startMin)}–${_fmtMin(match.endMin)} 約 ${match.headwayMin} 分鐘一班';
+      }
+      if (match.hasMultipleIntervalsToday) {
+        return '${_fmtMin(match.startMin)}–${_fmtMin(match.endMin)} 約 ${match.headwayMin} 分鐘一班';
+      }
+      return '約 ${match.headwayMin} 分鐘一班';
+    }
+    if (hasRealHeadwayIntervalsToday(hkTime, holidays)) {
+      return '今日已無班次';
+    }
+    return null;
+  }
+
+  /// Real interval headway text when today has real intervals, otherwise falls
+  /// back to time-of-day heuristic [estimatedHeadway].
+  String headwayOrEstimatedDisplay(
+    DateTime hkTime,
+    Set<String> holidays, {
+    bool tagEstimated = true,
+  }) {
+    if (hasExplicitDeparturesAt(hkTime, holidays)) {
+      final nextDep = nextDepartureMin(hkTime, holidays);
+      return nextDep != null ? '下一班 ${_fmtMin(nextDep)}' : '今日已無班次';
+    }
+    final realText = realHeadwayDisplay(hkTime, holidays);
+    if (realText != null) return realText;
+    final est = estimatedHeadway(hkTime);
+    return tagEstimated ? '$est（估算）' : est;
+  }
+
   /// Real headway in minutes from [schedules] (`iv[3]`) matching [hkTime]
   /// (holiday-aware, handling `end >= 1440` overnight wrap), or `null` if unavailable.
   int? realHeadwayMin(DateTime hkTime, Set<String> holidays) {
@@ -850,11 +985,20 @@ class DbRoute {
         final depText = nextDep != null ? '下一班 ${_fmtMin(nextDep)}' : '今日已無班次';
         return '服務中 · $range · $depText';
       }
-      final realHw = realHeadwayMin(hkTime, holidays);
-      final hwText = realHw != null
-          ? '約 $realHw 分鐘一班'
-          : '${estimatedHeadway(hkTime)}（估算）';
+      final hwText = headwayOrEstimatedDisplay(hkTime, holidays);
       return '服務中 · $range · $hwText';
+    }
+    final curMin = hkTime.hour * 60 + hkTime.minute;
+    final dayBit = _dayBitForDate(hkTime, holidays);
+    final hadEarlierToday = schedules.any((iv) =>
+        iv.length >= 3 &&
+        ((iv[0] as num).toInt() & (1 << dayBit)) != 0 &&
+        (iv[1] as num).toInt() < curMin);
+    if (hadEarlierToday) {
+      final nextIv = realHeadwayInterval(hkTime, holidays);
+      if (nextIv != null && !nextIv.isActiveNow) {
+        return '暫停服務 · $range · 下時段 ${_fmtMin(nextIv.startMin)}–${_fmtMin(nextIv.endMin)} 約 ${nextIv.headwayMin} 分鐘一班';
+      }
     }
     return '現已收車 · 頭班車 $firstDepartureStr（$range）';
   }

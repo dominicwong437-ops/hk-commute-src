@@ -146,7 +146,11 @@ class TransitDatabase {
 
   int _cellKey(int gx, int gy) => (gx + 50000) * 100000 + (gy + 50000);
 
+  @visibleForTesting
+  static DateTime Function()? clockOverrideForTesting;
+
   static DateTime nowHongKong() =>
+      clockOverrideForTesting?.call() ??
       DateTime.now().toUtc().add(const Duration(hours: 8));
 
   bool isRouteOperating(DbRoute r, DateTime hkTime) =>

@@ -28,6 +28,7 @@ class RouteDetailScreen extends StatefulWidget {
   final String? alightingStopName;
   final bool initialExpandBbi;
   final String? initialStopId;
+  final DateTime Function()? nowHkProvider;
 
   const RouteDetailScreen({
     super.key,
@@ -41,6 +42,7 @@ class RouteDetailScreen extends StatefulWidget {
     this.alightingStopName,
     this.initialExpandBbi = false,
     this.initialStopId,
+    this.nowHkProvider,
   });
 
   static ({LatLng center, double zoom}) resolveInitialMapView(
@@ -539,7 +541,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final sectionStartPositions = {for (final t in sectionTiers) t.$1: t.$3};
     final colorScheme = Theme.of(context).colorScheme;
     final fullFare = r.fares.isNotEmpty ? r.fares.first : 0.0;
-    final nowHk = TransitDatabase.nowHongKong();
+    final nowHk = widget.nowHkProvider?.call() ?? TransitDatabase.nowHongKong();
     final isNowRunning = db.isRouteOperating(r, nowHk);
     final statusBanner = r.statusAndScheduleBanner(nowHk, db.holidays);
     final dayNote = RouteLabel.routeDayNote(r);

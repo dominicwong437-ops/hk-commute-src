@@ -139,6 +139,7 @@ class RouteSearchTab extends StatefulWidget {
   final Map<int, List<EtaEntry>>? overrideStopEtas;
   final int? overrideNearestStopPos;
   final int? overrideNearestWalkMin;
+  final DateTime Function()? nowHkProvider;
 
   const RouteSearchTab({
     super.key,
@@ -152,6 +153,7 @@ class RouteSearchTab extends StatefulWidget {
     this.overrideStopEtas,
     this.overrideNearestStopPos,
     this.overrideNearestWalkMin,
+    this.nowHkProvider,
   });
 
   @override
@@ -1370,7 +1372,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final origDisp = PlaceNames.instance.display(r.origZh);
     final destDisp = PlaceNames.instance.display(r.destZh);
     final dirLabel = r.isCircular ? '循環線' : '往 $destDisp';
-    final nowHk = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final nowHk = widget.nowHkProvider?.call() ?? TransitDatabase.nowHongKong();
     final statusBanner = r.statusAndScheduleBanner(nowHk, db.holidays);
     final badge = RouteLabel.badgeSpec(r);
     final routeLabel = badge.hasUsableNumber

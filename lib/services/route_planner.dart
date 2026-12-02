@@ -141,13 +141,6 @@ class RoutePlanner {
     return (fare, full, null);
   }
 
-  static String _formatMinHHmm(int m) {
-    final norm = m % 1440;
-    final hh = (norm ~/ 60).toString().padLeft(2, '0');
-    final mm = (norm % 60).toString().padLeft(2, '0');
-    return '$hh:$mm';
-  }
-
   /// Actual wait minutes to `nextDepartureMin` (`>= boardTime`), returning
   /// `null` when [r] has explicit `iv[4]` departures today and none remain.
   static int? _explicitDepartureWaitMinutes(
@@ -180,11 +173,11 @@ class RoutePlanner {
     DateTime boardTime,
     Set<String> holidays,
   ) {
-    if (r.hasExplicitDeparturesAt(boardTime, holidays)) {
-      final nextDep = r.nextDepartureMin(boardTime, holidays);
-      return nextDep != null ? '下一班 ${_formatMinHHmm(nextDep)}' : '今日已無班次';
-    }
-    return r.estimatedHeadway(boardTime);
+    return r.headwayOrEstimatedDisplay(
+      boardTime,
+      holidays,
+      tagEstimated: false,
+    );
   }
 
   static int _estimateTransferWaitMinutes(
@@ -196,6 +189,14 @@ class RoutePlanner {
     if (r.hasExplicitDeparturesAt(hkTime, hols)) {
       final actualWait = _explicitDepartureWaitMinutes(r, hkTime, hols);
       if (actualWait != null) return actualWait;
+    }
+    final realInterval = r.realHeadwayInterval(hkTime, hols);
+    if (realInterval != null) {
+      if (realInterval.isActiveNow) {
+        return (realInterval.headwayMin ~/ 2).clamp(3, 20);
+      }
+      final curMin = hkTime.hour * 60 + hkTime.minute;
+      return (realInterval.startMin - curMin).clamp(3, 60);
     }
     final headwayStr = r.estimatedHeadway(hkTime);
     final nums = RegExp(r'\d+')
@@ -1814,10 +1815,9 @@ class RoutePlanner {
         gtfsId: r.gtfsId,
         note: explicitFirst
             ? '往 ${r.destZh}（${_legHeadwayHint(r, boardTime, db.holidays)} · 途經 ${bestJ - bestI} 個站）'
-            : '往 ${r.destZh}（途經 ${bestJ - bestI} 個站 · ${r.scheduleSummary}）',
+            : '往 ${r.destZh}（途經 ${bestJ - bestI} 個站 · ${_legHeadwayHint(r, boardTime, db.holidays)}）',
         estimatedWaitMin: wait1Min,
-        headwayHint:
-            explicitFirst ? _legHeadwayHint(r, boardTime, db.holidays) : null,
+        headwayHint: _legHeadwayHint(r, boardTime, db.holidays),
       ));
 
       if (dDest > 45) {
@@ -2117,8 +2117,6 @@ class RoutePlanner {
               final board1Time = depTime.add(Duration(minutes: walk1Min));
               final wait1Min = _boardingWaitMinutes(r, board1Time, db.holidays);
               if (wait1Min == null) continue;
-              final explicitFirst =
-                  r.hasExplicitDeparturesAt(board1Time, db.holidays);
               legs.add(RouteLeg(
                 mode: mode1,
                 routeIdx: r.idx,
@@ -2137,9 +2135,7 @@ class RoutePlanner {
                 gtfsId: r.gtfsId,
                 note: '往 ${r.destZh}，於 ${sAlight.nameZh} 落車轉港鐵',
                 estimatedWaitMin: wait1Min,
-                headwayHint: explicitFirst
-                    ? _legHeadwayHint(r, board1Time, db.holidays)
-                    : null,
+                headwayHint: _legHeadwayHint(r, board1Time, db.holidays),
               ));
               final exitSuffix =
                   bestTransferExit != null ? '（${bestTransferExit.code} 出口）' : '';
@@ -2460,11 +2456,13 @@ class RoutePlanner {
                   r.hasExplicitDeparturesAt(arriveBus2Time, db.holidays);
               final wait2Min = explicitSecond
                   ? _explicitDepartureWaitMinutes(r, arriveBus2Time, db.holidays)
-                  : _estimateTransferWaitMinutes(r, depTime, holidays: db.holidays);
+                  : _estimateTransferWaitMinutes(
+                      r,
+                      arriveBus2Time,
+                      holidays: db.holidays,
+                    );
               if (wait2Min == null) continue;
-              final headwayHint = explicitSecond
-                  ? _legHeadwayHint(r, arriveBus2Time, db.holidays)
-                  : r.estimatedHeadway(depTime);
+              final headwayHint = _legHeadwayHint(r, arriveBus2Time, db.holidays);
               final bus2BoardTime =
                   arriveBus2Time.add(Duration(minutes: wait2Min));
               if (!db.isRouteOperating(r, bus2BoardTime)) continue;
@@ -2757,8 +2755,6 @@ class RoutePlanner {
             final board1Time = depTime.add(Duration(minutes: walk1Min));
             final wait1Min = _boardingWaitMinutes(r1, board1Time, db.holidays);
             if (wait1Min == null) continue;
-            final explicitFirst =
-                r1.hasExplicitDeparturesAt(board1Time, db.holidays);
             legs.add(RouteLeg(
               mode: mode1,
               routeIdx: r1.idx,
@@ -2777,9 +2773,7 @@ class RoutePlanner {
               gtfsId: r1.gtfsId,
               note: '往 ${r1.destZh}（${k - board1} 站）',
               estimatedWaitMin: wait1Min,
-              headwayHint: explicitFirst
-                  ? _legHeadwayHint(r1, board1Time, db.holidays)
-                  : null,
+              headwayHint: _legHeadwayHint(r1, board1Time, db.holidays),
             ));
             // Explicit transparent transfer / waiting leg so sum(legs) == totalTimeMin!
             final xferEst = xferWalkM > 35
@@ -2803,11 +2797,13 @@ class RoutePlanner {
                 r2.hasExplicitDeparturesAt(arriveBus2Time, db.holidays);
             final wait2Min = explicitSecond
                 ? _explicitDepartureWaitMinutes(r2, arriveBus2Time, db.holidays)
-                : _estimateTransferWaitMinutes(r2, depTime, holidays: db.holidays);
+                : _estimateTransferWaitMinutes(
+                    r2,
+                    arriveBus2Time,
+                    holidays: db.holidays,
+                  );
             if (wait2Min == null) continue;
-            final headwayHint2 = explicitSecond
-                ? _legHeadwayHint(r2, arriveBus2Time, db.holidays)
-                : r2.estimatedHeadway(depTime);
+            final headwayHint2 = _legHeadwayHint(r2, arriveBus2Time, db.holidays);
             final bus2BoardTime =
                 arriveBus2Time.add(Duration(minutes: wait2Min));
             if (!db.isRouteOperating(r2, bus2BoardTime)) continue;
