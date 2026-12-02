@@ -1,5 +1,25 @@
+import 'package:flutter/material.dart';
 import '../models/transit_models.dart';
+import '../theme/app_tokens.dart';
 import 'place_names.dart';
+
+class RouteBadgeSpec {
+  final String text;
+  final String operatorLabel;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final IconData? icon;
+  final bool hasUsableNumber;
+
+  const RouteBadgeSpec({
+    required this.text,
+    required this.operatorLabel,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    this.icon,
+    required this.hasUsableNumber,
+  });
+}
 
 class ShortStopName {
   final String short;
@@ -179,5 +199,228 @@ class RouteLabel {
       fullOrig: orig.full,
       fullDest: dest.full,
     );
+  }
+
+  static final RegExp _pierNumRe = RegExp(
+    r'([一二三四五六七八九十]+|\d+)\s*號(碼頭|梯台)',
+  );
+
+  static String? _parseChineseOrArabicInt(String raw) {
+    final trimmed = raw.trim();
+    if (RegExp(r'^\d+$').hasMatch(trimmed)) return trimmed;
+    const digits = {
+      '一': 1,
+      '二': 2,
+      '三': 3,
+      '四': 4,
+      '五': 5,
+      '六': 6,
+      '七': 7,
+      '八': 8,
+      '九': 9,
+      '十': 10,
+    };
+    if (digits.containsKey(trimmed)) return digits[trimmed].toString();
+    return null;
+  }
+
+  static String? extractPierBadge(String rawOrig) {
+    final cleaned = PlaceNames.cleanFerryDisplay(rawOrig);
+    final m = _pierNumRe.firstMatch(cleaned);
+    if (m == null) return null;
+    final numStr = _parseChineseOrArabicInt(m.group(1) ?? '');
+    if (numStr == null) return null;
+    return '$numStr號${m.group(2) ?? '碼頭'}';
+  }
+
+  static const Set<String> _discoveryBayGtfsIds = {
+    '7010',
+    '7032',
+    '7041',
+    '7000013',
+    '7000016',
+    '7000023',
+  };
+
+  static const Set<String> _hkkfGtfsIds = {
+    '7007',
+    '7008',
+    '7009',
+    '7014',
+    '7000009',
+    '7000010',
+  };
+
+  static const Set<String> _sunFerryGtfsIds = {
+    '7005',
+    '7006',
+    '7015',
+    '7019',
+    '7020',
+    '7000008',
+  };
+
+  static const Set<String> _kaitoGtfsIds = {
+    '7001',
+    '7016',
+    '7026',
+    '7027',
+    '7035',
+    '7036',
+    '7051',
+    '7052',
+    '7053',
+    '7055',
+    '7057',
+    '7058',
+    '7000006',
+    '7000025',
+    '7000027',
+    '7000030',
+    '7000031',
+  };
+
+  static bool isKaitoFerry(DbRoute r) {
+    if (r.mode != TransportMode.ferry) return false;
+    if (r.schedules.any((iv) => iv.length >= 5 && iv[4] is List)) return true;
+    final gid = r.gtfsId.trim();
+    return gid.startsWith('kaito_') || _kaitoGtfsIds.contains(gid);
+  }
+
+  /// Operator color/icon/short-label descriptor for left list badges and headers.
+  /// Never returns a full long `orig-dest` route name as badge text.
+  static RouteBadgeSpec badgeSpec(DbRoute r) {
+    switch (r.mode) {
+      case TransportMode.kmb:
+      case TransportMode.kmbCtb:
+        return RouteBadgeSpec(
+          text: r.routeNo,
+          operatorLabel: r.mode.label,
+          backgroundColor: OperatorColors.kmb,
+          foregroundColor: OperatorColors.onKmb,
+          hasUsableNumber: true,
+        );
+      case TransportMode.ctb:
+        return RouteBadgeSpec(
+          text: r.routeNo,
+          operatorLabel: r.mode.label,
+          backgroundColor: OperatorColors.ctb,
+          foregroundColor: OperatorColors.onCtb,
+          hasUsableNumber: true,
+        );
+      case TransportMode.lwb:
+        return RouteBadgeSpec(
+          text: r.routeNo,
+          operatorLabel: r.mode.label,
+          backgroundColor: OperatorColors.lwb,
+          foregroundColor: OperatorColors.onLwb,
+          hasUsableNumber: true,
+        );
+      case TransportMode.nlb:
+        return RouteBadgeSpec(
+          text: r.routeNo,
+          operatorLabel: r.mode.label,
+          backgroundColor: OperatorColors.nlb,
+          foregroundColor: OperatorColors.onNlb,
+          hasUsableNumber: true,
+        );
+      case TransportMode.gmb:
+        return RouteBadgeSpec(
+          text: r.routeNo,
+          operatorLabel: r.mode.label,
+          backgroundColor: OperatorColors.gmb,
+          foregroundColor: OperatorColors.onGmb,
+          hasUsableNumber: true,
+        );
+      case TransportMode.lrt:
+        return RouteBadgeSpec(
+          text: r.routeNo,
+          operatorLabel: r.mode.label,
+          backgroundColor: AppTokens.mtrLineColor('LRT'),
+          foregroundColor: AppTokens.mtrLineOnColor('LRT'),
+          hasUsableNumber: true,
+        );
+      case TransportMode.mtrBus:
+        return RouteBadgeSpec(
+          text: r.routeNo,
+          operatorLabel: r.mode.label,
+          backgroundColor: OperatorColors.mtrBrand,
+          foregroundColor: OperatorColors.onMtrBrand,
+          hasUsableNumber: true,
+        );
+      case TransportMode.mtr:
+        return RouteBadgeSpec(
+          text: r.routeNo,
+          operatorLabel: r.mode.label,
+          backgroundColor: AppTokens.mtrLineColor(r.routeNo),
+          foregroundColor: AppTokens.mtrLineOnColor(r.routeNo),
+          icon: Icons.directions_subway,
+          hasUsableNumber: false,
+        );
+      case TransportMode.tram:
+        return const RouteBadgeSpec(
+          text: '電車',
+          operatorLabel: '電車',
+          backgroundColor: OperatorColors.tram,
+          foregroundColor: OperatorColors.onTram,
+          icon: Icons.tram,
+          hasUsableNumber: false,
+        );
+      case TransportMode.starFerry:
+        final pier = extractPierBadge(r.origZh);
+        return RouteBadgeSpec(
+          text: pier ?? '天星',
+          operatorLabel: '天星',
+          backgroundColor: OperatorColors.starFerry,
+          foregroundColor: OperatorColors.onStarFerry,
+          icon: Icons.directions_boat,
+          hasUsableNumber: false,
+        );
+      case TransportMode.ferry:
+        final gid = r.gtfsId.trim();
+        final Color bg;
+        final Color fg;
+        final String opLabel;
+        if (_discoveryBayGtfsIds.contains(gid) ||
+            r.origZh.contains('愉景灣') ||
+            r.destZh.contains('愉景灣')) {
+          bg = OperatorColors.discoveryBayFerry;
+          fg = OperatorColors.onDiscoveryBayFerry;
+          opLabel = '愉景灣';
+        } else if (_hkkfGtfsIds.contains(gid) || r.routeNo.startsWith('KF')) {
+          bg = OperatorColors.hkkfFerry;
+          fg = OperatorColors.onHkkfFerry;
+          opLabel = '港九';
+        } else if (_sunFerryGtfsIds.contains(gid)) {
+          bg = OperatorColors.sunFerry;
+          fg = OperatorColors.onSunFerry;
+          opLabel = '新渡輪';
+        } else if (isKaitoFerry(r)) {
+          bg = OperatorColors.ferry;
+          fg = OperatorColors.onFerry;
+          opLabel = '街渡';
+        } else {
+          bg = OperatorColors.ferry;
+          fg = OperatorColors.onFerry;
+          opLabel = '渡輪';
+        }
+        final pier = extractPierBadge(r.origZh);
+        return RouteBadgeSpec(
+          text: pier ?? opLabel,
+          operatorLabel: opLabel,
+          backgroundColor: bg,
+          foregroundColor: fg,
+          icon: Icons.directions_boat,
+          hasUsableNumber: false,
+        );
+      case TransportMode.walk:
+        return const RouteBadgeSpec(
+          text: '步行',
+          operatorLabel: '步行',
+          backgroundColor: OperatorColors.walkDash,
+          foregroundColor: Color(0xFFFFFFFF),
+          hasUsableNumber: false,
+        );
+    }
   }
 }

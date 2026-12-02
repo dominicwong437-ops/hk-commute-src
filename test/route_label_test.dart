@@ -1,6 +1,32 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/route_label.dart';
+import 'package:hk_transit_app/theme/app_tokens.dart';
+
+DbRoute _sampleRoute({
+  required TransportMode mode,
+  required int opCode,
+  required String routeNo,
+  String origZh = '起點',
+  String destZh = '終點',
+  String gtfsId = '1',
+  List<List<dynamic>> schedules = const [],
+}) =>
+    DbRoute(
+      idx: 0,
+      opCode: opCode,
+      mode: mode,
+      routeNo: routeNo,
+      bound: 'O',
+      serviceType: '1',
+      origZh: origZh,
+      destZh: destZh,
+      jtMin: 20,
+      stopIndices: const [0, 1],
+      fares: const [5.0],
+      gtfsId: gtfsId,
+      schedules: schedules,
+    );
 
 void main() {
   test('shortStopName applies mode-specific suffix rules without mutating full names', () {
@@ -41,5 +67,93 @@ void main() {
     final emptyFallback = RouteLabel.shortStopName('渡輪碼頭', TransportMode.ferry);
     expect(emptyFallback.short, '渡輪碼頭');
     expect(emptyFallback.full, '渡輪碼頭');
+  });
+
+  test('badgeSpec assigns operator colors, pier numbers, and never leaks long route names', () {
+    final star = RouteLabel.badgeSpec(_sampleRoute(
+      mode: TransportMode.starFerry,
+      opCode: 9,
+      routeNo: '中環線',
+      origZh: '民光街中環 七號碼頭',
+      destZh: '梳士巴利道天星渡輪碼頭',
+      gtfsId: '7030',
+    ));
+    expect(star.backgroundColor, OperatorColors.starFerry);
+    expect(star.text, '7號碼頭');
+    expect(star.hasUsableNumber, isFalse);
+
+    final sun = RouteLabel.badgeSpec(_sampleRoute(
+      mode: TransportMode.ferry,
+      opCode: 10,
+      routeNo: '民光街中環五-新興海傍街長',
+      origZh: '民光街中環五號碼頭',
+      destZh: '新興海傍街長洲渡輪碼頭',
+      gtfsId: '7005',
+    ));
+    expect(sun.backgroundColor, OperatorColors.sunFerry);
+    expect(sun.text, '5號碼頭');
+
+    final hkkf = RouteLabel.badgeSpec(_sampleRoute(
+      mode: TransportMode.ferry,
+      opCode: 10,
+      routeNo: '露坪街坪洲-民光街中環六',
+      origZh: '露坪街坪洲渡輪碼頭',
+      destZh: '民光街中環六號碼頭',
+      gtfsId: '7007',
+    ));
+    expect(hkkf.backgroundColor, OperatorColors.hkkfFerry);
+    expect(hkkf.text, '港九');
+
+    final dbay = RouteLabel.badgeSpec(_sampleRoute(
+      mode: TransportMode.ferry,
+      opCode: 10,
+      routeNo: '大嶼山愉景灣-民光街中環三',
+      origZh: '大嶼山愉景灣廣場徑愉景灣渡輪碼頭',
+      destZh: '民光街中環三號碼頭',
+      gtfsId: '7010',
+    ));
+    expect(dbay.backgroundColor, OperatorColors.discoveryBayFerry);
+    expect(dbay.text, '愉景灣');
+
+    final kaito = RouteLabel.badgeSpec(_sampleRoute(
+      mode: TransportMode.ferry,
+      opCode: 10,
+      routeNo: '香港仔|香港-蒲台島蒲台',
+      origZh: '香港仔|香港仔海濱公園旁浮躉',
+      destZh: '蒲台島蒲台公眾碼頭',
+      gtfsId: '7057',
+      schedules: const [[64, 600, 900, 300, [600, 900]]],
+    ));
+    expect(kaito.backgroundColor, OperatorColors.ferry);
+    expect(kaito.text, '街渡');
+
+    final mtr = RouteLabel.badgeSpec(_sampleRoute(
+      mode: TransportMode.mtr,
+      opCode: 2,
+      routeNo: 'EAL',
+      gtfsId: 'EAL',
+    ));
+    expect(mtr.backgroundColor, AppTokens.mtrLineColor('EAL'));
+    expect(mtr.text, 'EAL');
+    expect(mtr.hasUsableNumber, isFalse);
+
+    final tram = RouteLabel.badgeSpec(_sampleRoute(
+      mode: TransportMode.tram,
+      opCode: 11,
+      routeNo: '筲箕灣-跑馬地',
+      gtfsId: 'TRAM_1',
+    ));
+    expect(tram.backgroundColor, OperatorColors.tram);
+    expect(tram.text, '電車');
+    expect(tram.hasUsableNumber, isFalse);
+
+    final bus = RouteLabel.badgeSpec(_sampleRoute(
+      mode: TransportMode.kmb,
+      opCode: 0,
+      routeNo: '235',
+    ));
+    expect(bus.text, '235');
+    expect(bus.hasUsableNumber, isTrue);
+    expect(bus.icon, isNull);
   });
 }

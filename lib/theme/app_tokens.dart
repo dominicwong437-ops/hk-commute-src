@@ -171,6 +171,18 @@ class OperatorColors {
   static const Color ferry = Color(0xFF1D3F72);
   static const Color onFerry = Color(0xFFFFFFFF);
 
+  static const Color starFerry = Color(0xFF14532D);
+  static const Color onStarFerry = Color(0xFFFFFFFF);
+
+  static const Color sunFerry = Color(0xFFC2410C);
+  static const Color onSunFerry = Color(0xFFFFFFFF);
+
+  static const Color hkkfFerry = Color(0xFF0E7490);
+  static const Color onHkkfFerry = Color(0xFFFFFFFF);
+
+  static const Color discoveryBayFerry = Color(0xFF3730A3);
+  static const Color onDiscoveryBayFerry = Color(0xFFFFFFFF);
+
   static const Color mtrBrand = Color(0xFFAC2E44);
   static const Color onMtrBrand = Color(0xFFFFFFFF);
 

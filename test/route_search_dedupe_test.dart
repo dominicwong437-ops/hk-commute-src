@@ -150,9 +150,11 @@ void main() {
     await tester.pump();
 
     expect(find.text('3 條結果'), findsOneWidget);
-    expect(find.text('民光街中環三-大嶼山愉景灣'), findsOneWidget);
-    expect(find.text('大嶼山遊艇徑-大嶼山梅窩路'), findsOneWidget);
-    expect(find.text('露坪街坪洲-大嶼山遊艇徑'), findsOneWidget);
+    expect(find.text('民光街中環三-大嶼山愉景灣'), findsNothing);
+    expect(find.text('大嶼山遊艇徑-大嶼山梅窩路'), findsNothing);
+    expect(find.text('露坪街坪洲-大嶼山遊艇徑'), findsNothing);
+    expect(find.text('3號碼頭'), findsOneWidget);
+    expect(find.text('愉景灣'), findsWidgets);
   });
 
   testWidgets('NLB 37M circular variants stay distinct with stop-count differentiator tags',
@@ -226,7 +228,8 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.textContaining('|'), findsNothing);
-    expect(find.text('香港仔-蒲台島蒲台'), findsOneWidget);
+    expect(find.text('香港仔-蒲台島蒲台'), findsNothing);
+    expect(find.text('街渡'), findsOneWidget);
     expect(find.text('香港仔海濱公園旁浮躉 → 蒲台島蒲台公眾碼頭'), findsOneWidget);
 
     final statusFinder = find.textContaining('${potoi.stopIndices.length} 站 ·');

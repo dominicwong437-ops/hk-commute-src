@@ -12,6 +12,7 @@ import '../services/hk_gov_api.dart';
 import '../services/location_service.dart';
 import '../services/route_bbi_summary.dart';
 import '../services/route_geometry_service.dart';
+import '../services/route_label.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/hk_map_tiles.dart';
@@ -557,28 +558,52 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           children: [
             Row(
               children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 160),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: r.badgeColor,
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    child: Text(
-                      r.mode == TransportMode.mtr
+                Builder(builder: (_) {
+                  final badge = RouteLabel.badgeSpec(r);
+                  final pillText = badge.hasUsableNumber
+                      ? '${r.mode.label} ${badge.text}'
+                      : (r.mode == TransportMode.mtr
                           ? db.routeDisplayName(r)
-                          : '${r.mode.label} ${PlaceNames.cleanFerryDisplay(r.routeNo)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: r.badgeTextColor,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
+                          : badge.text);
+                  return ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badge.backgroundColor,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (badge.icon != null) ...[
+                            Icon(
+                              badge.icon,
+                              size: 12,
+                              color: badge.foregroundColor,
+                            ),
+                            const SizedBox(width: 3),
+                          ],
+                          Flexible(
+                            child: Text(
+                              pillText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: badge.foregroundColor,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                ),
+                  );
+                }),
                 const SizedBox(width: 8),
                 Expanded(
                   child: r.isCircular

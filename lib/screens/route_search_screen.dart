@@ -7,6 +7,7 @@ import '../services/app_prefs.dart';
 import '../services/hk_gov_api.dart';
 import '../services/location_service.dart';
 import '../services/route_bbi_summary.dart';
+import '../services/route_label.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
 import 'route_detail_screen.dart';
@@ -91,63 +92,9 @@ extension RouteOperatorFilterX on RouteOperatorFilter {
   }
 }
 
-Color _routeOperatorBg(DbRoute r) {
-  switch (r.mode) {
-    case TransportMode.kmb:
-    case TransportMode.kmbCtb:
-      return OperatorColors.kmb;
-    case TransportMode.ctb:
-      return OperatorColors.ctb;
-    case TransportMode.lwb:
-      return OperatorColors.lwb;
-    case TransportMode.nlb:
-      return OperatorColors.nlb;
-    case TransportMode.gmb:
-      return OperatorColors.gmb;
-    case TransportMode.mtr:
-      return AppTokens.mtrLineColor(r.routeNo);
-    case TransportMode.lrt:
-      return AppTokens.mtrLineColor('LRT');
-    case TransportMode.mtrBus:
-      return OperatorColors.mtrBrand;
-    case TransportMode.tram:
-      return OperatorColors.tram;
-    case TransportMode.ferry:
-    case TransportMode.starFerry:
-      return OperatorColors.ferry;
-    case TransportMode.walk:
-      return OperatorColors.walkDash;
-  }
-}
+Color _routeOperatorBg(DbRoute r) => RouteLabel.badgeSpec(r).backgroundColor;
 
-Color _routeOperatorFg(DbRoute r) {
-  switch (r.mode) {
-    case TransportMode.kmb:
-    case TransportMode.kmbCtb:
-      return OperatorColors.onKmb;
-    case TransportMode.ctb:
-      return OperatorColors.onCtb;
-    case TransportMode.lwb:
-      return OperatorColors.onLwb;
-    case TransportMode.nlb:
-      return OperatorColors.onNlb;
-    case TransportMode.gmb:
-      return OperatorColors.onGmb;
-    case TransportMode.mtr:
-      return AppTokens.mtrLineOnColor(r.routeNo);
-    case TransportMode.lrt:
-      return AppTokens.mtrLineOnColor('LRT');
-    case TransportMode.mtrBus:
-      return OperatorColors.onMtrBrand;
-    case TransportMode.tram:
-      return OperatorColors.onTram;
-    case TransportMode.ferry:
-    case TransportMode.starFerry:
-      return OperatorColors.onFerry;
-    case TransportMode.walk:
-      return const Color(0xFFFFFFFF);
-  }
-}
+Color _routeOperatorFg(DbRoute r) => RouteLabel.badgeSpec(r).foregroundColor;
 
 String _shortRouteTerminus(String raw) {
   var s = PlaceNames.instance.display(raw).trim();
@@ -1099,7 +1046,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   }
 
   Widget _buildVerticalResultsList(AppPaletteTokens t) {
-    final db = TransitDatabase.instance;
     return ListView.separated(
       key: const PageStorageKey<String>('route_search_results_list'),
       controller: _resultsScrollCtrl,
@@ -1112,9 +1058,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
         final r = entry.primary;
         final isFerry =
             r.mode == TransportMode.ferry || r.mode == TransportMode.starFerry;
-        final routeLabel = r.mode == TransportMode.mtr
-            ? db.routeDisplayName(r)
-            : (isFerry ? PlaceNames.cleanFerryDisplay(r.routeNo) : r.routeNo);
+        final badge = RouteLabel.badgeSpec(r);
         final origDisp = PlaceNames.instance.display(r.origZh);
         final destDisp = PlaceNames.instance.display(r.destZh);
         return Material(
@@ -1126,30 +1070,55 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
               child: Row(
                 children: [
                   Container(
-                    constraints: BoxConstraints(
-                      minWidth: 52,
-                      maxWidth: isFerry ? 116 : 96,
-                    ),
+                    width: 68,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                      horizontal: 6,
+                      vertical: 5,
                     ),
                     decoration: BoxDecoration(
-                      color: _routeOperatorBg(r),
+                      color: badge.backgroundColor,
                       borderRadius: BorderRadius.circular(6),
                     ),
                     alignment: Alignment.center,
-                    child: Text(
-                      routeLabel,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: routeLabel.length > 6 ? 12 : 15,
-                        fontWeight: FontWeight.w900,
-                        color: _routeOperatorFg(r),
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: badge.icon != null
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  badge.icon,
+                                  size: 13,
+                                  color: badge.foregroundColor,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  badge.text,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: badge.foregroundColor,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Text(
+                              badge.text,
+                              maxLines: 1,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w900,
+                                color: badge.foregroundColor,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1332,12 +1301,11 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final dirLabel = r.isCircular ? '循環線' : '往 $destDisp';
     final nowHk = DateTime.now().toUtc().add(const Duration(hours: 8));
     final statusBanner = r.statusAndScheduleBanner(nowHk, db.holidays);
-    final isFerry =
-        r.mode == TransportMode.ferry || r.mode == TransportMode.starFerry;
-    final routeLabel = r.mode == TransportMode.mtr
-        ? db.routeDisplayName(r)
-        : (isFerry ? PlaceNames.cleanFerryDisplay(r.routeNo) : r.routeNo);
-    final isLongLabel = routeLabel.length > 6;
+    final badge = RouteLabel.badgeSpec(r);
+    final routeLabel = badge.hasUsableNumber
+        ? r.routeNo
+        : (r.mode == TransportMode.mtr ? db.routeDisplayName(r) : badge.text);
+    final isLongLabel = !badge.hasUsableNumber || routeLabel.length > 6;
 
     Widget buildTitleBlock() {
       return Column(
