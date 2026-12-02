@@ -98,16 +98,6 @@ Color _routeOperatorBg(DbRoute r) => RouteLabel.badgeSpec(r).backgroundColor;
 
 Color _routeOperatorFg(DbRoute r) => RouteLabel.badgeSpec(r).foregroundColor;
 
-String _shortRouteTerminus(String raw) {
-  var s = PlaceNames.instance.display(raw).trim();
-  for (final suffix in const ['公共運輸交匯處', '巴士總站', '總站', '碼頭']) {
-    if (s.endsWith(suffix) && s.length > suffix.length + 1) {
-      s = s.substring(0, s.length - suffix.length);
-    }
-  }
-  return s;
-}
-
 class _RouteSearchEntry {
   final String key;
   final DbRoute primary;
@@ -952,7 +942,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
           else ...[
             _buildSelectedRouteHeader(context, selected, displayStops, t),
             if (selectedEntry != null && selectedEntry.opposite != null)
-              _buildDirectionToggleBar(selectedEntry, selected, t),
+              _buildDirectionToggleBar(selectedEntry, t),
             FerryTimetableSection(
               route: selected,
               nowHk: widget.nowHkProvider?.call() ??
@@ -1312,54 +1302,42 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
 
   Widget _buildDirectionToggleBar(
     _RouteSearchEntry entry,
-    DbRoute current,
     AppPaletteTokens t,
   ) {
-    final other = entry.primary.idx == current.idx
-        ? entry.opposite!
-        : entry.primary;
-    final currDest = _shortRouteTerminus(current.destZh);
-    final oppDest = _shortRouteTerminus(other.destZh);
     return Container(
       decoration: BoxDecoration(
         color: t.surface,
         border: Border(bottom: BorderSide(color: t.border, width: 1)),
       ),
-      child: InkWell(
-        onTap: () => _toggleEntryDirection(entry),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: [
-              Icon(Icons.swap_horiz, size: 18, color: t.brand),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '往$currDest',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: t.ink,
-                        ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('route_search_direction_toggle'),
+          onTap: () => _toggleEntryDirection(entry),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.swap_horiz, size: 18, color: t.brand),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      '切換方向',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: t.ink,
                       ),
-                      TextSpan(
-                        text: ' / 往$oppDest',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: t.muted,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

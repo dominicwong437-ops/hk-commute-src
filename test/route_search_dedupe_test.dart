@@ -40,8 +40,18 @@ void main() {
     await tester.pump();
 
     expect(find.text('1 條結果'), findsOneWidget);
-    expect(find.textContaining('往深圳灣口岸(特快)'), findsWidgets);
-    expect(find.textContaining('往元朗港鐵站(特快)'), findsWidgets);
+    expect(find.text('切換方向'), findsOneWidget);
+    final xb2Before = tester
+        .widget<Text>(find.byKey(const ValueKey('route_search_header_title')))
+        .data!;
+    await tester.tap(find.byKey(const ValueKey('route_search_direction_toggle')));
+    await tester.pump();
+    final xb2After = tester
+        .widget<Text>(find.byKey(const ValueKey('route_search_header_title')))
+        .data!;
+    expect(xb2After, isNot(equals(xb2Before)));
+    expect('$xb2Before|$xb2After', contains('深圳灣口岸'));
+    expect('$xb2Before|$xb2After', contains('元朗'));
 
     // Search 258D in same tab -> stays 1 collapsed O/I result.
     await tester.enterText(find.byType(TextField), '258D');
@@ -108,8 +118,18 @@ void main() {
     await tester.pump();
 
     expect(find.text('1 條結果'), findsOneWidget);
-    expect(find.textContaining('往大澳'), findsWidgets);
-    expect(find.textContaining('往梅窩'), findsWidgets);
+    expect(find.text('切換方向'), findsOneWidget);
+    final beforeDir = tester
+        .widget<Text>(find.byKey(const ValueKey('route_search_header_title')))
+        .data!;
+    await tester.tap(find.byKey(const ValueKey('route_search_direction_toggle')));
+    await tester.pump();
+    final afterDir = tester
+        .widget<Text>(find.byKey(const ValueKey('route_search_header_title')))
+        .data!;
+    expect(afterDir, isNot(equals(beforeDir)));
+    expect('$beforeDir|$afterDir', contains('梅窩'));
+    expect('$beforeDir|$afterDir', contains('大澳'));
   });
 
   testWidgets('Duplicate ferry pairs appear once per direction in ferry filter list',
@@ -454,5 +474,74 @@ void main() {
         );
       }
     }
+  });
+
+  testWidgets('RouteSearchTab direction toggle bar shows compact fixed 切換方向 (>=44dp, 360dp textScaler 1.3, zero overflow)', (tester) async {
+    await tester.runAsync(() async {
+      await TransitDatabase.instance.ensureLoaded();
+      await AppPrefs.instance.ensureLoaded();
+      await AppPrefs.instance.setEcoDataSaver(true);
+    });
+
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final db = TransitDatabase.instance;
+    final longTermRoute = db.routes.firstWhere(
+      (r) => r.mode == TransportMode.kmb && db.findOppositeRoute(r) != null,
+    );
+    final oppRoute = db.findOppositeRoute(longTermRoute)!;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: Scaffold(
+            body: RouteSearchTab(
+              userGpsLocation: null,
+              onPickPlaceForPlanner: _noopPick,
+              overrideRoutes: [longTermRoute, oppRoute],
+              overrideStops: db.stops,
+              overrideStopEtas: const {},
+              nowHkProvider: () => DateTime(2026, 6, 1, 10, 0),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    final toggleFinder = find.byKey(const ValueKey('route_search_direction_toggle'));
+    expect(toggleFinder, findsOneWidget);
+    expect(
+      find.descendant(of: toggleFinder, matching: find.text('切換方向')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: toggleFinder, matching: find.byIcon(Icons.swap_horiz)),
+      findsOneWidget,
+    );
+    expect(tester.getSize(toggleFinder).height, greaterThanOrEqualTo(44.0));
+
+    final labelRp = tester.renderObject<RenderParagraph>(
+      find.descendant(of: toggleFinder, matching: find.text('切換方向')),
+    );
+    expect(labelRp.didExceedMaxLines, isFalse);
+
+    final headerBefore = tester
+        .widget<Text>(find.byKey(const ValueKey('route_search_header_title')))
+        .data!;
+    await tester.tap(toggleFinder);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final headerAfter = tester
+        .widget<Text>(find.byKey(const ValueKey('route_search_header_title')))
+        .data!;
+    expect(headerAfter, isNot(equals(headerBefore)));
   });
 }

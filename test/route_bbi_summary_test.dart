@@ -457,19 +457,22 @@ void main() {
     // Open main 680 entry -> defaults to Outbound (沙田市中心 → 中環碼頭)
     await tester.tap(find.text('沙田市中心 → 中環碼頭'));
     await tester.pump();
-    expect(find.text('往中環 / 往沙田市中心', findRichText: true), findsOneWidget);
+    expect(find.text('切換方向'), findsOneWidget);
+    expect(find.textContaining('沙田市中心 → 中環'), findsOneWidget);
 
-    // Toggle direction -> switches to Inbound (往沙田市中心 / 往中環)
-    await tester.tap(find.byIcon(Icons.swap_horiz));
+    // Toggle direction -> switches to Inbound (中環碼頭 → 沙田市中心)
+    await tester.tap(find.byKey(const ValueKey('route_search_direction_toggle')));
     await tester.pump();
-    expect(find.text('往沙田市中心 / 往中環', findRichText: true), findsOneWidget);
+    expect(find.text('切換方向'), findsOneWidget);
+    expect(find.textContaining('中環碼頭 → 沙田市中心'), findsOneWidget);
 
     // Return to list and reopen 680 -> remembers Inbound direction
     await tester.tap(find.byTooltip('返回路線列表'));
     await tester.pump();
     await tester.tap(find.text('沙田市中心 → 中環碼頭'));
     await tester.pump();
-    expect(find.text('往沙田市中心 / 往中環', findRichText: true), findsOneWidget);
+    expect(find.text('切換方向'), findsOneWidget);
+    expect(find.textContaining('中環碼頭 → 沙田市中心'), findsOneWidget);
   });
 
   testWidgets('Clear (X) button shows when field has text, clears text and results, and keeps focus', (tester) async {
