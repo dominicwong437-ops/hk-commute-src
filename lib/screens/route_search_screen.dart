@@ -535,6 +535,14 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             sameStops = inter / larger.length >= 0.90 ||
                 (isFerry && smaller.length >= 2 && inter == smaller.length);
           }
+        } else if (ri.isCircular &&
+            rj.isCircular &&
+            rj.opCode == ri.opCode &&
+            ri.routeNo.trim().toUpperCase() == rj.routeNo.trim().toUpperCase() &&
+            si.isNotEmpty &&
+            si.length == sj.length &&
+            si.containsAll(sj)) {
+          sameStops = true;
         } else if (isFerry &&
             rj.opCode == ri.opCode &&
             ri.routeNo.trim().toUpperCase() == rj.routeNo.trim().toUpperCase() &&
@@ -670,13 +678,28 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       entryOrder.add(ci);
     }
 
+    final opGroupCounts = <String, int>{};
+    for (final ci in entryOrder) {
+      final primary = resolvedPairs[ci]!.primary;
+      final opGroup = '${primary.opCode}|${primary.routeNo.trim().toUpperCase()}';
+      opGroupCounts[opGroup] = (opGroupCounts[opGroup] ?? 0) + 1;
+    }
+
     final entries = <_RouteSearchEntry>[];
     for (final ci in entryOrder) {
       final pair = resolvedPairs[ci]!;
       final primary = pair.primary;
       final svc = primary.serviceType;
-      final variantLabel = (svc.isNotEmpty && svc != '1') ? '特別班' : null;
       final opGroup = '${primary.opCode}|${primary.routeNo.trim().toUpperCase()}';
+      final hasVariants = (opGroupCounts[opGroup] ?? 0) > 1;
+      final String? variantLabel;
+      if (svc.isNotEmpty && svc != '1') {
+        variantLabel = '特別班';
+      } else if (hasVariants) {
+        variantLabel = '${primary.stopIndices.length} 站';
+      } else {
+        variantLabel = null;
+      }
       entries.add(_RouteSearchEntry(
         key: '$opGroup|${primary.idx}|${pair.opposite?.idx ?? -1}',
         primary: primary,

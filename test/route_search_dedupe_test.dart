@@ -154,4 +154,40 @@ void main() {
     expect(find.text('大嶼山遊艇徑-大嶼山梅窩路'), findsOneWidget);
     expect(find.text('露坪街坪洲|-大嶼山遊艇徑'), findsOneWidget);
   });
+
+  testWidgets('NLB 37M circular variants stay distinct with stop-count differentiator tags',
+      (tester) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      await AppPrefs.instance.ensureLoaded();
+    });
+
+    final db = TransitDatabase.instance;
+    final nlb37m = [
+      for (final r in db.routes)
+        if (r.opCode == 8 && r.routeNo == '37M') r,
+    ];
+    expect(nlb37m.length, 2);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RouteSearchTab(
+            key: const ValueKey('nlb37m'),
+            userGpsLocation: null,
+            onPickPlaceForPlanner: _noopPick,
+            initialQuery: '37M',
+            overrideRoutes: nlb37m,
+            overrideStops: db.stops,
+            overrideStopEtas: const {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('2 條結果'), findsOneWidget);
+    expect(find.text('10 站'), findsOneWidget);
+    expect(find.text('12 站'), findsOneWidget);
+  });
 }

@@ -576,11 +576,40 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    '${PlaceNames.instance.display(r.origZh)} → ${PlaceNames.instance.display(r.destZh)}',
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: r.isCircular
+                      ? Text.rich(
+                          TextSpan(
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            children: [
+                              TextSpan(
+                                text: PlaceNames.instance.display(r.origZh),
+                              ),
+                              const WidgetSpan(
+                                alignment: PlaceholderAlignment.middle,
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 4),
+                                  child: Icon(Icons.loop, size: 15),
+                                ),
+                              ),
+                              TextSpan(
+                                text: PlaceNames.instance.display(r.destZh),
+                              ),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : Text(
+                          '${PlaceNames.instance.display(r.origZh)} → ${PlaceNames.instance.display(r.destZh)}',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                 ),
               ],
             ),
