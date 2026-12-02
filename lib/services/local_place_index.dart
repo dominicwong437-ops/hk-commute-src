@@ -404,7 +404,14 @@ class LocalPlaceIndex {
     );
     final stops = <Map<String, dynamic>>[];
     if (TransitDatabase.instance.isLoaded) {
-      for (final s in TransitDatabase.instance.stops) {
+      final db = TransitDatabase.instance;
+      for (final s in db.stops) {
+        final routeIndices = db.stopToRoutes[s.idx];
+        if (routeIndices != null &&
+            routeIndices.isNotEmpty &&
+            routeIndices.every(db.isRouteHidden)) {
+          continue;
+        }
         stops.add({
           'id': s.stopId,
           'zh': s.nameZh,

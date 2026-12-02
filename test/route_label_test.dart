@@ -359,7 +359,7 @@ void main() {
         underivable.add('${r.gtfsId}:${r.routeNo}:${r.bound}');
       }
     }
-    expect(underivable.length, 21); // 19 licensed without ferry_fares + 2 KF4 bounds
+    expect(underivable.length, 13); // 11 licensed without ferry_fares + 2 KF4 bounds
   });
 
   test('Official TD/operator boat-type and seat-class terms match RouteLabel single constants', () {

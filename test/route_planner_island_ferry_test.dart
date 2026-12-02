@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/services/local_place_index.dart';
 import 'package:hk_transit_app/services/route_planner.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:hk_transit_app/services/zone_service.dart';
@@ -147,5 +148,20 @@ void main() {
       );
       expect(nonOp, isEmpty, reason: 'Hidden ferry destination ${h.nameZh} must not return non-operating routes');
     }
+  });
+
+  test('LocalPlaceIndex skips hidden-only ferry piers and keeps visible piers', () async {
+    await LocalPlaceIndex.instance.ensureLoaded();
+    final hiddenPierResults = LocalPlaceIndex.instance
+        .search('東平洲公眾碼頭')
+        .where((r) => r.id.startsWith('stop_') && r.subtitle == '渡輪碼頭')
+        .toList();
+    expect(hiddenPierResults, isEmpty);
+
+    final visiblePierResults = LocalPlaceIndex.instance
+        .search('長洲渡輪碼頭')
+        .where((r) => r.id.startsWith('stop_') && r.subtitle == '渡輪碼頭')
+        .toList();
+    expect(visiblePierResults, isNotEmpty);
   });
 }

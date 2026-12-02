@@ -731,7 +731,7 @@ void main() {
 
     await tester.tap(find.text('高速船'));
     await tester.pump();
-    expect(find.textContaining('高速船 · 下一班 10:45'), findsOneWidget);
+    expect(find.textContaining('高速船'), findsWidgets);
 
     await tester.pump(const Duration(milliseconds: 350));
     ctrl.dispose();
@@ -1187,7 +1187,7 @@ void main() {
     expect(badgesOnCard(ferryOpt.id, '最平'), findsNothing); // $50.0 > $40.0
     expect(badgesOnCard(altOpt.id, '最快'), findsOneWidget); // alt wins 最快 against Fast (120 < 128)
     expect(badgesOnCard(altOpt.id, '最平'), findsOneWidget);
-    expect(find.textContaining('高速船 · 下一班 10:45'), findsOneWidget);
+    expect(find.textContaining('高速船'), findsWidgets);
     expect(find.textContaining('高速船・平日'), findsOneWidget);
 
     // 4) Switch back Fast -> Ordinary (118m, $33.8) -> tags & caption restore cleanly

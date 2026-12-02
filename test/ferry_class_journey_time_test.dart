@@ -573,7 +573,7 @@ void main() {
     // Line 1: non-shrinking mode badge + line name + unified boat type
     expect(find.text('5號碼頭'), findsOneWidget);
     expect(find.text('長洲線'), findsOneWidget);
-    expect(find.text('普通/高速'), findsOneWidget);
+    expect(find.textContaining('普通渡輪'), findsOneWidget);
     // Line 2: direction + minutes (never dropped)
     expect(find.textContaining('往'), findsWidgets);
     expect(find.text('往新興海傍街長洲渡輪碼頭 · 約 60 分鐘'), findsOneWidget);
