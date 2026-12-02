@@ -835,17 +835,17 @@ void main() {
     final legEarly =
         routeEarly.legs.firstWhere((l) => l.mode == TransportMode.ferry);
 
-    expect(ctrlEarly.effectiveTimeMin(routeEarly), 118); // Ordinary default
+    expect(ctrlEarly.effectiveTimeMin(routeEarly), 119); // Ordinary default (4m OSM walk)
     expect(ctrlEarly.cardTagBadges(routeEarly, visEarly), (isFastest: true, isCheapest: true));
 
-    // Deluxe shares the 10:15 ordinary sailing -> tied at 118m -> ALSO tagged 最快, not 最平
+    // Deluxe shares the 10:15 ordinary sailing -> tied at 119m -> ALSO tagged 最快, not 最平
     ctrlEarly.setFerryClass(routeEarly.id, legEarly, 'Deluxe');
-    expect(ctrlEarly.effectiveTimeMin(routeEarly), 118);
+    expect(ctrlEarly.effectiveTimeMin(routeEarly), 119);
     expect(ctrlEarly.cardTagBadges(routeEarly, visEarly), (isFastest: true, isCheapest: false));
 
-    // Fast catches later 10:45 -> 128m (>118m) -> NOT tagged 最快
+    // Fast catches later 10:45 -> 129m (>119m) -> NOT tagged 最快
     ctrlEarly.setFerryClass(routeEarly.id, legEarly, 'Fast');
-    expect(ctrlEarly.effectiveTimeMin(routeEarly), 128);
+    expect(ctrlEarly.effectiveTimeMin(routeEarly), 129);
     expect(ctrlEarly.cardTagBadges(routeEarly, visEarly), (isFastest: false, isCheapest: false));
 
     // Even under sortBy = 'fastest', door-to-door fastest is Ordinary/Deluxe (118m < 128m)
@@ -917,15 +917,15 @@ void main() {
     final legFast =
         routeFast.legs.firstWhere((l) => l.mode == TransportMode.ferry);
 
-    expect(ctrlFast.effectiveTimeMin(routeFast), 153);
+    expect(ctrlFast.effectiveTimeMin(routeFast), 154);
     expect(ctrlFast.cardTagBadges(routeFast, visFast), (isFastest: false, isCheapest: true));
 
     ctrlFast.setFerryClass(routeFast.id, legFast, 'Deluxe');
-    expect(ctrlFast.effectiveTimeMin(routeFast), 153);
+    expect(ctrlFast.effectiveTimeMin(routeFast), 154);
     expect(ctrlFast.cardTagBadges(routeFast, visFast), (isFastest: false, isCheapest: false));
 
     ctrlFast.setFerryClass(routeFast.id, legFast, 'Fast');
-    expect(ctrlFast.effectiveTimeMin(routeFast), 103);
+    expect(ctrlFast.effectiveTimeMin(routeFast), 104);
     expect(ctrlFast.cardTagBadges(routeFast, visFast), (isFastest: true, isCheapest: false));
 
     ctrlFast.dispose();
