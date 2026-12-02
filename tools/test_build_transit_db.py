@@ -605,8 +605,8 @@ class BuildTransitDbTest(unittest.TestCase):
         # Po Toi refreshed in place at idx 2
         self.assertEqual(out['routes'][2][8], [30.0])
         self.assertEqual(out['routes'][2][10], [[20, 600, 600, None, [600]], [64, 600, 900, 300, [600, 900]]])
-        # Tung Ping Chau round-trip-only refreshed in place at idx 3 with ambiguous fare 0.0
-        self.assertEqual(out['routes'][3][8], [0.0])
+        # Tung Ping Chau round-trip-only refreshed in place at idx 3 preserves base non-zero fare [50.0]
+        self.assertEqual(out['routes'][3][8], [50.0])
         self.assertEqual(out['routes'][3][10], [[1, 540, 540, None, [540]]])
         # Appended Tung Lung route reuses FERRY_101326 and adds FERRY_101351
         appended = out['routes'][-1]
@@ -614,6 +614,52 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(appended[8], [0.0])
         self.assertEqual(out['stops'][-1][0], 'FERRY_101351')
         self.assertEqual(len(out['stops']), 7)
+
+    def test_kaito_ambiguous_zero_fare_preserves_existing_nonzero_and_allows_empty_zero(self):
+        hb, base = self._sample_inputs()
+        base['stops'].extend([
+            ['FERRY_101133', '馬料水', 'MLS', 22.417, 114.214, 512],
+            ['FERRY_101132', '東平洲', 'TPC', 22.545, 114.433, 512],
+        ])
+        base['routes'].extend([
+            [10, '馬料水-東平洲', 'O', '1', '馬料水', '東平洲', 90, [2, 3], [50.0, 50.0], '7016', [[127, 420, 1380]]],
+            [10, '東平洲-馬料水', 'I', '1', '東平洲', '馬料水', 90, [3, 2], [], '7016', [[127, 420, 1380]]],
+        ])
+        kaito_data = {
+            'routes': [
+                {
+                    'id': 'kaito_tsuiwah_tp1_maliushui_tungpingchau',
+                    'routeName': '馬料水-東平洲',
+                    'operator': '翠華船務',
+                    'bounds': [
+                        {
+                            'bound': 'O',
+                            'fromPier': 'FERRY_101133',
+                            'toPier': 'FERRY_101132',
+                            'departures': [{'dayType': 'saturday', 'times': ['09:00'], 'remark': '來回'}],
+                            'durationMin': 90,
+                            'fares': [{'class': 'round_trip', 'adult': 100.0, 'child': 100.0}],
+                        },
+                        {
+                            'bound': 'I',
+                            'fromPier': 'FERRY_101132',
+                            'toPier': 'FERRY_101133',
+                            'departures': [{'dayType': 'saturday', 'times': ['17:15'], 'remark': '來回'}],
+                            'durationMin': 90,
+                            'fares': [{'class': 'round_trip', 'adult': 100.0, 'child': 100.0}],
+                        },
+                    ],
+                    'piers': [
+                        {'id': 'FERRY_101133', 'nameZh': '馬料水', 'nameEn': 'MLS', 'lat': 22.417, 'lng': 114.214},
+                        {'id': 'FERRY_101132', 'nameZh': '東平洲', 'nameEn': 'TPC', 'lat': 22.545, 'lng': 114.433},
+                    ],
+                },
+            ]
+        }
+        out, stats = build_db(hb, base, kaito_data=kaito_data)
+        self.assertEqual(stats['disallowed_zero_fares'], [])
+        self.assertEqual(out['routes'][2][8], [50.0, 50.0])
+        self.assertEqual(out['routes'][3][8], [0.0])
 
 
 if __name__ == '__main__':

@@ -918,11 +918,13 @@ def build_db(
                     for ri in matched_indices:
                         rec, _ = ordered_routes_tmp[ri]
                         rec[10] = [list(iv) for iv in kaito_scheds]
-                        if kaito_fare == 0.0:
-                            rec[8] = [0.0]
-                            kaito_zero_fare_keys.add(stable_route_key(rec))
-                        elif not rec[8] or all(float(x) == 0.0 for x in rec[8]):
-                            rec[8] = [kaito_fare]
+                        has_existing_fare = bool(rec[8]) and any(float(x) > 0.0 for x in rec[8])
+                        if not has_existing_fare:
+                            if kaito_fare > 0.0:
+                                rec[8] = [kaito_fare]
+                            else:
+                                rec[8] = [0.0]
+                                kaito_zero_fare_keys.add(stable_route_key(rec))
                         if ri < len(base_routes) and ri not in base_to_hb and ri not in kaito_refreshed_indices:
                             stale_routes_count -= 1
                         kaito_refreshed_indices.add(ri)
