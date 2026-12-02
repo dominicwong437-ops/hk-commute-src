@@ -538,4 +538,38 @@ void main() {
       await AppPrefs.instance.setThemeMode(ThemeMode.light);
     },
   );
+
+  testWidgets('關於 / 資料來源 dialog includes kaito ferry CC-BY-SA attribution', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => ElevatedButton(
+              onPressed: () => showAppSettingsSheet(
+                ctx,
+                onResetPlannerInputs: () async {},
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    final aboutTile = find.text('關於 / 資料來源');
+    await tester.ensureVisible(aboutTile);
+    await tester.tap(aboutTile);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('街渡班次參考 香港渡輪大典 (hkferry.fandom.com)，CC-BY-SA 3.0'),
+      findsOneWidget,
+    );
+  });
 }

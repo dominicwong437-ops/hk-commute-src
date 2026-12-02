@@ -594,7 +594,8 @@ void showAppSettingsSheet(
                                             '• 地政總署地理資訊地圖 (GeoData) 即時地點搜尋\n'
                                             '• 政府資訊科技總監辦公室 (OGCIO) 地址搜尋服務\n'
                                             '• © OpenStreetMap contributors (ODbL)\n'
-                                            '• 本地交通路線及港鐵出口參考資料',
+                                            '• 本地交通路線及港鐵出口參考資料\n'
+                                            '• 街渡班次參考 香港渡輪大典 (hkferry.fandom.com)，CC-BY-SA 3.0',
                                             style: TextStyle(
                                               fontSize: 13,
                                               height: 1.5,
