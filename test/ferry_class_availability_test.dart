@@ -782,4 +782,148 @@ void main() {
 
     ctrl.dispose();
   });
+
+  testWidgets('13) Real DB + injectable clock: 沙田站 -> 長洲 ordinary beats fast when fast sailing is later, fast wins when earlier, Ordinary/Deluxe tie rule', (tester) async {
+    await tester.runAsync(() async {
+      await TransitDatabase.instance.ensureLoaded();
+      await ZoneService.instance.load();
+      await FerryFareService.instance.ensureLoaded();
+    });
+    addTearDown(() => TransitDatabase.clockOverrideForTesting = null);
+
+    const shaTin = TransitPlace(
+      id: 'st',
+      nameZh: '沙田站',
+      nameEn: 'Sha Tin Station',
+      category: PlaceCategory.mtr,
+      subtitle: '',
+      lat: 22.38315,
+      lng: 114.18758,
+    );
+    const cheungChau = TransitPlace(
+      id: 'cc',
+      nameZh: '長洲',
+      nameEn: 'Cheung Chau',
+      category: PlaceCategory.landmark,
+      subtitle: '',
+      lat: 22.20963,
+      lng: 114.02919,
+    );
+
+    // 1) Wed 09:20: Ordinary & Deluxe catch 10:15 (+60m -> 11:18, 118m total);
+    //    Fast catches 10:45 (+40m -> 11:28, 128m total). Ordinary arrives first!
+    TransitDatabase.clockOverrideForTesting = () => DateTime(2026, 12, 2, 9, 20);
+    final optsEarly = await tester.runAsync(
+      () => RoutePlanner.planRoutes(
+        shaTin,
+        cheungChau,
+        fetchLiveEta: false,
+      ),
+    );
+    expect(optsEarly, isNotEmpty);
+
+    final ctrlEarly = PlannerController();
+    ctrlEarly.sortBy = 'less_walk';
+    ctrlEarly.routes = optsEarly!;
+    ctrlEarly.recomputeRouteOrder();
+    final visEarly = ctrlEarly.getFilteredSortedRoutes();
+    final routeEarly = visEarly.first;
+    final legEarly =
+        routeEarly.legs.firstWhere((l) => l.mode == TransportMode.ferry);
+
+    expect(ctrlEarly.effectiveTimeMin(routeEarly), 118); // Ordinary default
+    expect(ctrlEarly.cardTagBadges(routeEarly, visEarly), (isFastest: true, isCheapest: true));
+
+    // Deluxe shares the 10:15 ordinary sailing -> tied at 118m -> ALSO tagged 最快, not 最平
+    ctrlEarly.setFerryClass(routeEarly.id, legEarly, 'Deluxe');
+    expect(ctrlEarly.effectiveTimeMin(routeEarly), 118);
+    expect(ctrlEarly.cardTagBadges(routeEarly, visEarly), (isFastest: true, isCheapest: false));
+
+    // Fast catches later 10:45 -> 128m (>118m) -> NOT tagged 最快
+    ctrlEarly.setFerryClass(routeEarly.id, legEarly, 'Fast');
+    expect(ctrlEarly.effectiveTimeMin(routeEarly), 128);
+    expect(ctrlEarly.cardTagBadges(routeEarly, visEarly), (isFastest: false, isCheapest: false));
+
+    // Even under sortBy = 'fastest', door-to-door fastest is Ordinary/Deluxe (118m < 128m)
+    ctrlEarly.setSortBy('fastest');
+    expect(ctrlEarly.availableFerryClassesForLeg(legEarly), ['Ordinary', 'Deluxe']);
+    expect(ctrlEarly.ferryClassForLeg(routeEarly.id, legEarly), 'Ordinary');
+    expect(ctrlEarly.cardTagBadges(routeEarly, visEarly), (isFastest: true, isCheapest: true));
+
+    // Verify rendered RouteOptionCard updates tags across Ordinary / Deluxe / Fast taps
+    ctrlEarly.setSortBy('less_walk');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: ctrlEarly,
+              builder: (_, __) {
+                final b = ctrlEarly.cardTagBadges(routeEarly, visEarly);
+                return RouteOptionCard(
+                  route: routeEarly,
+                  controller: ctrlEarly,
+                  isPrimary: true,
+                  isCheapest: b.isCheapest,
+                  isFastest: b.isFastest,
+                  onRefreshLiveEta: () {},
+                  onPickPlaceForPlanner: (_, __) {},
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('最快'), findsOneWidget);
+    expect(find.text('最平'), findsOneWidget);
+
+    await tester.tap(find.text('豪華位'));
+    await tester.pump();
+    expect(find.text('最快'), findsOneWidget); // tie rule: Deluxe still tagged 最快
+    expect(find.text('最平'), findsNothing);
+
+    await tester.tap(find.text('快船'));
+    await tester.pump();
+    expect(find.text('最快'), findsNothing); // Fast is slower (128m > 118m)
+    expect(find.text('最平'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 350));
+    ctrlEarly.dispose();
+
+    // 2) Wed 09:45: Fast catches 10:45 (+40m -> 11:28, 103m);
+    //    Ordinary/Deluxe wait until 11:15 (+60m -> 12:18, 153m). Fast arrives first!
+    TransitDatabase.clockOverrideForTesting = () => DateTime(2026, 12, 2, 9, 45);
+    final optsFast = await tester.runAsync(
+      () => RoutePlanner.planRoutes(
+        shaTin,
+        cheungChau,
+        fetchLiveEta: false,
+      ),
+    );
+    expect(optsFast, isNotEmpty);
+
+    final ctrlFast = PlannerController();
+    ctrlFast.sortBy = 'less_walk';
+    ctrlFast.routes = optsFast!;
+    ctrlFast.recomputeRouteOrder();
+    final visFast = ctrlFast.getFilteredSortedRoutes();
+    final routeFast = visFast.first;
+    final legFast =
+        routeFast.legs.firstWhere((l) => l.mode == TransportMode.ferry);
+
+    expect(ctrlFast.effectiveTimeMin(routeFast), 153);
+    expect(ctrlFast.cardTagBadges(routeFast, visFast), (isFastest: false, isCheapest: true));
+
+    ctrlFast.setFerryClass(routeFast.id, legFast, 'Deluxe');
+    expect(ctrlFast.effectiveTimeMin(routeFast), 153);
+    expect(ctrlFast.cardTagBadges(routeFast, visFast), (isFastest: false, isCheapest: false));
+
+    ctrlFast.setFerryClass(routeFast.id, legFast, 'Fast');
+    expect(ctrlFast.effectiveTimeMin(routeFast), 103);
+    expect(ctrlFast.cardTagBadges(routeFast, visFast), (isFastest: true, isCheapest: false));
+
+    ctrlFast.dispose();
+  });
 }
