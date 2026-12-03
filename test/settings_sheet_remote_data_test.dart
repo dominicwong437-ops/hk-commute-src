@@ -579,5 +579,9 @@ void main() {
       find.textContaining('OpenStreetMap contributors (ODbL) — 地點及步行距離資料 (2026-12-02)'),
       findsOneWidget,
     );
+    expect(
+      find.textContaining('路線及車費資料參考 HK Bus Crawling@2021 (github.com/hkbus/hk-bus-crawling)'),
+      findsOneWidget,
+    );
   });
 }
