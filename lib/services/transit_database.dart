@@ -377,6 +377,7 @@ class TransitDatabase {
     final rIndices = stopToRoutes[stopIdx];
     final seen = <String>{};
     for (final ri in rIndices) {
+      if (isRouteHidden(ri)) continue;
       final r = routes[ri];
       if (!r.boardableAt(stopIdx)) continue;
       final label = r.mode == TransportMode.mtr
