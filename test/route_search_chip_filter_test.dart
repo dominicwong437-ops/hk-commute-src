@@ -182,4 +182,84 @@ void main() {
       expect(searchCallCount, 2);
     },
   );
+
+  testWidgets(
+    'background prewarm caches 九巴 before first tap and disposing mid-prewarm does not throw',
+    (tester) async {
+      final db = TransitDatabase.instance;
+      var searchCallCount = 0;
+
+      // Baseline cold result count for 九巴
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RouteSearchTab(
+              key: const ValueKey('cold_kmb'),
+              userGpsLocation: null,
+              onPickPlaceForPlanner: _noopPick,
+              initialOperatorFilter: RouteOperatorFilter.kmb,
+              nowHkProvider: () => DateTime(2026, 6, 1, 10, 0),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final expectedKmbCount = _resultCountText(tester);
+
+      // Start on 全部, let post-frame prewarm run to completion
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RouteSearchTab(
+              key: const ValueKey('prewarm_all'),
+              userGpsLocation: null,
+              onPickPlaceForPlanner: _noopPick,
+              nowHkProvider: () => DateTime(2026, 6, 1, 10, 0),
+              searchRoutesOverride: (q) {
+                searchCallCount++;
+                return db.searchRoutes(q, limit: db.routes.length);
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      // Pump enough microtask/zero-delay slices for all 7 operators to prewarm
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(Duration.zero);
+      }
+      expect(searchCallCount, 1);
+
+      // Clear all, then first tap on 九巴: hits prewarmed cache, zero extra search calls
+      final sw = Stopwatch()..start();
+      await tester.tap(find.text('全部').first);
+      await tester.pump();
+      await tester.tap(find.text('九巴').first);
+      await tester.pump();
+      sw.stop();
+      // ignore: avoid_print
+      print('PREWARM_FIRST_TAP_KMB_MS: ${sw.elapsedMilliseconds}');
+
+      expect(searchCallCount, 1);
+      expect(_resultCountText(tester), expectedKmbCount);
+
+      // Disposing mid-prewarm must not throw
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RouteSearchTab(
+              key: const ValueKey('dispose_mid_prewarm'),
+              userGpsLocation: null,
+              onPickPlaceForPlanner: _noopPick,
+              nowHkProvider: () => DateTime(2026, 6, 1, 10, 0),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox.shrink())));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

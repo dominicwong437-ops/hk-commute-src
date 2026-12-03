@@ -213,6 +213,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   final Set<int> _etaErrorPos = {};
   bool _refreshingEtas = false;
   int _etaRefreshGen = 0;
+  bool _prewarmCancelled = false;
+  int _prewarmGen = 0;
 
   @override
   void initState() {
@@ -233,6 +235,9 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       });
     }
     _search();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _prewarmOperators();
+    });
   }
 
   @override
@@ -245,6 +250,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
 
   @override
   void dispose() {
+    _prewarmCancelled = true;
+    _prewarmGen++;
     AppPrefs.instance.removeListener(_onPrefsChanged);
     _ctrl.dispose();
     _searchFocus.dispose();
@@ -770,6 +777,54 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     return entries.take(120).toList();
   }
 
+  Future<void> _prewarmOperators() async {
+    if (!mounted || _prewarmCancelled || _ctrl.text.isNotEmpty) return;
+    final overrideRoutes = widget.overrideRoutes;
+    final db = TransitDatabase.instance;
+    if (overrideRoutes == null && !db.isLoaded) return;
+    final gen = ++_prewarmGen;
+
+    final fix = widget.userGpsLocation ?? LocationService.cachedLatLng;
+    final gpsKey = fix == null
+        ? 'nogps'
+        : '${fix.latitude.toStringAsFixed(4)},${fix.longitude.toStringAsFixed(4)}';
+
+    const order = [
+      RouteOperatorFilter.kmb,
+      RouteOperatorFilter.ctb,
+      RouteOperatorFilter.gmb,
+      RouteOperatorFilter.nlb,
+      RouteOperatorFilter.mtr,
+      RouteOperatorFilter.tram,
+      RouteOperatorFilter.ferry,
+    ];
+
+    for (final op in order) {
+      await Future<void>.microtask(() {});
+      if (!mounted ||
+          _prewarmCancelled ||
+          gen != _prewarmGen ||
+          _ctrl.text.isNotEmpty) {
+        return;
+      }
+      if (_cachedQueryText != '') return;
+      final opMask = 1 << op.index;
+      final mergeCacheKey = '$opMask|$gpsKey';
+      if (_cachedMergedResults.containsKey(mergeCacheKey)) continue;
+      final matched = _cachedByOpMask.putIfAbsent(
+        opMask,
+        () => _cachedAllQueryMatches
+            .where((r) => op.matches(r.mode))
+            .toList(),
+      );
+      final merged = _mergeDirectionEntries(matched, db);
+      _cachedMergedResults[mergeCacheKey] = (
+        entries: merged,
+        hiddenAll: false,
+      );
+    }
+  }
+
   void _search() {
     final overrideRoutes = widget.overrideRoutes;
     final db = TransitDatabase.instance;
@@ -944,7 +999,11 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                         child: TextField(
                           controller: _ctrl,
                           focusNode: _searchFocus,
-                          onChanged: (_) => _search(),
+                          onChanged: (_) {
+                            _prewarmCancelled = true;
+                            _prewarmGen++;
+                            _search();
+                          },
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w900,
@@ -1002,6 +1061,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       selected: _allOperatorsSelected,
                       tokens: t,
                       onTap: () {
+                        _prewarmCancelled = true;
+                        _prewarmGen++;
                         setState(() {
                           if (_allOperatorsSelected) {
                             _selectedOperators.clear();
@@ -1020,6 +1081,8 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                         selected: _selectedOperators.contains(op),
                         tokens: t,
                         onTap: () {
+                          _prewarmCancelled = true;
+                          _prewarmGen++;
                           setState(() {
                             if (_selectedOperators.contains(op)) {
                               _selectedOperators.remove(op);
