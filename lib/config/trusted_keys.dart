@@ -23,6 +23,10 @@ const List<TrustedPublicKey> kTrustedManifestKeys = [
     keyId: 'key-20261129-124457',
     publicKeyBase64: '6YOjxA3NRe3m5wQoMKANFeCntYVfJcPOIMrJZH3fn7g=',
   ),
+  TrustedPublicKey(
+    keyId: 'key-20261203-1730',
+    publicKeyBase64: 'VLyaLJ+r52fVW/iEcAQJQyv3cZ3eAxvgChWysoSmfA8=',
+  ),
 ];
 
 bool hasOnlyPlaceholderTrustedKeys(List<TrustedPublicKey> keys) {

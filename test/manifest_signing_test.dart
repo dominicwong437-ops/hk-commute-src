@@ -337,4 +337,15 @@ void main() {
     expect(logged, contains('sig keyId=sig-key-rogue'));
     expect(logged, contains('trusted=[test-key-1]'));
   });
+
+  test('kTrustedManifestKeys keeps key-20261129-124457 first and includes key-20261203-1730', () {
+    expect(kTrustedManifestKeys.length, 2);
+    expect(kTrustedManifestKeys[0].keyId, 'key-20261129-124457');
+    expect(kTrustedManifestKeys[1].keyId, 'key-20261203-1730');
+    expect(
+      kTrustedManifestKeys[1].publicKeyBase64,
+      'VLyaLJ+r52fVW/iEcAQJQyv3cZ3eAxvgChWysoSmfA8=',
+    );
+    expect(hasOnlyPlaceholderTrustedKeys(kTrustedManifestKeys), isFalse);
+  });
 }
