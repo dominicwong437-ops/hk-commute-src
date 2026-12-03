@@ -131,14 +131,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   LatLng? _currentGpsLocation;
   bool _locating = false;
   List<LatLng>? _routeGeometry;
+  int _mapZoomBucket = 1;
   final GlobalKey _boardingStopKey = GlobalKey();
   final GlobalKey _bbiSectionKey = GlobalKey();
 
   void _loadRouteGeometry() {
     RouteGeometryService.instance.ensureLoaded().then((_) {
       if (!mounted) return;
-      final geom = RouteGeometryService.instance.getGeometry(_currentRoute);
-      if (geom != _routeGeometry) {
+      final geom = RouteGeometryService.instance.getSimplifiedGeometry(
+        _currentRoute,
+        zoom: _mapZoomBucket == 0 ? 11.5 : (_mapZoomBucket == 1 ? 13.5 : 15.5),
+      );
+      if (!identical(geom, _routeGeometry)) {
         setState(() => _routeGeometry = geom);
       }
     });
@@ -815,6 +819,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       interactionOptions: const InteractionOptions(
                         flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
                       ),
+                      onPositionChanged: (camera, _) {
+                        final nextBucket =
+                            RouteGeometryService.zoomBucketFor(camera.zoom);
+                        if (nextBucket != _mapZoomBucket) {
+                          _mapZoomBucket = nextBucket;
+                          final geom = RouteGeometryService.instance
+                              .getSimplifiedGeometry(
+                            _currentRoute,
+                            zoom: camera.zoom,
+                          );
+                          if (mounted && !identical(geom, _routeGeometry)) {
+                            setState(() => _routeGeometry = geom);
+                          }
+                        }
+                      },
                     ),
                     children: [
                       ...HkMapTiles.buildTileLayers(
