@@ -162,6 +162,8 @@ class RoutePlanner {
     return (nextDep - curMin).clamp(0, 1440);
   }
 
+  static const int kExplicitBusMaxWaitMin = 180;
+
   static bool _isRouteInServiceForBoard(
     DbRoute r,
     DateTime boardTime,
@@ -171,7 +173,13 @@ class RoutePlanner {
   }) {
     if (r.schedules.isEmpty) return true;
     if (r.hasExplicitDeparturesAt(boardTime, holidays)) {
-      return r.nextDepartureMin(boardTime, holidays) != null;
+      final nextDep = r.nextDepartureMin(boardTime, holidays);
+      if (nextDep == null) return false;
+      if (_isBusOrGmbMode(r.mode)) {
+        final curMin = boardTime.hour * 60 + boardTime.minute;
+        if (nextDep - curMin > kExplicitBusMaxWaitMin) return false;
+      }
+      return true;
     }
     return r.isOperatingAt(
       boardTime,

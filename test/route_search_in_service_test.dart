@@ -263,9 +263,19 @@ void main() {
       schedules: const [],
     );
 
+    final ferryExplicit = _makeRoute(
+      idx: 3,
+      opCode: 10,
+      mode: TransportMode.ferry,
+      routeNo: 'FERRY4H',
+      schedules: const [
+        [127, 16 * 60, 16 * 60, 240, [16 * 60]],
+      ],
+    );
+
     db.seedForTest(
       stops: const [s0, s1],
-      routes: [nightHeadway, nightExplicitAfterLast, noSchedule],
+      routes: [nightHeadway, nightExplicitAfterLast, noSchedule, ferryExplicit],
       holidays: const {},
     );
 
@@ -288,7 +298,8 @@ void main() {
       lng: 114.1700,
     );
 
-    // At 12:00 HKT: headway night route N263 is excluded, empty-iv 258X stays allowed
+    // At 12:00 HKT: headway N263 and >180m-away explicit N263S are excluded;
+    // empty-iv 258X and explicit ferry 4h away (16:00) stay allowed.
     final noonOpts = await RoutePlanner.planRoutes(
       origin,
       dest,
@@ -301,8 +312,25 @@ void main() {
         .where((l) => l.mode != TransportMode.walk)
         .map((l) => l.routeNo)
         .toSet();
-    expect(noonRouteNos, contains('258X'));
+    expect(noonRouteNos, containsAll(['258X', 'FERRY4H']));
     expect(noonRouteNos, isNot(contains('N263')));
+    expect(noonRouteNos, isNot(contains('N263S')));
+
+    // At 22:30 HKT (60 min <= 180 min before 23:30): explicit N263S is included
+    final withinCapOpts = await RoutePlanner.planRoutes(
+      origin,
+      dest,
+      departureTimeHk: DateTime(2026, 12, 2, 22, 30),
+      avoidHighFareRoutesOverride: false,
+      fetchLiveEta: false,
+    );
+    expect(
+      withinCapOpts
+          .expand((o) => o.legs)
+          .where((l) => l.mode != TransportMode.walk)
+          .map((l) => l.routeNo),
+      contains('N263S'),
+    );
 
     // At 23:20 HKT (10-min headway lead grace): N263 is active
     final graceOpts = await RoutePlanner.planRoutes(
