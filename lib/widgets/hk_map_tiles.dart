@@ -13,6 +13,8 @@ class HkMapTiles {
   /// Default Hong Kong center coordinate [22.3193, 114.1694].
   static const double defaultCenterLat = 22.3193;
   static const double defaultCenterLng = 114.1694;
+  static const double minZoom = 10.5;
+  static const double maxNativeZoom = 18.0;
 
   /// Lands Department CSDI WGS84 Basemap XYZ tile URL.
   static const String landsBasemapUrl =
@@ -126,6 +128,7 @@ class HkMapTiles {
       maxNativeZoom: 18,
       keepBuffer: keepBuf,
       panBuffer: 0,
+      errorTileCallback: (_, _, _) {},
     );
     final labelUrl = labelLang == 'en' ? landsLabelEnUrl : landsLabelTcUrl;
     final labelLayer = TileLayer(
@@ -135,6 +138,7 @@ class HkMapTiles {
       maxNativeZoom: 18,
       keepBuffer: keepBuf,
       panBuffer: 0,
+      errorTileCallback: (_, _, _) {},
     );
     // Always render map tiles in muted light mode regardless of app theme mode.
     return [

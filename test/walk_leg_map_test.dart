@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/walk_leg_map_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/widgets/hk_map_tiles.dart';
 import 'package:hk_transit_app/widgets/route_leg_timeline.dart';
 
 void _noopPick(TransitPlace _, bool _) {}
@@ -32,12 +33,13 @@ void main() {
   });
 
   testWidgets(
-    'tapping coordinate-bearing walk leg opens WalkLegMapScreen with 2 markers and preserves scroll on pop',
+    'tapping a 300 m walk opens WalkLegMapScreen with zoom <= maxNativeZoom and preserves scroll on pop',
     (tester) async {
       final scrollCtrl = ScrollController();
       addTearDown(scrollCtrl.dispose);
 
-      final walkWithCoords = RouteLeg(
+      // ~300 m straight walk (0.0027 deg lat ~ 300 m)
+      final walk300m = RouteLeg(
         mode: TransportMode.walk,
         routeNo: '步行',
         routeDisplay: '步行',
@@ -48,14 +50,14 @@ void main() {
         adultFare: 0,
         note: '行人天橋',
         walkMin: 4,
-        walkMeters: 280,
+        walkMeters: 300,
         fromLat: 22.2819,
         fromLng: 114.1580,
-        toLat: 22.2836,
-        toLng: 114.1578,
+        toLat: 22.2846,
+        toLng: 114.1580,
       );
 
-      final opt = _buildTestOption(legs: [walkWithCoords]);
+      final opt = _buildTestOption(legs: [walk300m]);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -97,10 +99,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(WalkLegMapScreen), findsOneWidget);
-      expect(find.byType(FlutterMap), findsOneWidget);
+      final mapWidget = tester.widget<FlutterMap>(find.byType(FlutterMap));
+      expect(
+        mapWidget.mapController!.camera.zoom,
+        lessThanOrEqualTo(HkMapTiles.maxNativeZoom),
+      );
 
-      final markerLayer =
-          tester.widget<MarkerLayer>(find.byType(MarkerLayer));
+      final markerLayer = tester.widget<MarkerLayer>(find.byType(MarkerLayer));
       expect(markerLayer.markers.length, 2);
 
       final polylineLayer =
@@ -109,7 +114,7 @@ void main() {
 
       expect(find.text('概略步行路線（直線示意）'), findsOneWidget);
       expect(find.text('中環站 → 交易廣場'), findsOneWidget);
-      expect(find.text('約 4 分鐘 · 約 280 米'), findsOneWidget);
+      expect(find.text('約 4 分鐘 · 約 300 米'), findsOneWidget);
 
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -121,8 +126,26 @@ void main() {
   );
 
   testWidgets(
-    'walk legs without coordinates and 0-min same-stop transfers are non-tappable without error',
+    '25 m walks, missing/identical coords, and same-station transfers do nothing on tap',
     (tester) async {
+      // ~25 m straight distance
+      final walk25m = RouteLeg(
+        mode: TransportMode.walk,
+        routeNo: '步行',
+        routeDisplay: '步行',
+        fromName: 'A 巴士站',
+        toName: 'B 巴士站',
+        stopsCount: 0,
+        durationMin: 1,
+        adultFare: 0,
+        note: '過馬路',
+        walkMin: 1,
+        walkMeters: 25,
+        fromLat: 22.2819,
+        fromLng: 114.1580,
+        toLat: 22.28212,
+        toLng: 114.1580,
+      );
       final walkNoCoords = RouteLeg(
         mode: TransportMode.walk,
         routeNo: '步行',
@@ -136,22 +159,31 @@ void main() {
         walkMin: 3,
         walkMeters: 210,
       );
-      final sameStopTransfer = RouteLeg(
+      final sameStationTransfer = RouteLeg(
         mode: TransportMode.walk,
-        routeNo: '轉車',
-        routeDisplay: '同站候車',
-        fromName: '紅磡站',
-        toName: '紅磡站',
+        routeNo: '步行',
+        routeDisplay: '步行',
+        fromName: '中環站',
+        toName: '中環站(港鐵)',
         stopsCount: 0,
-        durationMin: 5,
+        durationMin: 2,
         adultFare: 0,
-        note: '同站轉乘，約等 5 分鐘',
-        isTransferLeg: true,
-        walkMin: 0,
-        walkMeters: 0,
+        note: '站內通道',
+        walkMin: 2,
+        walkMeters: 120,
+        fromLat: 22.2819,
+        fromLng: 114.1580,
+        toLat: 22.2828,
+        toLng: 114.1580,
       );
 
-      final opt = _buildTestOption(legs: [walkNoCoords, sameStopTransfer]);
+      expect(walk25m.hasWalkMap, isFalse);
+      expect(walkNoCoords.hasWalkMap, isFalse);
+      expect(sameStationTransfer.hasWalkMap, isFalse);
+
+      final opt = _buildTestOption(
+        legs: [walk25m, walkNoCoords, sameStationTransfer],
+      );
 
       await tester.pumpWidget(
         MaterialApp(
@@ -166,7 +198,7 @@ void main() {
                 isCustomDeparture: false,
                 etaChecked: false,
                 totalDiscount: 0,
-                walkBeforeFirstTransit: 3,
+                walkBeforeFirstTransit: 6,
                 firstLegMatch: null,
                 userGpsLocation: null,
                 onPickPlaceForPlanner: _noopPick,
@@ -177,43 +209,54 @@ void main() {
       );
       await tester.pump();
 
+      expect(find.bySemanticsLabel('查看步行路線'), findsNothing);
+
+      await tester.tap(find.textContaining('步行 1 分鐘'));
+      await tester.pumpAndSettle();
+      expect(find.byType(WalkLegMapScreen), findsNothing);
+
       await tester.tap(find.textContaining('步行 3 分鐘'));
       await tester.pumpAndSettle();
       expect(find.byType(WalkLegMapScreen), findsNothing);
 
-      await tester.tap(find.textContaining('同站轉乘 0 分鐘'));
+      await tester.tap(find.textContaining('步行 2 分鐘'));
       await tester.pumpAndSettle();
       expect(find.byType(WalkLegMapScreen), findsNothing);
     },
   );
 
   testWidgets(
-    'WalkLegMapScreen renders cleanly in dark mode with stubbed tiles and same-point coords',
+    'zoom + and - buttons have >=48dp targets, change controller zoom, clamp at min/maxNativeZoom, and tolerate tile errors',
     (tester) async {
-      final leg = RouteLeg(
+      final ctrl = MapController();
+      addTearDown(ctrl.dispose);
+
+      // ~70 m short walk (still >= 60 m so tight bounds would normally over-zoom > 18 without clamping)
+      final short70mLeg = RouteLeg(
         mode: TransportMode.walk,
         routeNo: '步行',
         routeDisplay: '步行',
-        fromName: '金鐘站',
-        toName: '金鐘站',
+        fromName: '灣仔站',
+        toName: '修頓球場',
         stopsCount: 0,
         durationMin: 1,
         adultFare: 0,
         note: '',
         walkMin: 1,
-        walkMeters: 20,
-        fromLat: 22.2790,
-        fromLng: 114.1655,
-        toLat: 22.2790,
-        toLng: 114.1655,
+        walkMeters: 70,
+        fromLat: 22.2775,
+        fromLng: 114.1731,
+        toLat: 22.27815,
+        toLng: 114.1731,
       );
 
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData.dark(),
           home: WalkLegMapScreen(
-            leg: leg,
-            tileLayerOverride: const SizedBox.shrink(),
+            leg: short70mLeg,
+            mapController: ctrl,
+            // No tileLayerOverride here so TileLayer loads & receives HTTP 400 under test binding
           ),
         ),
       );
@@ -221,9 +264,39 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.text('概略步行路線（直線示意）'), findsOneWidget);
-      final markerLayer =
-          tester.widget<MarkerLayer>(find.byType(MarkerLayer));
-      expect(markerLayer.markers.length, 2);
+      expect(
+        ctrl.camera.zoom,
+        lessThanOrEqualTo(HkMapTiles.maxNativeZoom),
+      );
+
+      final zoomInBtn = find.bySemanticsLabel('放大');
+      final zoomOutBtn = find.bySemanticsLabel('縮小');
+      expect(zoomInBtn, findsOneWidget);
+      expect(zoomOutBtn, findsOneWidget);
+      expect(tester.getSize(zoomInBtn).width, greaterThanOrEqualTo(48));
+      expect(tester.getSize(zoomInBtn).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(zoomOutBtn).width, greaterThanOrEqualTo(48));
+      expect(tester.getSize(zoomOutBtn).height, greaterThanOrEqualTo(48));
+
+      // Zoom out once from clamped initial zoom
+      final initialZoom = ctrl.camera.zoom;
+      await tester.tap(zoomOutBtn);
+      await tester.pump();
+      expect(ctrl.camera.zoom, closeTo(initialZoom - 1.0, 1e-6));
+
+      // Zoom back in and try exceeding maxNativeZoom -> clamped at HkMapTiles.maxNativeZoom
+      await tester.tap(zoomInBtn);
+      await tester.pump();
+      await tester.tap(zoomInBtn);
+      await tester.pump();
+      expect(ctrl.camera.zoom, HkMapTiles.maxNativeZoom);
+
+      // Zoom out repeatedly -> clamped at HkMapTiles.minZoom
+      for (var i = 0; i < 12; i++) {
+        await tester.tap(zoomOutBtn);
+        await tester.pump();
+      }
+      expect(ctrl.camera.zoom, HkMapTiles.minZoom);
     },
   );
 }

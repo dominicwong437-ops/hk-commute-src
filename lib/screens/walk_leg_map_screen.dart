@@ -10,25 +10,110 @@ import '../services/place_names.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/hk_map_tiles.dart';
 
-class WalkLegMapScreen extends StatelessWidget {
+class WalkLegMapScreen extends StatefulWidget {
   final RouteLeg leg;
   final Widget? tileLayerOverride;
+  @visibleForTesting
+  final MapController? mapController;
 
   const WalkLegMapScreen({
     super.key,
     required this.leg,
     this.tileLayerOverride,
+    this.mapController,
   });
+
+  @override
+  State<WalkLegMapScreen> createState() => _WalkLegMapScreenState();
+}
+
+class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
+  late final MapController _mapCtrl;
+  late final bool _ownsController;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsController = widget.mapController == null;
+    _mapCtrl = widget.mapController ?? MapController();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsController) {
+      _mapCtrl.dispose();
+    }
+    super.dispose();
+  }
 
   static String _cleanLabel(String raw) {
     final cleaned = PlaceNames.instance.display(raw).trim();
     return cleaned.isNotEmpty ? cleaned : raw.trim();
   }
 
+  void _adjustZoom(double delta) {
+    final cam = _mapCtrl.camera;
+    final nextZoom = (cam.zoom + delta).clamp(
+      HkMapTiles.minZoom,
+      HkMapTiles.maxNativeZoom,
+    );
+    _mapCtrl.move(cam.center, nextZoom);
+  }
+
+  Widget _buildZoomControls(AppPaletteTokens tokens) {
+    Widget buildBtn({
+      required String label,
+      required IconData icon,
+      required VoidCallback onTap,
+    }) {
+      return Semantics(
+        button: true,
+        label: label,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Icon(icon, size: 22, color: tokens.ink),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tokens.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          buildBtn(
+            label: '放大',
+            icon: Icons.add,
+            onTap: () => _adjustZoom(1.0),
+          ),
+          Container(width: 48, height: 1, color: tokens.divider),
+          buildBtn(
+            label: '縮小',
+            icon: Icons.remove,
+            onTap: () => _adjustZoom(-1.0),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final leg = widget.leg;
     final fromPt = LatLng(leg.fromLat!, leg.fromLng!);
     final toPt = LatLng(leg.toLat!, leg.toLng!);
     final sameOrTiny = math.max(
@@ -37,18 +122,26 @@ class WalkLegMapScreen extends StatelessWidget {
         ) <
         1e-5;
 
+    final mapBg = isDark ? HkMapTiles.darkMapBg : HkMapTiles.lightMapBg;
     final mapOptions = sameOrTiny
         ? MapOptions(
             initialCenter: fromPt,
-            initialZoom: 17,
+            initialZoom: math.min(17.0, HkMapTiles.maxNativeZoom),
+            minZoom: HkMapTiles.minZoom,
+            maxZoom: HkMapTiles.maxNativeZoom,
+            backgroundColor: mapBg,
             interactionOptions: const InteractionOptions(
               flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
             ),
           )
         : MapOptions(
+            minZoom: HkMapTiles.minZoom,
+            maxZoom: HkMapTiles.maxNativeZoom,
+            backgroundColor: mapBg,
             initialCameraFit: CameraFit.bounds(
               bounds: LatLngBounds.fromPoints([fromPt, toPt]),
               padding: const EdgeInsets.all(64),
+              maxZoom: HkMapTiles.maxNativeZoom,
             ),
             interactionOptions: const InteractionOptions(
               flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
@@ -67,8 +160,8 @@ class WalkLegMapScreen extends StatelessWidget {
         ? '約 $walkMin 分鐘 · 約 $meters 米'
         : '約 $walkMin 分鐘';
 
-    final tileChildren = tileLayerOverride != null
-        ? <Widget>[tileLayerOverride!]
+    final tileChildren = widget.tileLayerOverride != null
+        ? <Widget>[widget.tileLayerOverride!]
         : HkMapTiles.buildTileLayers(
             isDark: isDark,
             ecoDataSaver: AppPrefs.instance.ecoDataSaver,
@@ -85,6 +178,7 @@ class WalkLegMapScreen extends StatelessWidget {
       body: Stack(
         children: [
           FlutterMap(
+            mapController: _mapCtrl,
             options: mapOptions,
             children: [
               ...tileChildren,
@@ -160,6 +254,11 @@ class WalkLegMapScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: _buildZoomControls(tokens),
+                  ),
+                  const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerRight,
                     child: HkMapTiles.attributionBadge(),

@@ -542,7 +542,7 @@ class RouteLegTimeline extends StatelessWidget {
     final xferMatch = RegExp(r'^於\s+.+?\s+轉乘往\s+(.+)$').firstMatch(l.note);
 
     Widget wrapIfTappable(Widget content) {
-      if (!l.hasWalkCoords) return content;
+      if (!l.hasWalkMap) return content;
       return Semantics(
         button: true,
         label: '查看步行路線',
@@ -1058,7 +1058,7 @@ class RouteLegTimeline extends StatelessWidget {
   }
 
   void _openWalkLegMap(BuildContext context, RouteLeg leg) {
-    if (!leg.hasWalkCoords) return;
+    if (!leg.hasWalkMap) return;
     Navigator.push(
       context,
       MaterialPageRoute(

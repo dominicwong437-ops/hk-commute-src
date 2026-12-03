@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 enum TransportMode {
@@ -1397,8 +1399,56 @@ class RouteLeg {
     this.toLng,
   }) : fullAdultFare = fullAdultFare ?? adultFare;
 
-  bool get hasWalkCoords =>
-      fromLat != null && fromLng != null && toLat != null && toLng != null;
+  static double _straightMeters(
+    double lat1,
+    double lng1,
+    double lat2,
+    double lng2,
+  ) {
+    const r = 6371000.0;
+    final dLat = (lat2 - lat1) * math.pi / 180.0;
+    final dLng = (lng2 - lng1) * math.pi / 180.0;
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1 * math.pi / 180.0) *
+            math.cos(lat2 * math.pi / 180.0) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    return 2.0 * r * math.atan2(math.sqrt(a), math.sqrt(1.0 - a));
+  }
+
+  static String _normalizeStationEndpoint(String raw) {
+    var s = raw.trim().toLowerCase();
+    s = s.replaceAll(RegExp(r'[\(（][^\)）]*[\)）]'), '');
+    s = s.replaceAll(RegExp(r'\s+'), '');
+    for (final suffix in const ['港鐵站', '鐵路站', '地鐵站', '站']) {
+      if (s.endsWith(suffix) && s.length > suffix.length) {
+        s = s.substring(0, s.length - suffix.length);
+        break;
+      }
+    }
+    return s;
+  }
+
+  /// Whether this leg can open a meaningful walking map (distinct non-null
+  /// endpoints >= 60m straight distance apart and different station names).
+  bool get hasWalkMap {
+    if (fromLat == null || fromLng == null || toLat == null || toLng == null) {
+      return false;
+    }
+    if (fromLat == toLat && fromLng == toLng) return false;
+    if (_straightMeters(fromLat!, fromLng!, toLat!, toLng!) < 60.0) {
+      return false;
+    }
+    if (isTransferLeg && routeNo == '站內轉線') return false;
+    final normFrom = _normalizeStationEndpoint(fromName);
+    final normTo = _normalizeStationEndpoint(toName);
+    if (normFrom.isNotEmpty && normFrom == normTo) {
+      return false;
+    }
+    return true;
+  }
+
+  bool get hasWalkCoords => hasWalkMap;
 
   RouteLeg copyWith({
     int? durationMin,
