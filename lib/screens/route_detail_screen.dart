@@ -132,6 +132,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _locating = false;
   List<LatLng>? _routeGeometry;
   int _mapZoomBucket = 1;
+  List<Polyline>? _memoPolylines;
+  String? _memoPolylinesKey;
+  List<Marker>? _memoArrowMarkers;
+  String? _memoArrowKey;
+  List<Marker>? _memoStopMarkers;
+  String? _memoStopKey;
+  @visibleForTesting
+  int debugStopMarkerBuildCount = 0;
   final GlobalKey _boardingStopKey = GlobalKey();
   final GlobalKey _bbiSectionKey = GlobalKey();
 
@@ -842,6 +850,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       ),
                       PolylineLayer(
                         polylines: () {
+                          final polyKey =
+                              '${r.idx}|${identityHashCode(_routeGeometry)}|${points.length}';
+                          if (_memoPolylines != null &&
+                              _memoPolylinesKey == polyKey) {
+                            return _memoPolylines!;
+                          }
                           var polyPts = _routeGeometry ?? points;
                           if (_routeGeometry != null &&
                               _routeGeometry!.isNotEmpty &&
@@ -867,7 +881,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                             }
                             polyPts = adj;
                           }
-                          return [
+                          _memoPolylinesKey = polyKey;
+                          _memoPolylines = [
                             Polyline(
                               points: polyPts,
                               color: Colors.black87,
@@ -879,15 +894,35 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                               strokeWidth: 4.5,
                             ),
                           ];
+                          return _memoPolylines!;
                         }(),
                       ),
                       MarkerLayer(
-                        markers: _buildDirectionArrowMarkers(
-                          _routeGeometry ?? points,
-                        ),
+                        markers: () {
+                          final arrowKey =
+                              '${r.idx}|${identityHashCode(_routeGeometry)}|${points.length}';
+                          if (_memoArrowMarkers != null &&
+                              _memoArrowKey == arrowKey) {
+                            return _memoArrowMarkers!;
+                          }
+                          _memoArrowKey = arrowKey;
+                          _memoArrowMarkers = _buildDirectionArrowMarkers(
+                            _routeGeometry ?? points,
+                          );
+                          return _memoArrowMarkers!;
+                        }(),
                       ),
                       MarkerLayer(
-                        markers: [
+                        markers: () {
+                          final stopKey =
+                              '${r.idx}|$_selectedStopPos|$boardingDisplayIdx|$alightingDisplayIdx|${stops.length}';
+                          if (_memoStopMarkers != null &&
+                              _memoStopKey == stopKey) {
+                            return _memoStopMarkers!;
+                          }
+                          _memoStopKey = stopKey;
+                          debugStopMarkerBuildCount++;
+                          _memoStopMarkers = [
                           for (int i = 0; i < stops.length; i++)
                             () {
                               final rawPos = displayStops[i].rawPos;
@@ -995,7 +1030,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                                 ),
                               ),
                             ),
-                        ],
+                        ];
+                        return _memoStopMarkers!;
+                        }(),
                       ),
                     ],
                   ),

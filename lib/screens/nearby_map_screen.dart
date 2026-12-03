@@ -103,6 +103,12 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   // MTR Fare Saver state
   String _fsSelectedRegion = '全部';
   bool _fsSortByNearest = false;
+  List<CircleMarker>? _memoRadiusCircles;
+  String? _memoRadiusKey;
+  List<Marker>? _memoStopMarkerWidgets;
+  String? _memoStopMarkerKey;
+  @visibleForTesting
+  int debugMarkerBuildCount = 0;
   String? _selectedFareSaverId;
   static const Color _mtrBurgundy = OperatorColors.mtrBrand;
 
@@ -1187,16 +1193,28 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   ),
                   if (!isFareSaverMode)
                     CircleLayer(
-                      circles: [
-                        CircleMarker(
-                          point: _searchCenter,
-                          radius: radius,
-                          useRadiusInMeter: true,
-                          color: const Color(0xFF14B8A6).withValues(alpha: 0.14),
-                          borderColor: const Color(0xFF2DD4BF).withValues(alpha: 0.78),
-                          borderStrokeWidth: 2,
-                        ),
-                      ],
+                      circles: () {
+                        final rKey =
+                            '${_searchCenter.latitude},${_searchCenter.longitude}|$radius';
+                        if (_memoRadiusCircles != null &&
+                            _memoRadiusKey == rKey) {
+                          return _memoRadiusCircles!;
+                        }
+                        _memoRadiusKey = rKey;
+                        _memoRadiusCircles = [
+                          CircleMarker(
+                            point: _searchCenter,
+                            radius: radius,
+                            useRadiusInMeter: true,
+                            color: const Color(0xFF14B8A6)
+                                .withValues(alpha: 0.14),
+                            borderColor: const Color(0xFF2DD4BF)
+                                .withValues(alpha: 0.78),
+                            borderStrokeWidth: 2,
+                          ),
+                        ];
+                        return _memoRadiusCircles!;
+                      }(),
                     ),
                   if (isFareSaverMode)
                     MarkerLayer(
@@ -1268,7 +1286,16 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                     )
                   else
                     MarkerLayer(
-                      markers: [
+                      markers: () {
+                        final mKey =
+                            '${identityHashCode(mapMarkers)}|${mapMarkers.length}|${_searchCenter.latitude},${_searchCenter.longitude}|${gps?.latitude},${gps?.longitude}';
+                        if (_memoStopMarkerWidgets != null &&
+                            _memoStopMarkerKey == mKey) {
+                          return _memoStopMarkerWidgets!;
+                        }
+                        _memoStopMarkerKey = mKey;
+                        debugMarkerBuildCount++;
+                        _memoStopMarkerWidgets = [
                         for (final item in mapMarkers)
                           if (item.isBubble)
                             Marker(
@@ -1339,7 +1366,9 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                               ),
                             ),
                           ),
-                      ],
+                        ];
+                        return _memoStopMarkerWidgets!;
+                        }(),
                     ),
                 ],
               ),
