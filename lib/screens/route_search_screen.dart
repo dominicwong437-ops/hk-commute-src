@@ -132,6 +132,8 @@ class RouteSearchTab extends StatefulWidget {
   final int? overrideNearestWalkMin;
   final DateTime Function()? nowHkProvider;
   final bool filterByServiceHours;
+  @visibleForTesting
+  final List<DbRoute> Function(String query)? searchRoutesOverride;
 
   const RouteSearchTab({
     super.key,
@@ -147,6 +149,7 @@ class RouteSearchTab extends StatefulWidget {
     this.overrideNearestWalkMin,
     this.nowHkProvider,
     this.filterByServiceHours = true,
+    this.searchRoutesOverride,
   });
 
   @override
@@ -181,6 +184,32 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   List<_RouteSearchEntry> _resultEntries = [];
   bool _hiddenAllOutOfService = false;
   final Map<String, String> _preferredBoundByKey = {};
+
+  Object? _cachedSourceRef;
+  int _cachedSourceLen = -1;
+  String? _cachedQueryText;
+  List<DbRoute> _cachedAllQueryMatches = const [];
+  final Map<int, List<DbRoute>> _cachedByOpMask = {};
+  final Map<String, ({List<_RouteSearchEntry> entries, bool hiddenAll})>
+      _cachedMergedResults = {};
+
+  int _operatorMask() {
+    if (_allOperatorsSelected) return -1;
+    var mask = 0;
+    for (final op in _selectedOperators) {
+      mask |= 1 << op.index;
+    }
+    return mask;
+  }
+
+  void _invalidateSearchCaches() {
+    _cachedSourceRef = null;
+    _cachedSourceLen = -1;
+    _cachedQueryText = null;
+    _cachedAllQueryMatches = const [];
+    _cachedByOpMask.clear();
+    _cachedMergedResults.clear();
+  }
 
   final Map<int, List<EtaEntry>> _stopEtas = {};
   final Set<int> _loadingEtaPos = {};
@@ -452,69 +481,89 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       return x;
     }
 
-    final dirKeys = <String>[
-      for (final r in rawList)
-        '${r.opCode}|${r.routeNo.trim().toUpperCase()}|${r.bound.trim().toUpperCase()}|'
-            '${DbRoute.normalizeTerminusStem(PlaceNames.instance.display(r.origZh))}|'
-            '${DbRoute.normalizeTerminusStem(PlaceNames.instance.display(r.destZh))}',
-    ];
-    final stopSets = <Set<String>>[
-      for (final r in rawList) _routeStopSet(r, allStops),
-    ];
-
+    final groupBuckets = <String, List<int>>{};
     for (var i = 0; i < n; i++) {
-      final ri = rawList[i];
-      final ki = dirKeys[i];
-      final si = stopSets[i];
-      final isFerry = ri.opCode == 9 || ri.opCode == 10;
-      for (var j = i + 1; j < n; j++) {
-        final rj = rawList[j];
-        final kj = dirKeys[j];
-        final sj = stopSets[j];
-        final bool sameStops;
-        if (ki == kj) {
-          if (si.isEmpty && sj.isEmpty) {
-            sameStops = true;
-          } else if (si.isEmpty || sj.isEmpty) {
-            sameStops = false;
-          } else {
-            final smaller = si.length <= sj.length ? si : sj;
-            final larger = si.length <= sj.length ? sj : si;
-            var inter = 0;
-            for (final id in smaller) {
-              if (larger.contains(id)) inter++;
+      final r = rawList[i];
+      final gk = '${r.opCode}|${r.routeNo.trim().toUpperCase()}';
+      (groupBuckets[gk] ??= <int>[]).add(i);
+    }
+
+    final dirKeys = List<String?>.filled(n, null);
+    final stopSets = List<Set<String>?>.filled(n, null);
+    String dirKeyFor(int idx) => dirKeys[idx] ??= () {
+          final r = rawList[idx];
+          return '${r.opCode}|${r.routeNo.trim().toUpperCase()}|${r.bound.trim().toUpperCase()}|'
+              '${DbRoute.normalizeTerminusStem(PlaceNames.instance.display(r.origZh))}|'
+              '${DbRoute.normalizeTerminusStem(PlaceNames.instance.display(r.destZh))}';
+        }();
+    Set<String> stopSetFor(int idx) =>
+        stopSets[idx] ??= _routeStopSet(rawList[idx], allStops);
+
+    for (final bucket in groupBuckets.values) {
+      if (bucket.length < 2) continue;
+      for (var bi = 0; bi < bucket.length; bi++) {
+        final i = bucket[bi];
+        final ri = rawList[i];
+        final ki = dirKeyFor(i);
+        final isFerry = ri.opCode == 9 || ri.opCode == 10;
+        for (var bj = bi + 1; bj < bucket.length; bj++) {
+          final j = bucket[bj];
+          final rj = rawList[j];
+          final kj = dirKeyFor(j);
+          final bool sameStops;
+          if (ki == kj) {
+            final si = stopSetFor(i);
+            final sj = stopSetFor(j);
+            if (si.isEmpty && sj.isEmpty) {
+              sameStops = true;
+            } else if (si.isEmpty || sj.isEmpty) {
+              sameStops = false;
+            } else {
+              final smaller = si.length <= sj.length ? si : sj;
+              final larger = si.length <= sj.length ? sj : si;
+              var inter = 0;
+              for (final id in smaller) {
+                if (larger.contains(id)) inter++;
+              }
+              sameStops = inter / larger.length >= 0.90 ||
+                  (isFerry && smaller.length >= 2 && inter == smaller.length);
             }
-            sameStops = inter / larger.length >= 0.90 ||
-                (isFerry && smaller.length >= 2 && inter == smaller.length);
+          } else if (ri.isCircular &&
+              rj.isCircular &&
+              rj.opCode == ri.opCode &&
+              ri.routeNo.trim().toUpperCase() ==
+                  rj.routeNo.trim().toUpperCase()) {
+            final si = stopSetFor(i);
+            final sj = stopSetFor(j);
+            sameStops = si.isNotEmpty &&
+                si.length == sj.length &&
+                si.containsAll(sj);
+          } else if (isFerry &&
+              rj.opCode == ri.opCode &&
+              ri.routeNo.trim().toUpperCase() ==
+                  rj.routeNo.trim().toUpperCase() &&
+              ri.bound.trim().toUpperCase() == rj.bound.trim().toUpperCase()) {
+            final si = stopSetFor(i);
+            final sj = stopSetFor(j);
+            if (si.isNotEmpty && sj.isNotEmpty) {
+              final smaller = si.length <= sj.length ? si : sj;
+              final larger = si.length <= sj.length ? sj : si;
+              var inter = 0;
+              for (final id in smaller) {
+                if (larger.contains(id)) inter++;
+              }
+              sameStops = smaller.length >= 2 && inter == smaller.length;
+            } else {
+              sameStops = false;
+            }
+          } else {
+            sameStops = false;
           }
-        } else if (ri.isCircular &&
-            rj.isCircular &&
-            rj.opCode == ri.opCode &&
-            ri.routeNo.trim().toUpperCase() == rj.routeNo.trim().toUpperCase() &&
-            si.isNotEmpty &&
-            si.length == sj.length &&
-            si.containsAll(sj)) {
-          sameStops = true;
-        } else if (isFerry &&
-            rj.opCode == ri.opCode &&
-            ri.routeNo.trim().toUpperCase() == rj.routeNo.trim().toUpperCase() &&
-            ri.bound.trim().toUpperCase() == rj.bound.trim().toUpperCase() &&
-            si.isNotEmpty &&
-            sj.isNotEmpty) {
-          final smaller = si.length <= sj.length ? si : sj;
-          final larger = si.length <= sj.length ? sj : si;
-          var inter = 0;
-          for (final id in smaller) {
-            if (larger.contains(id)) inter++;
+          if (sameStops) {
+            final pi = find(i);
+            final pj = find(j);
+            if (pi != pj) parent[pj] = pi;
           }
-          sameStops = smaller.length >= 2 && inter == smaller.length;
-        } else {
-          sameStops = false;
-        }
-        if (sameStops) {
-          final pi = find(i);
-          final pj = find(j);
-          if (pi != pj) parent[pj] = pi;
         }
       }
     }
@@ -561,12 +610,28 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     }
 
     // 2. Collapse O/I pairs using findOppositeRoute logic.
+    final bool useDbOpposite = widget.overrideRoutes == null && db.isLoaded;
+    Map<int, List<DbRoute>>? oppByOpCode;
+    Map<String, List<DbRoute>>? oppByOpAndNo;
+    if (!useDbOpposite) {
+      oppByOpCode = <int, List<DbRoute>>{};
+      oppByOpAndNo = <String, List<DbRoute>>{};
+      for (final cand in rawList) {
+        (oppByOpCode[cand.opCode] ??= <DbRoute>[]).add(cand);
+        (oppByOpAndNo['${cand.opCode}|${cand.routeNo}'] ??= <DbRoute>[])
+            .add(cand);
+      }
+    }
     DbRoute? resolveOpposite(DbRoute r) {
       if (r.isCircular) return null;
-      if (widget.overrideRoutes == null && db.isLoaded) {
+      if (useDbOpposite) {
         return db.findOppositeRoute(r);
       }
-      return TransitDatabase.findOppositeRouteIn(r, rawList);
+      final bucket = (r.mode == TransportMode.ferry ||
+              r.mode == TransportMode.starFerry)
+          ? (oppByOpCode![r.opCode] ?? const <DbRoute>[])
+          : (oppByOpAndNo!['${r.opCode}|${r.routeNo}'] ?? const <DbRoute>[]);
+      return TransitDatabase.findOppositeRouteIn(r, bucket);
     }
 
     final processed = List<bool>.filled(clusters.length, false);
@@ -714,35 +779,87 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     final db = TransitDatabase.instance;
     if (overrideRoutes == null && !db.isLoaded) return;
 
-    final nowHk =
-        widget.nowHkProvider?.call() ?? TransitDatabase.nowHongKong();
-    final List<DbRoute> matchedBeforeService;
-    if (_selectedOperators.isEmpty) {
-      matchedBeforeService = const [];
-    } else if (overrideRoutes != null) {
-      matchedBeforeService = _filterOverrideRoutes(overrideRoutes, _ctrl.text);
-    } else {
-      final searchLimit = db.routes.isEmpty ? 240 : db.routes.length;
-      matchedBeforeService = db
-          .searchRoutes(
-            _ctrl.text,
-            modeFilter: null,
-            limit: searchLimit,
-          )
-          .where((r) => _matchesSelectedOperators(r.mode))
-          .toList();
+    final sourceRef = overrideRoutes ?? db.routes;
+    final sourceLen = sourceRef.length;
+    if (!identical(_cachedSourceRef, sourceRef) || _cachedSourceLen != sourceLen) {
+      _invalidateSearchCaches();
+      _cachedSourceRef = sourceRef;
+      _cachedSourceLen = sourceLen;
     }
 
-    final activeRaw = widget.filterByServiceHours
-        ? matchedBeforeService
-            .where((r) => r.isInServiceForSearch(nowHk, db.holidays))
-            .toList()
-        : matchedBeforeService;
-    final hiddenAll = widget.filterByServiceHours &&
-        matchedBeforeService.isNotEmpty &&
-        activeRaw.isEmpty;
+    final q = _ctrl.text;
+    if (_cachedQueryText != q) {
+      _cachedQueryText = q;
+      _cachedByOpMask.clear();
+      _cachedMergedResults.clear();
+      if (overrideRoutes != null) {
+        _cachedAllQueryMatches = _filterOverrideRoutes(overrideRoutes, q);
+      } else if (widget.searchRoutesOverride != null) {
+        _cachedAllQueryMatches = widget.searchRoutesOverride!(q);
+      } else {
+        final searchLimit = db.routes.isEmpty ? 240 : db.routes.length;
+        _cachedAllQueryMatches = db.searchRoutes(
+          q,
+          modeFilter: null,
+          limit: searchLimit,
+        );
+      }
+    }
 
-    final nextEntries = _mergeDirectionEntries(activeRaw, db);
+    final nowHk =
+        widget.nowHkProvider?.call() ?? TransitDatabase.nowHongKong();
+    final opMask = _operatorMask();
+    final fix = widget.userGpsLocation ?? LocationService.cachedLatLng;
+    final gpsKey = fix == null
+        ? 'nogps'
+        : '${fix.latitude.toStringAsFixed(4)},${fix.longitude.toStringAsFixed(4)}';
+    final serviceKey = widget.filterByServiceHours
+        ? '${nowHk.year}${nowHk.month.toString().padLeft(2, '0')}${nowHk.day.toString().padLeft(2, '0')}'
+            '_${nowHk.hour.toString().padLeft(2, '0')}:${nowHk.minute.toString().padLeft(2, '0')}'
+        : 'allhrs';
+    final mergeCacheKey = '$opMask|$serviceKey|$gpsKey';
+
+    final cachedMerged = _cachedMergedResults[mergeCacheKey];
+    final List<_RouteSearchEntry> nextEntries;
+    final bool hiddenAll;
+    if (cachedMerged != null) {
+      nextEntries = cachedMerged.entries;
+      hiddenAll = cachedMerged.hiddenAll;
+    } else if (_selectedOperators.isEmpty) {
+      nextEntries = const [];
+      hiddenAll = false;
+      _cachedMergedResults[mergeCacheKey] = (
+        entries: nextEntries,
+        hiddenAll: hiddenAll,
+      );
+    } else {
+      final matchedBeforeService = _cachedByOpMask.putIfAbsent(opMask, () {
+        if (_allOperatorsSelected) {
+          return _cachedAllQueryMatches
+              .where((r) => RouteOperatorFilter.all.matches(r.mode))
+              .toList();
+        }
+        return _cachedAllQueryMatches
+            .where((r) => _matchesSelectedOperators(r.mode))
+            .toList();
+      });
+
+      final activeRaw = widget.filterByServiceHours
+          ? matchedBeforeService
+              .where((r) => r.isInServiceForSearch(nowHk, db.holidays))
+              .toList()
+          : matchedBeforeService;
+      hiddenAll = widget.filterByServiceHours &&
+          matchedBeforeService.isNotEmpty &&
+          activeRaw.isEmpty;
+
+      nextEntries = _mergeDirectionEntries(activeRaw, db);
+      _cachedMergedResults[mergeCacheKey] = (
+        entries: nextEntries,
+        hiddenAll: hiddenAll,
+      );
+    }
+
     final nextSelected = nextEntries.length == 1
         ? _resolveDirectionForEntry(nextEntries.single)
         : null;
@@ -908,12 +1025,14 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                       selected: _allOperatorsSelected,
                       tokens: t,
                       onTap: () {
-                        if (_allOperatorsSelected) {
-                          _selectedOperators.clear();
-                        } else {
-                          _selectedOperators =
-                              Set<RouteOperatorFilter>.from(_modeFilters);
-                        }
+                        setState(() {
+                          if (_allOperatorsSelected) {
+                            _selectedOperators.clear();
+                          } else {
+                            _selectedOperators =
+                                Set<RouteOperatorFilter>.from(_modeFilters);
+                          }
+                        });
                         _search();
                       },
                     ),
@@ -924,11 +1043,13 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                         selected: _selectedOperators.contains(op),
                         tokens: t,
                         onTap: () {
-                          if (_selectedOperators.contains(op)) {
-                            _selectedOperators.remove(op);
-                          } else {
-                            _selectedOperators.add(op);
-                          }
+                          setState(() {
+                            if (_selectedOperators.contains(op)) {
+                              _selectedOperators.remove(op);
+                            } else {
+                              _selectedOperators.add(op);
+                            }
+                          });
                           _search();
                         },
                       ),
@@ -1070,15 +1191,14 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
   }
 
   Widget _buildVerticalResultsList(AppPaletteTokens t) {
-    return ListView.separated(
+    return ListView.builder(
       key: const PageStorageKey<String>('route_search_results_list'),
       controller: _resultsScrollCtrl,
       padding: EdgeInsets.only(bottom: 110 + MediaQuery.paddingOf(context).bottom),
       itemCount: _resultEntries.length,
-      separatorBuilder: (_, _) =>
-          Divider(height: 1, thickness: 1, color: t.divider),
       itemBuilder: (context, i) {
         final entry = _resultEntries[i];
+        final isLast = i == _resultEntries.length - 1;
         final r = entry.primary;
         final isFerry =
             r.mode == TransportMode.ferry || r.mode == TransportMode.starFerry;
@@ -1108,16 +1228,24 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                 ),
               ),
             );
-        return Material(
-          color: t.surface,
-          child: InkWell(
-            onTap: () => _openEntry(entry),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Row(
-                children: [
-                  Container(
-                    key: ValueKey('route_badge_${r.idx}'),
+        return DecoratedBox(
+          key: ValueKey<String>(entry.key),
+          decoration: BoxDecoration(
+            border: isLast
+                ? null
+                : Border(bottom: BorderSide(color: t.divider, width: 1)),
+          ),
+          child: Material(
+            color: t.surface,
+            child: InkWell(
+              onTap: () => _openEntry(entry),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      key: ValueKey('route_badge_${r.idx}'),
                     width: 68,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,
@@ -1309,6 +1437,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                 ],
               ),
             ),
+          ),
           ),
         );
       },

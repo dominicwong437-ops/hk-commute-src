@@ -69,6 +69,11 @@ class TransitDatabase {
   }
 
   void _rebuildTestIndices({List<List<int>>? stopToRoutes}) {
+    _indexedRoutes = null;
+    _indexedRoutesLen = -1;
+    _routesByOpCode.clear();
+    _routesByOpAndNo.clear();
+    _routesByMode.clear();
     stopIdToIdx.clear();
     routesByNo.clear();
     _spatialGrid.clear();
@@ -554,6 +559,28 @@ class TransitDatabase {
   bool isRouteHidden(int routeIdx) =>
       ZoneService.instance.isRouteHidden(routeIdx);
 
+  List<DbRoute>? _indexedRoutes;
+  int _indexedRoutesLen = -1;
+  final Map<int, List<DbRoute>> _routesByOpCode = {};
+  final Map<String, List<DbRoute>> _routesByOpAndNo = {};
+  final Map<TransportMode, List<DbRoute>> _routesByMode = {};
+
+  void _ensureRouteIndices() {
+    if (identical(_indexedRoutes, routes) && _indexedRoutesLen == routes.length) {
+      return;
+    }
+    _routesByOpCode.clear();
+    _routesByOpAndNo.clear();
+    _routesByMode.clear();
+    for (final r in routes) {
+      (_routesByOpCode[r.opCode] ??= <DbRoute>[]).add(r);
+      (_routesByOpAndNo['${r.opCode}|${r.routeNo}'] ??= <DbRoute>[]).add(r);
+      (_routesByMode[r.mode] ??= <DbRoute>[]).add(r);
+    }
+    _indexedRoutes = routes;
+    _indexedRoutesLen = routes.length;
+  }
+
   /// Search all real HK routes (KMB, CTB, MTR, LWB, GMB, etc.) by route number,
   /// origin/destination, or MTR Chinese line name
   List<DbRoute> searchRoutes(
@@ -561,23 +588,25 @@ class TransitDatabase {
     TransportMode? modeFilter,
     int limit = 100,
   }) {
+    _ensureRouteIndices();
     final q = query.trim().toLowerCase();
     final scored = <(DbRoute, int)>[];
 
-    bool matchesMode(DbRoute r) {
-      if (modeFilter == null) return true;
-      if (modeFilter == TransportMode.kmb && r.mode == TransportMode.kmbCtb) {
-        return true;
-      }
-      if (modeFilter == TransportMode.ctb && r.mode == TransportMode.kmbCtb) {
-        return true;
-      }
-      return r.mode == modeFilter;
+    final Iterable<DbRoute> candidateRoutes;
+    if (modeFilter == null) {
+      candidateRoutes = routes;
+    } else if (modeFilter == TransportMode.kmb ||
+        modeFilter == TransportMode.ctb) {
+      candidateRoutes = [
+        ...?_routesByMode[modeFilter],
+        ...?_routesByMode[TransportMode.kmbCtb],
+      ];
+    } else {
+      candidateRoutes = _routesByMode[modeFilter] ?? const [];
     }
 
-    for (final r in routes) {
+    for (final r in candidateRoutes) {
       if (isRouteHidden(r.idx)) continue;
-      if (!matchesMode(r)) continue;
       final rNo = r.routeNo.toLowerCase();
       final disp = routeDisplayName(r).toLowerCase();
       final orig = r.origZh.toLowerCase();
@@ -1091,7 +1120,17 @@ class TransitDatabase {
 
   /// Find the opposite-direction counterpart of [r] (e.g. KMB 1 O <-> I, MTR EAL 金鐘<->羅湖).
   /// Returns null for circular routes or unidirectional special departures.
-  DbRoute? findOppositeRoute(DbRoute r) => findOppositeRouteIn(r, routes);
+  DbRoute? findOppositeRoute(DbRoute r) {
+    if (r.isCircular) return null;
+    _ensureRouteIndices();
+    final List<DbRoute> bucket;
+    if (r.mode == TransportMode.ferry || r.mode == TransportMode.starFerry) {
+      bucket = _routesByOpCode[r.opCode] ?? const [];
+    } else {
+      bucket = _routesByOpAndNo['${r.opCode}|${r.routeNo}'] ?? const [];
+    }
+    return findOppositeRouteIn(r, bucket);
+  }
 
   /// Same as [findOppositeRoute] over an explicit [candidates] collection.
   static DbRoute? findOppositeRouteIn(DbRoute r, Iterable<DbRoute> candidates) {
