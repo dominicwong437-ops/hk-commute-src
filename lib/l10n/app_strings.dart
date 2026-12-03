@@ -11,7 +11,6 @@ class AppStrings {
   static String allRoutesChip(int count) => '全部 ($count)';
   static const String emptyFavoriteRoutes = '暫未收藏常用路線，點擊路線右側星號即可加入收藏';
   static const String emptySearchRoutes = '找不到符合的路線，請嘗試其他路線號或總站名';
-  static const String emptyInServiceSearchRoutes = '目前沒有服務中的路線';
 
   // Nearby Map Screen
   static String mergedStopSubtitle(int stopCount, int routeCount) =>

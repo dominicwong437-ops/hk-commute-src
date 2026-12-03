@@ -162,13 +162,27 @@ class RoutePlanner {
     return (nextDep - curMin).clamp(0, 1440);
   }
 
-  /// Wait minutes at [boardTime] for boarding [r]; returns `null` if [r] has
-  /// explicit `iv[4]` departures today with none left so callers skip the route.
+  static bool _isRouteInServiceForBoard(
+    DbRoute r,
+    DateTime boardTime,
+    Set<String> holidays,
+  ) =>
+      r.isOperatingAt(
+        boardTime,
+        holidays,
+        leadGraceMin: 10,
+        boardGraceMin: 10,
+      );
+
+  /// Wait minutes at [boardTime] for boarding [r]; returns `null` if [r] is
+  /// outside active schedule hours (10-min lead/tail grace) or has explicit
+  /// `iv[4]` departures today with none left so callers skip the route.
   static int? _boardingWaitMinutes(
     DbRoute r,
     DateTime boardTime,
     Set<String> holidays,
   ) {
+    if (!_isRouteInServiceForBoard(r, boardTime, holidays)) return null;
     if (r.hasExplicitDeparturesAt(boardTime, holidays)) {
       return _explicitDepartureWaitMinutes(r, boardTime, holidays);
     }
@@ -203,7 +217,10 @@ class RoutePlanner {
         return (realInterval.headwayMin ~/ 2).clamp(3, 20);
       }
       final curMin = hkTime.hour * 60 + hkTime.minute;
-      return (realInterval.startMin - curMin).clamp(3, 60);
+      final waitToStart = realInterval.startMin - curMin;
+      if (waitToStart >= 0 && waitToStart <= 10) {
+        return waitToStart.clamp(3, 10);
+      }
     }
     final headwayStr = r.estimatedHeadway(hkTime);
     final nums = RegExp(r'\d+')
@@ -1527,12 +1544,31 @@ class RoutePlanner {
 
     void addCandidate(String sig, RouteOption opt) {
       var legBoardTime = depTime;
+      var addedFirstTransitWait = false;
       for (final leg in opt.legs) {
-        if (leg.mode == TransportMode.mtr &&
-            !isMtrLegInServiceHours(leg, legBoardTime)) {
-          return;
+        if (leg.mode == TransportMode.mtr) {
+          if (!isMtrLegInServiceHours(leg, legBoardTime)) {
+            return;
+          }
+        } else if (leg.mode != TransportMode.walk && leg.routeIdx != null) {
+          final rIdx = leg.routeIdx!;
+          if (rIdx >= 0 &&
+              rIdx < db.routes.length &&
+              !_isRouteInServiceForBoard(
+                  db.routes[rIdx], legBoardTime, db.holidays)) {
+            return;
+          }
         }
-        legBoardTime = legBoardTime.add(Duration(minutes: leg.durationMin));
+        final extraWait =
+            (leg.mode != TransportMode.walk && !addedFirstTransitWait)
+                ? (leg.estimatedWaitMin ?? 0)
+                : 0;
+        if (leg.mode != TransportMode.walk) {
+          addedFirstTransitWait = true;
+        }
+        legBoardTime = legBoardTime.add(
+          Duration(minutes: leg.durationMin + extraWait),
+        );
       }
       bool hasRestricted = false;
       if (applyHighFareRules) {
@@ -1723,12 +1759,18 @@ class RoutePlanner {
       return enabledModes.contains(r.mode);
     }
 
-    bool routeCanStillSail(DbRoute r) =>
-        db.isRouteOperating(r, depTime) ||
-        r.nextDepartureMin(depTime, db.holidays) != null;
+    bool origRouteCanStart(DbRoute r) =>
+        r.schedules.isEmpty ||
+        r.isOperatingAt(depTime, db.holidays,
+            leadGraceMin: 25, boardGraceMin: 10);
 
-    // Filter to ONLY routes operating at depTime (or with remaining explicit
-    // departures today), allowed by enabledModes, and boardable at sIdx
+    bool destRouteCanTransfer(DbRoute r) =>
+        r.schedules.isEmpty ||
+        r.isOperatingAt(depTime, db.holidays,
+            leadGraceMin: 90, boardGraceMin: 10);
+
+    // Filter to ONLY routes operating around depTime (verified strictly at actual
+    // boarding time per leg), allowed by enabledModes, and boardable at sIdx
     final origRouteIndices = <int>{};
     for (final sIdx in origDistMap.keys) {
       for (final rIdx in db.stopToRoutes[sIdx]) {
@@ -1737,7 +1779,7 @@ class RoutePlanner {
         if (r.mode != TransportMode.mtr &&
             routeModeAllowed(r) &&
             r.boardableAt(sIdx) &&
-            routeCanStillSail(r)) {
+            origRouteCanStart(r)) {
           origRouteIndices.add(rIdx);
         }
       }
@@ -1749,7 +1791,7 @@ class RoutePlanner {
         final r = db.routes[rIdx];
         if (r.mode != TransportMode.mtr &&
             routeModeAllowed(r) &&
-            routeCanStillSail(r)) {
+            destRouteCanTransfer(r)) {
           destRouteIndices.add(rIdx);
         }
       }
@@ -1826,6 +1868,7 @@ class RoutePlanner {
       }
 
       final boardTime = depTime.add(Duration(minutes: walk1Min));
+      if (!_isRouteInServiceForBoard(r, boardTime, db.holidays)) continue;
       final explicitFirst = r.hasExplicitDeparturesAt(boardTime, db.holidays);
       final int? wait1Min = explicitFirst
           ? _explicitDepartureWaitMinutes(r, boardTime, db.holidays)
@@ -2266,8 +2309,8 @@ class RoutePlanner {
                     break;
                   }
                   if (ml.routeIdx != null) {
-                    if (!db.isRouteOperating(
-                        db.routes[ml.routeIdx!], segBoardTime)) {
+                    if (!_isRouteInServiceForBoard(
+                        db.routes[ml.routeIdx!], segBoardTime, db.holidays)) {
                       mtrStillOperating = false;
                       break;
                     }
@@ -2279,8 +2322,8 @@ class RoutePlanner {
                           rt.routeNo == lineCode,
                     );
                     if (lineRoutes.isNotEmpty &&
-                        !lineRoutes
-                            .any((rt) => db.isRouteOperating(rt, segBoardTime))) {
+                        !lineRoutes.any((rt) => _isRouteInServiceForBoard(
+                            rt, segBoardTime, db.holidays))) {
                       mtrStillOperating = false;
                       break;
                     }
@@ -2548,7 +2591,9 @@ class RoutePlanner {
               final headwayHint = _legHeadwayHint(r, arriveBus2Time, db.holidays);
               final bus2BoardTime =
                   arriveBus2Time.add(Duration(minutes: wait2Min));
-              if (!db.isRouteOperating(r, bus2BoardTime)) continue;
+              if (!_isRouteInServiceForBoard(r, bus2BoardTime, db.holidays)) {
+                continue;
+              }
 
               legs.add(RouteLeg(
                 mode: TransportMode.walk,
@@ -2917,7 +2962,9 @@ class RoutePlanner {
             final headwayHint2 = _legHeadwayHint(r2, arriveBus2Time, db.holidays);
             final bus2BoardTime =
                 arriveBus2Time.add(Duration(minutes: wait2Min));
-            if (!db.isRouteOperating(r2, bus2BoardTime)) continue;
+            if (!_isRouteInServiceForBoard(r2, bus2BoardTime, db.holidays)) {
+              continue;
+            }
 
             if (xferEst != null) {
               legs.add(RouteLeg(

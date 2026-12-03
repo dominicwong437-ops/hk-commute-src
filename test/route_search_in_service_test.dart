@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:hk_transit_app/l10n/app_strings.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/route_search_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
 import 'package:hk_transit_app/services/ferry_fare_service.dart';
+import 'package:hk_transit_app/services/route_planner.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:hk_transit_app/services/zone_service.dart';
 
@@ -106,7 +106,7 @@ void main() {
     expect(mtrClosed.isInServiceForSearch(DateTime(2026, 12, 2, 3, 0), holidays), isTrue);
   });
 
-  testWidgets('RouteSearchTab hides out-of-service exact searches with fake clock and shows empty message', (tester) async {
+  testWidgets('RouteSearchTab shows all matching routes regardless of service hours while keeping hd:1 hidden', (tester) async {
     await tester.runAsync(() async {
       SharedPreferences.setMockInitialValues({});
       await AppPrefs.instance.ensureLoaded();
@@ -145,7 +145,7 @@ void main() {
       ],
     );
 
-    // At 12:00 HKT, searching exact 'N263' hides it and displays 目前沒有服務中的路線
+    // At 12:00 HKT, searching exact 'N263' STILL shows it in RouteSearchTab
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -163,32 +163,10 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byKey(ValueKey('route_badge_${nightBus.idx}')), findsNothing);
-    expect(find.byKey(const ValueKey('route_search_header_title')), findsNothing);
-    expect(find.text(AppStrings.emptyInServiceSearchRoutes), findsOneWidget);
-
-    // At 23:45 HKT, N263 is shown
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: RouteSearchTab(
-            key: const ValueKey('night_exact'),
-            userGpsLocation: null,
-            onPickPlaceForPlanner: _noopPick,
-            initialQuery: 'N263',
-            overrideRoutes: [nightBus, noSchedBus, mtr],
-            overrideStops: stops,
-            overrideStopEtas: const {},
-            nowHkProvider: () => DateTime(2026, 12, 2, 23, 45),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
     expect(find.byKey(const ValueKey('route_search_header_badge')), findsOneWidget);
-    expect(find.text(AppStrings.emptyInServiceSearchRoutes), findsNothing);
+    expect(find.text('1 條結果'), findsOneWidget);
 
-    // Unfiltered at 12:00: noSchedBus + mtr shown, nightBus hidden
+    // Unfiltered at 12:00: ALL 3 routes (nightBus, noSchedBus, mtr) remain visible
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -205,11 +183,11 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('2 條結果'), findsOneWidget);
+    expect(find.text('3 條結果'), findsOneWidget);
+    expect(find.text('N263'), findsOneWidget);
     expect(find.text('258X'), findsOneWidget);
     expect(find.byKey(ValueKey('route_badge_${mtr.idx}')), findsOneWidget);
     expect(find.text('EAL'), findsOneWidget);
-    expect(find.byKey(ValueKey('route_badge_${nightBus.idx}')), findsNothing);
 
     // Real DB hd:1 hidden route check via TransitDatabase.searchRoutes
     final db = TransitDatabase.instance;
@@ -223,5 +201,138 @@ void main() {
         isFalse,
       );
     }
+  });
+
+  test('RoutePlanner excludes night-only routes at 12:00, includes them at 23:45/00:20, and always allows routes without iv', () async {
+    final db = TransitDatabase.instance;
+    await db.ensureLoaded();
+    await ZoneService.instance.load();
+
+    final prevStops = db.stops;
+    final prevRoutes = db.routes;
+    final prevHolidays = db.holidays;
+    addTearDown(() {
+      db.seedForTest(
+        stops: prevStops,
+        routes: prevRoutes,
+        holidays: prevHolidays,
+      );
+    });
+
+    const s0 = DbStop(
+      idx: 0,
+      stopId: 'T_S0',
+      nameZh: '測試總站甲',
+      nameEn: 'Test A',
+      lat: 22.3000,
+      lng: 114.1700,
+      mask: 1,
+    );
+    const s1 = DbStop(
+      idx: 1,
+      stopId: 'T_S1',
+      nameZh: '測試總站乙',
+      nameEn: 'Test B',
+      lat: 22.3150,
+      lng: 114.1700,
+      mask: 1,
+    );
+    final nightHeadway = _makeRoute(
+      idx: 0,
+      opCode: 0,
+      mode: TransportMode.kmb,
+      routeNo: 'N263',
+      schedules: const [
+        [127, 23 * 60 + 30, 24 * 60 + 30, 15],
+      ],
+    );
+    final nightExplicit = _makeRoute(
+      idx: 1,
+      opCode: 0,
+      mode: TransportMode.kmb,
+      routeNo: 'N263S',
+      schedules: const [
+        [127, 23 * 60 + 30, 24 * 60 + 30, 30, [23 * 60 + 30, 24 * 60, 24 * 60 + 30]],
+      ],
+    );
+    final noSchedule = _makeRoute(
+      idx: 2,
+      opCode: 0,
+      mode: TransportMode.kmb,
+      routeNo: '258X',
+      schedules: const [],
+    );
+
+    db.seedForTest(
+      stops: const [s0, s1],
+      routes: [nightHeadway, nightExplicit, noSchedule],
+      holidays: const {},
+    );
+
+    final origin = TransitPlace(
+      id: 'orig',
+      nameZh: '測試起點',
+      nameEn: 'Origin',
+      category: PlaceCategory.landmark,
+      subtitle: '',
+      lat: 22.3000,
+      lng: 114.1700,
+    );
+    final dest = TransitPlace(
+      id: 'dest',
+      nameZh: '測試終點',
+      nameEn: 'Dest',
+      category: PlaceCategory.landmark,
+      subtitle: '',
+      lat: 22.3150,
+      lng: 114.1700,
+    );
+
+    // At 12:00 HKT: neither night route may appear, while empty-iv route stays allowed
+    final noonOpts = await RoutePlanner.planRoutes(
+      origin,
+      dest,
+      departureTimeHk: DateTime(2026, 12, 2, 12, 0),
+      avoidHighFareRoutesOverride: false,
+      fetchLiveEta: false,
+    );
+    final noonRouteNos = noonOpts
+        .expand((o) => o.legs)
+        .where((l) => l.mode != TransportMode.walk)
+        .map((l) => l.routeNo)
+        .toSet();
+    expect(noonRouteNos, contains('258X'));
+    expect(noonRouteNos, isNot(contains('N263')));
+    expect(noonRouteNos, isNot(contains('N263S')));
+
+    // At 23:45 HKT: night routes and empty-iv route are all active
+    final nightOpts = await RoutePlanner.planRoutes(
+      origin,
+      dest,
+      departureTimeHk: DateTime(2026, 12, 2, 23, 45),
+      avoidHighFareRoutesOverride: false,
+      fetchLiveEta: false,
+    );
+    final nightRouteNos = nightOpts
+        .expand((o) => o.legs)
+        .where((l) => l.mode != TransportMode.walk)
+        .map((l) => l.routeNo)
+        .toSet();
+    expect(nightRouteNos, containsAll(['N263', 'N263S', '258X']));
+
+    // At 00:20 HKT (midnight crossing): night routes remain active
+    final afterMidnightOpts = await RoutePlanner.planRoutes(
+      origin,
+      dest,
+      departureTimeHk: DateTime(2026, 12, 3, 0, 20),
+      avoidHighFareRoutesOverride: false,
+      fetchLiveEta: false,
+    );
+    final afterMidnightNos = afterMidnightOpts
+        .expand((o) => o.legs)
+        .where((l) => l.mode != TransportMode.walk)
+        .map((l) => l.routeNo)
+        .toSet();
+    expect(afterMidnightNos, containsAll(['N263', 'N263S', '258X']));
   });
 }

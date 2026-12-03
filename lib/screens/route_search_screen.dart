@@ -131,7 +131,6 @@ class RouteSearchTab extends StatefulWidget {
   final int? overrideNearestStopPos;
   final int? overrideNearestWalkMin;
   final DateTime Function()? nowHkProvider;
-  final bool filterByServiceHours;
   @visibleForTesting
   final List<DbRoute> Function(String query)? searchRoutesOverride;
 
@@ -148,7 +147,6 @@ class RouteSearchTab extends StatefulWidget {
     this.overrideNearestStopPos,
     this.overrideNearestWalkMin,
     this.nowHkProvider,
-    this.filterByServiceHours = true,
     this.searchRoutesOverride,
   });
 
@@ -182,7 +180,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     return _selectedOperators.any((op) => op.matches(mode));
   }
   List<_RouteSearchEntry> _resultEntries = [];
-  bool _hiddenAllOutOfService = false;
   final Map<String, String> _preferredBoundByKey = {};
 
   Object? _cachedSourceRef;
@@ -261,7 +258,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
     _searchFocus.requestFocus();
     setState(() {
       _resultEntries = [];
-      _hiddenAllOutOfService = false;
       _selectedRoute = null;
       _etaRefreshGen++;
       _refreshingEtas = false;
@@ -806,31 +802,22 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       }
     }
 
-    final nowHk =
-        widget.nowHkProvider?.call() ?? TransitDatabase.nowHongKong();
     final opMask = _operatorMask();
     final fix = widget.userGpsLocation ?? LocationService.cachedLatLng;
     final gpsKey = fix == null
         ? 'nogps'
         : '${fix.latitude.toStringAsFixed(4)},${fix.longitude.toStringAsFixed(4)}';
-    final serviceKey = widget.filterByServiceHours
-        ? '${nowHk.year}${nowHk.month.toString().padLeft(2, '0')}${nowHk.day.toString().padLeft(2, '0')}'
-            '_${nowHk.hour.toString().padLeft(2, '0')}:${nowHk.minute.toString().padLeft(2, '0')}'
-        : 'allhrs';
-    final mergeCacheKey = '$opMask|$serviceKey|$gpsKey';
+    final mergeCacheKey = '$opMask|$gpsKey';
 
     final cachedMerged = _cachedMergedResults[mergeCacheKey];
     final List<_RouteSearchEntry> nextEntries;
-    final bool hiddenAll;
     if (cachedMerged != null) {
       nextEntries = cachedMerged.entries;
-      hiddenAll = cachedMerged.hiddenAll;
     } else if (_selectedOperators.isEmpty) {
       nextEntries = const [];
-      hiddenAll = false;
       _cachedMergedResults[mergeCacheKey] = (
         entries: nextEntries,
-        hiddenAll: hiddenAll,
+        hiddenAll: false,
       );
     } else {
       final matchedBeforeService = _cachedByOpMask.putIfAbsent(opMask, () {
@@ -844,19 +831,10 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
             .toList();
       });
 
-      final activeRaw = widget.filterByServiceHours
-          ? matchedBeforeService
-              .where((r) => r.isInServiceForSearch(nowHk, db.holidays))
-              .toList()
-          : matchedBeforeService;
-      hiddenAll = widget.filterByServiceHours &&
-          matchedBeforeService.isNotEmpty &&
-          activeRaw.isEmpty;
-
-      nextEntries = _mergeDirectionEntries(activeRaw, db);
+      nextEntries = _mergeDirectionEntries(matchedBeforeService, db);
       _cachedMergedResults[mergeCacheKey] = (
         entries: nextEntries,
-        hiddenAll: hiddenAll,
+        hiddenAll: false,
       );
     }
 
@@ -866,7 +844,6 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
 
     setState(() {
       _resultEntries = nextEntries;
-      _hiddenAllOutOfService = hiddenAll;
       if (_selectedRoute?.idx != nextSelected?.idx) {
         _selectedRoute = nextSelected;
         _etaRefreshGen++;
@@ -1064,9 +1041,7 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    _hiddenAllOutOfService
-                        ? AppStrings.emptyInServiceSearchRoutes
-                        : AppStrings.emptySearchRoutes,
+                    AppStrings.emptySearchRoutes,
                     textAlign: TextAlign.center,
                     style: TextStyle(color: t.muted),
                   ),
