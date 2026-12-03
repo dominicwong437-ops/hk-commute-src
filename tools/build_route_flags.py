@@ -72,7 +72,67 @@ def in_area(lat: float, lng: float, name_zh: str, name_en: str, area_cfg: dict) 
     return False
 
 
+STALE_PATH = ROOT / "tools" / "stale_routes.json"
+DEFAULT_HB_PATH = Path("/tmp/routeFareList.min.json")
+
+
+def _stable_key(r: list) -> tuple[int, str, str, str, str]:
+    return (int(r[0]), str(r[1]), str(r[2]), str(r[3]), str((r[9] if len(r) > 9 else '') or ''))
+
+
+def apply_stale_flags(
+    flags: dict[str, dict],
+    routes: list,
+    stale_entries: list[dict],
+    hb_keys: set[tuple[int, str, str, str, str]] | None = None,
+) -> tuple[dict[str, dict], list[dict]]:
+    stale_indices = {int(e["index"]) for e in stale_entries}
+    active_keys = {
+        _stable_key(r) for idx, r in enumerate(routes) if idx not in stale_indices
+    }
+    false_positives: list[dict] = []
+    if hb_keys:
+        for entry in stale_entries:
+            k = tuple(entry["key"])
+            norm_k = (int(k[0]), str(k[1]), str(k[2]), str(k[3]), str(k[4]))
+            if norm_k in hb_keys and norm_k not in active_keys:
+                false_positives.append(entry)
+    if false_positives:
+        return flags, false_positives
+
+    out = {k: dict(v) for k, v in flags.items()}
+    for entry in stale_entries:
+        idx = int(entry["index"])
+        expected_key = (
+            int(entry["key"][0]),
+            str(entry["key"][1]),
+            str(entry["key"][2]),
+            str(entry["key"][3]),
+            str(entry["key"][4]),
+        )
+        if idx < 0 or idx >= len(routes):
+            raise ValueError(f"Stale route index out of range: {idx}")
+        actual_key = _stable_key(routes[idx])
+        if actual_key != expected_key:
+            raise ValueError(
+                f"Stale route key mismatch at idx={idx}: expected={expected_key}, actual={actual_key}"
+            )
+        key_str = str(idx)
+        if key_str in out:
+            out[key_str]["hd"] = 1
+        else:
+            out[key_str] = {"h": 0, "ap": 0, "bd": 0, "hd": 1}
+    return out, []
+
+
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Build assets/route_flags.json")
+    parser.add_argument("--stale", default=str(STALE_PATH), help="Path to stale_routes.json")
+    parser.add_argument("--hb", default=str(DEFAULT_HB_PATH), help="Optional hkbus routeFareList.min.json for safety check")
+    args = parser.parse_args()
+
     with open(POLY_PATH, "r", encoding="utf-8") as f:
         poly = json.load(f)["polygon"]
     with open(ZONES_PATH, "r", encoding="utf-8") as f:
@@ -157,6 +217,56 @@ def main() -> None:
             )
             review_rows.append([idx, route_no, orig_zh, dest_zh, reason])
 
+    before_count = len(flags)
+    before_hd = sum(1 for v in flags.values() if v.get("hd") == 1)
+
+    stale_path = Path(args.stale)
+    if stale_path.exists():
+        stale_entries = json.loads(stale_path.read_text(encoding="utf-8")).get("routes", [])
+        hb_keys: set[tuple[int, str, str, str, str]] | None = None
+        hb_path = Path(args.hb) if args.hb else None
+        if hb_path is not None and hb_path.exists():
+            import sys
+            sys.path.insert(0, str(ROOT / "tools"))
+            from build_transit_db import _map_co_to_opcode
+            hb_json = json.loads(hb_path.read_text(encoding="utf-8"))
+            hb_stops = hb_json.get("stopList") or {}
+            base_lwb = {str(r[1]) for r in routes if int(r[0]) == 3}
+            hb_keys = set()
+            for v in (hb_json.get("routeList") or {}).values():
+                co = v.get("co") or []
+                if not co:
+                    continue
+                rno = str(v.get("route") or "")
+                op = _map_co_to_opcode(co, rno, base_lwb)
+                if op is None:
+                    continue
+                primary_co = "kmb" if op == 5 and "kmb" in (v.get("stops") or {}) else co[0]
+                stop_ids = [
+                    str(s)
+                    for s in ((v.get("stops") or {}).get(primary_co) or [])
+                    if str(s) in hb_stops
+                ]
+                if not stop_ids:
+                    continue
+                gid = str(v.get("gtfsId") or "")
+                if op in (0, 1, 3, 4, 5, 8) and not gid:
+                    continue
+                bound_map = v.get("bound") or {}
+                bound = str(bound_map.get(primary_co) or bound_map.get(co[0]) or "O")
+                svc = str(v.get("serviceType") or "1")
+                hb_keys.add((op, rno, bound, svc, gid))
+
+        flags, false_positives = apply_stale_flags(flags, routes, stale_entries, hb_keys=hb_keys)
+        if false_positives:
+            print("ERROR: false positive stale routes still present in hkbus JSON:")
+            for fp in false_positives:
+                print(f"  {fp}")
+            raise SystemExit(2)
+
+    after_count = len(flags)
+    after_hd = sum(1 for v in flags.values() if v.get("hd") == 1)
+
     with open(OUT_JSON, "w", encoding="utf-8") as f:
         json.dump({"version": 1, "flags": flags}, f, separators=(",", ":"))
 
@@ -169,6 +279,7 @@ def main() -> None:
     print(f"Cross-harbour (h=1): {counts['h']}")
     print(f"Airport (ap=1): {counts['ap']}")
     print(f"Border (bd=1): {counts['bd']}")
+    print(f"Flags count: {before_count} -> {after_count} (hd=1: {before_hd} -> {after_hd})")
     print(f"Review disagreements: {len(review_rows)} -> {OUT_CSV}")
 
 
