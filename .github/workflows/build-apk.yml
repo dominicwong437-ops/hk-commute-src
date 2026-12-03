@@ -42,7 +42,6 @@ jobs:
 
       # Install openpyxl for tools/compare_fares.py xlsx report generation during tests.
       - name: Install Python test dependencies
-        if: ${{ !inputs.skip_tests }}
         run: python3 -m pip install --user openpyxl==3.1.5
 
       - name: Run tests
