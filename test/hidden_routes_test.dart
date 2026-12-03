@@ -20,7 +20,7 @@ void main() {
     ) as Map<String, dynamic>;
     final staleEntries = (staleJson['routes'] as List<dynamic>)
         .cast<Map<String, dynamic>>();
-    expect(staleEntries.length, 98);
+    expect(staleEntries.length, 94);
 
     final staleIdxSet = <int>{};
     for (final e in staleEntries) {

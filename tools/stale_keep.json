@@ -1,0 +1,9 @@
+{
+  "_comment": "Active routes absent from hkbus routeFareList.min.json that must never be marked stale/hd=1",
+  "keys": [
+    [9, "中環線", "I", "1", "7030"],
+    [9, "中環線", "O", "1", "7030"],
+    [9, "灣仔線", "I", "1", "7031"],
+    [9, "灣仔線", "O", "1", "7031"]
+  ]
+}

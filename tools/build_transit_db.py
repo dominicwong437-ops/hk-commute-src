@@ -1222,16 +1222,27 @@ def build_db(
         final_routes,
         extra_allowlist=kaito_zero_fare_keys,
     )
+    stale_keep_path = Path(__file__).resolve().parent / 'stale_keep.json'
+    stale_keep_keys: set[tuple[int, str, str, str, str]] = set()
+    if stale_keep_path.exists():
+        raw_keep = json.loads(stale_keep_path.read_text(encoding='utf-8')).get('keys') or []
+        for k in raw_keep:
+            if isinstance(k, list) and len(k) == 5:
+                stale_keep_keys.add((int(k[0]), str(k[1]), str(k[2]), str(k[3]), str(k[4])))
+
     stale_by_op: dict[int, int] = {}
     stale_entries: list[dict[str, Any]] = []
     for idx in range(len(base_routes)):
         if idx not in base_to_hb and idx not in kaito_refreshed_indices:
             rec = final_routes[idx]
+            skey = stable_route_key(rec)
+            if skey in stale_keep_keys:
+                continue
             op = int(rec[0])
             stale_by_op[op] = stale_by_op.get(op, 0) + 1
             stale_entries.append({
                 'index': idx,
-                'key': list(stable_route_key(rec)),
+                'key': list(skey),
             })
     stale_entries.sort(key=lambda e: (tuple(e['key']), int(e['index'])))
     new_by_op: dict[int, int] = {}
