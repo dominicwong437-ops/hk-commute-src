@@ -141,7 +141,7 @@ class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
             initialCameraFit: CameraFit.bounds(
               bounds: LatLngBounds.fromPoints([fromPt, toPt]),
               padding: const EdgeInsets.all(64),
-              maxZoom: HkMapTiles.maxNativeZoom,
+              maxZoom: 17.0,
             ),
             interactionOptions: const InteractionOptions(
               flags: InteractiveFlag.all & ~InteractiveFlag.rotate,

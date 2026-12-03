@@ -231,22 +231,22 @@ void main() {
       final ctrl = MapController();
       addTearDown(ctrl.dispose);
 
-      // ~70 m short walk (still >= 60 m so tight bounds would normally over-zoom > 18 without clamping)
-      final short70mLeg = RouteLeg(
+      // ~100 m short walk: initial CameraFit clamps to <= 17, while + button can still reach 18
+      final short100mLeg = RouteLeg(
         mode: TransportMode.walk,
         routeNo: '步行',
         routeDisplay: '步行',
         fromName: '灣仔站',
         toName: '修頓球場',
         stopsCount: 0,
-        durationMin: 1,
+        durationMin: 2,
         adultFare: 0,
         note: '',
-        walkMin: 1,
-        walkMeters: 70,
+        walkMin: 2,
+        walkMeters: 100,
         fromLat: 22.2775,
         fromLng: 114.1731,
-        toLat: 22.27815,
+        toLat: 22.2784,
         toLng: 114.1731,
       );
 
@@ -254,7 +254,7 @@ void main() {
         MaterialApp(
           theme: ThemeData.dark(),
           home: WalkLegMapScreen(
-            leg: short70mLeg,
+            leg: short100mLeg,
             mapController: ctrl,
             // No tileLayerOverride here so TileLayer loads & receives HTTP 400 under test binding
           ),
@@ -266,7 +266,7 @@ void main() {
       expect(find.text('概略步行路線（直線示意）'), findsOneWidget);
       expect(
         ctrl.camera.zoom,
-        lessThanOrEqualTo(HkMapTiles.maxNativeZoom),
+        lessThanOrEqualTo(17.0),
       );
 
       final zoomInBtn = find.bySemanticsLabel('放大');
@@ -284,7 +284,9 @@ void main() {
       await tester.pump();
       expect(ctrl.camera.zoom, closeTo(initialZoom - 1.0, 1e-6));
 
-      // Zoom back in and try exceeding maxNativeZoom -> clamped at HkMapTiles.maxNativeZoom
+      // Zoom back in and exceed 17 -> reaches & clamps at HkMapTiles.maxNativeZoom (18)
+      await tester.tap(zoomInBtn);
+      await tester.pump();
       await tester.tap(zoomInBtn);
       await tester.pump();
       await tester.tap(zoomInBtn);
