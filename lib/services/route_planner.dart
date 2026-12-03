@@ -165,14 +165,21 @@ class RoutePlanner {
   static bool _isRouteInServiceForBoard(
     DbRoute r,
     DateTime boardTime,
-    Set<String> holidays,
-  ) =>
-      r.isOperatingAt(
-        boardTime,
-        holidays,
-        leadGraceMin: 10,
-        boardGraceMin: 10,
-      );
+    Set<String> holidays, {
+    int leadGraceMin = 10,
+    int boardGraceMin = 10,
+  }) {
+    if (r.schedules.isEmpty) return true;
+    if (r.hasExplicitDeparturesAt(boardTime, holidays)) {
+      return r.nextDepartureMin(boardTime, holidays) != null;
+    }
+    return r.isOperatingAt(
+      boardTime,
+      holidays,
+      leadGraceMin: leadGraceMin,
+      boardGraceMin: boardGraceMin,
+    );
+  }
 
   /// Wait minutes at [boardTime] for boarding [r]; returns `null` if [r] is
   /// outside active schedule hours (10-min lead/tail grace) or has explicit
@@ -1760,14 +1767,10 @@ class RoutePlanner {
     }
 
     bool origRouteCanStart(DbRoute r) =>
-        r.schedules.isEmpty ||
-        r.isOperatingAt(depTime, db.holidays,
-            leadGraceMin: 25, boardGraceMin: 10);
+        _isRouteInServiceForBoard(r, depTime, db.holidays, leadGraceMin: 25);
 
     bool destRouteCanTransfer(DbRoute r) =>
-        r.schedules.isEmpty ||
-        r.isOperatingAt(depTime, db.holidays,
-            leadGraceMin: 90, boardGraceMin: 10);
+        _isRouteInServiceForBoard(r, depTime, db.holidays, leadGraceMin: 90);
 
     // Filter to ONLY routes operating around depTime (verified strictly at actual
     // boarding time per leg), allowed by enabledModes, and boardable at sIdx

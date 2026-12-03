@@ -246,13 +246,13 @@ void main() {
         [127, 23 * 60 + 30, 24 * 60 + 30, 15],
       ],
     );
-    final nightExplicit = _makeRoute(
+    final nightExplicitAfterLast = _makeRoute(
       idx: 1,
       opCode: 0,
       mode: TransportMode.kmb,
       routeNo: 'N263S',
       schedules: const [
-        [127, 23 * 60 + 30, 24 * 60 + 30, 30, [23 * 60 + 30, 24 * 60, 24 * 60 + 30]],
+        [127, 23 * 60 + 20, 23 * 60 + 30, 30, [23 * 60 + 30]],
       ],
     );
     final noSchedule = _makeRoute(
@@ -265,7 +265,7 @@ void main() {
 
     db.seedForTest(
       stops: const [s0, s1],
-      routes: [nightHeadway, nightExplicit, noSchedule],
+      routes: [nightHeadway, nightExplicitAfterLast, noSchedule],
       holidays: const {},
     );
 
@@ -288,7 +288,7 @@ void main() {
       lng: 114.1700,
     );
 
-    // At 12:00 HKT: neither night route may appear, while empty-iv route stays allowed
+    // At 12:00 HKT: headway night route N263 is excluded, empty-iv 258X stays allowed
     final noonOpts = await RoutePlanner.planRoutes(
       origin,
       dest,
@@ -303,24 +303,41 @@ void main() {
         .toSet();
     expect(noonRouteNos, contains('258X'));
     expect(noonRouteNos, isNot(contains('N263')));
-    expect(noonRouteNos, isNot(contains('N263S')));
 
-    // At 23:45 HKT: night routes and empty-iv route are all active
-    final nightOpts = await RoutePlanner.planRoutes(
+    // At 23:20 HKT (10-min headway lead grace): N263 is active
+    final graceOpts = await RoutePlanner.planRoutes(
       origin,
       dest,
-      departureTimeHk: DateTime(2026, 12, 2, 23, 45),
+      departureTimeHk: DateTime(2026, 12, 2, 23, 20),
       avoidHighFareRoutesOverride: false,
       fetchLiveEta: false,
     );
-    final nightRouteNos = nightOpts
+    expect(
+      graceOpts
+          .expand((o) => o.legs)
+          .where((l) => l.mode != TransportMode.walk)
+          .map((l) => l.routeNo),
+      contains('N263'),
+    );
+
+    // At 23:35 HKT (5 min after sole explicit N263S 23:30 sailing, inside 10m window):
+    // N263 is active, but explicit iv[4] N263S has no remaining departure and gets NO grace.
+    final afterExplicitOpts = await RoutePlanner.planRoutes(
+      origin,
+      dest,
+      departureTimeHk: DateTime(2026, 12, 2, 23, 35),
+      avoidHighFareRoutesOverride: false,
+      fetchLiveEta: false,
+    );
+    final afterExplicitNos = afterExplicitOpts
         .expand((o) => o.legs)
         .where((l) => l.mode != TransportMode.walk)
         .map((l) => l.routeNo)
         .toSet();
-    expect(nightRouteNos, containsAll(['N263', 'N263S', '258X']));
+    expect(afterExplicitNos, containsAll(['N263', '258X']));
+    expect(afterExplicitNos, isNot(contains('N263S')));
 
-    // At 00:20 HKT (midnight crossing): night routes remain active
+    // At 00:20 HKT (midnight crossing): headway night route N263 and empty-iv 258X are active
     final afterMidnightOpts = await RoutePlanner.planRoutes(
       origin,
       dest,
@@ -333,6 +350,6 @@ void main() {
         .where((l) => l.mode != TransportMode.walk)
         .map((l) => l.routeNo)
         .toSet();
-    expect(afterMidnightNos, containsAll(['N263', 'N263S', '258X']));
+    expect(afterMidnightNos, containsAll(['N263', '258X']));
   });
 }
