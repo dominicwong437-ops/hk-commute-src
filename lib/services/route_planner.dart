@@ -39,6 +39,13 @@ class _MtrPathResult {
   });
 }
 
+/// In-station (paid-area) walking interchanges between separately-coded MTR
+/// stops: (stopA, stopB, minutes). Also defines MTR station groups.
+const List<(String, String, int)> _kPaidWalkInterchanges = [
+  ('CEN', 'HOK', 8),
+  ('TST', 'ETS', 10),
+];
+
 class RoutePlanner {
   static Map<int, List<_MtrEdge>>? _mtrGraph;
 
@@ -727,8 +734,9 @@ class RoutePlanner {
     }
 
     // Realistic underground interchange tunnels (ONLY usable as part of an actual MTR ride!)
-    addPaidWalk('CEN', 'HOK', 8);
-    addPaidWalk('TST', 'ETS', 10);
+    for (final p in _kPaidWalkInterchanges) {
+      addPaidWalk(p.$1, p.$2, p.$3);
+    }
 
     _mtrGraph = g;
     return g;
@@ -3119,12 +3127,16 @@ class RoutePlanner {
       seenSignatures.remove(k);
     }
 
-    final filteredCandidates = pruneRedundantTransfers(
-      (seenSignatures.isNotEmpty
-              ? seenSignatures.values
-              : fallbackSignatures.values)
-          .where((opt) => opt.legs.every((l) => modeAllowed(l.mode)))
-          .toList(),
+    final filteredCandidates = filterPassThroughAndDominated(
+      pruneRedundantTransfers(
+        (seenSignatures.isNotEmpty
+                ? seenSignatures.values
+                : fallbackSignatures.values)
+            .where((opt) => opt.legs.every((l) => modeAllowed(l.mode)))
+            .toList(),
+      ),
+      db: db,
+      dest: dest,
     );
     int finalWalkMinutes(RouteOption r) {
       if (r.legs.isEmpty || r.legs.last.mode != TransportMode.walk) return 0;
@@ -3442,6 +3454,94 @@ class RoutePlanner {
       }
     }
     return kept;
+  }
+
+  /// MTR station-group codes for [code]: the stop itself plus any stop joined
+  /// to it by an in-station paid-walk interchange ([_kPaidWalkInterchanges]).
+  static Set<String> _mtrStationGroupCodes(String code) {
+    final out = <String>{code};
+    for (final p in _kPaidWalkInterchanges) {
+      if (p.$1 == code) out.add(p.$2);
+      if (p.$2 == code) out.add(p.$1);
+    }
+    return out;
+  }
+
+  /// Final-candidate filter applied once after candidates are collected.
+  /// R1: drops candidates whose ride legs board/alight inside the destination
+  /// MTR station group before the final ride's alighting (pass-through).
+  /// R2: Pareto dominance (time, transfers, fare, walk metres); never drops
+  /// ferry routes or the only candidate of any mode.
+  static List<RouteOption> filterPassThroughAndDominated(
+    List<RouteOption> options, {
+    required TransitDatabase db,
+    required TransitPlace dest,
+  }) {
+    if (options.length <= 1) return options;
+    var list = options;
+    final di = dest.dbStopIdx;
+    if (di != null && di >= 0 && di < db.stops.length && db.stops[di].isMtr) {
+      final group = _mtrStationGroupCodes(db.stops[di].stopId);
+      bool passesThrough(RouteOption o) {
+        final rides = o.legs.where((l) => l.mode != TransportMode.walk).toList();
+        for (int i = 0; i < rides.length; i++) {
+          final l = rides[i];
+          if (l.mode != TransportMode.mtr) continue;
+          if (l.mtrFromSta != null && group.contains(l.mtrFromSta)) return true;
+          if (i < rides.length - 1 &&
+              l.mtrToSta != null &&
+              group.contains(l.mtrToSta)) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      final kept = list.where((o) => !passesThrough(o)).toList();
+      if (kept.isNotEmpty) list = kept;
+    }
+
+    bool isFerry(RouteOption o) => o.legs.any(
+          (l) =>
+              l.mode == TransportMode.ferry ||
+              l.mode == TransportMode.starFerry,
+        );
+    int walkM(RouteOption o) => o.legs
+        .where((l) => l.mode == TransportMode.walk)
+        .fold<int>(0, (s, l) => s + (l.walkMeters ?? 0));
+    Set<TransportMode> modesOf(RouteOption o) => o.legs
+        .where((l) => l.mode != TransportMode.walk)
+        .map((l) => l.mode)
+        .toSet();
+    final modeCount = <TransportMode, int>{};
+    for (final o in list) {
+      for (final m in modesOf(o)) {
+        modeCount[m] = (modeCount[m] ?? 0) + 1;
+      }
+    }
+    bool dominates(RouteOption y, RouteOption x) {
+      final ty = y.totalTimeMin, tx = x.totalTimeMin;
+      final fy = y.discountedAdultFare, fx = x.discountedAdultFare;
+      final wy = walkM(y), wx = walkM(x);
+      if (ty > tx || y.transfers > x.transfers || fy > fx + 0.001 || wy > wx) {
+        return false;
+      }
+      return ty < tx ||
+          y.transfers < x.transfers ||
+          fy < fx - 0.001 ||
+          wy < wx;
+    }
+
+    final out = <RouteOption>[];
+    for (final x in list) {
+      final protectedMode = isFerry(x) ||
+          modesOf(x).any((m) => (modeCount[m] ?? 0) <= 1);
+      if (!protectedMode && list.any((y) => !identical(y, x) && dominates(y, x))) {
+        continue;
+      }
+      out.add(x);
+    }
+    return out;
   }
 
   static String _transitSystemGroup(TransportMode mode) {
