@@ -1,0 +1,191 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
+
+import 'remote_data_service.dart';
+import 'transit_database.dart';
+
+class _ElevationData {
+  final int offset;
+  final Map<String, int> byId;
+
+  const _ElevationData({required this.offset, required this.byId});
+}
+
+_ElevationData _decodeElevationBytes(Uint8List compressed) {
+  final raw = gzip.decode(compressed);
+  final decoded = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
+  final offset = (decoded['offset'] as num?)?.toInt() ?? 50;
+  final ids = decoded['ids'] as List<dynamic>? ?? const [];
+  final elev = decoded['elev'] as List<dynamic>? ?? const [];
+  final n = min(ids.length, elev.length);
+  final byId = <String, int>{};
+  for (int i = 0; i < n; i++) {
+    byId[ids[i].toString()] = (elev[i] as num).toInt() - offset;
+  }
+  return _ElevationData(offset: offset, byId: byId);
+}
+
+/// Offline 5 m DTM elevation lookup (`assets/elevation.bin`) for stops and
+/// `hk_places` entries, plus calibrated terrain climb/descent walk-time cost.
+class ElevationService {
+  ElevationService._();
+
+  static final ElevationService instance = ElevationService._();
+
+  // ---- Calibrated terrain walk-time constants (judgement values) ----
+  static const double kTierMeters = 3.0;
+  static const double kClimbMarginalStepMin = 0.15;
+  static const double kClimbMaxMin = 45.0;
+  static const double kDescentFreeMeters = 12.0;
+  static const double kDescentPerTierMin = 0.10;
+  static const double defaultSnapMeters = 35.0;
+  static const double _cellSizeDeg = 0.002;
+
+  bool _loaded = false;
+  bool get isLoaded => _loaded;
+  Future<void>? _loadFuture;
+
+  Map<String, int> _byId = const {};
+  Float64List _placeLat = Float64List(0);
+  Float64List _placeLng = Float64List(0);
+  Int32List _placeElev = Int32List(0);
+  Map<int, List<int>> _placeGrid = const {};
+
+  static int _cellKey(int gx, int gy) => (gx << 20) ^ (gy & 0xFFFFF);
+
+  static String? validateElevationBytes(Uint8List bytes) {
+    if (bytes.isEmpty) return 'empty elevation.bin';
+    try {
+      final raw = gzip.decode(bytes);
+      final decoded = jsonDecode(utf8.decode(raw));
+      if (decoded is! Map<String, dynamic>) return 'elevation root not object';
+      if (decoded['v'] != 1) return 'elevation unsupported v=${decoded['v']}';
+      if (decoded['ids'] is! List || decoded['elev'] is! List) {
+        return 'elevation missing ids/elev';
+      }
+      return null;
+    } catch (e) {
+      return 'elevation corrupt: $e';
+    }
+  }
+
+  Future<void> ensureLoaded() {
+    if (_loaded) return Future.value();
+    _loadFuture ??= _doLoad().whenComplete(() {
+      if (!_loaded) _loadFuture = null;
+    });
+    return _loadFuture!;
+  }
+
+  Future<void> _doLoad() async {
+    try {
+      final compressed = await rootBundle.load('assets/elevation.bin');
+      final data = await compute(
+        _decodeElevationBytes,
+        compressed.buffer.asUint8List(),
+      );
+      _byId = data.byId;
+
+      final placesStr = await RemoteDataService.instance.loadString(
+        'hk_places.json',
+        bundledAssetPath: 'assets/hk_places.json',
+      );
+      final placesJson = jsonDecode(placesStr);
+      final rawPlaces = placesJson is Map<String, dynamic>
+          ? (placesJson['places'] as List<dynamic>? ?? const [])
+          : (placesJson as List<dynamic>? ?? const []);
+
+      final lats = <double>[];
+      final lngs = <double>[];
+      final elevs = <int>[];
+      final grid = <int, List<int>>{};
+      for (final p in rawPlaces) {
+        if (p is! Map<String, dynamic>) continue;
+        final id = (p['id'] ?? '').toString().trim();
+        final lat = (p['lat'] as num?)?.toDouble();
+        final lng = (p['lng'] as num?)?.toDouble();
+        final e = _byId[id];
+        if (id.isEmpty || lat == null || lng == null || e == null) continue;
+        final idx = elevs.length;
+        lats.add(lat);
+        lngs.add(lng);
+        elevs.add(e);
+        final gx = (lat / _cellSizeDeg).floor();
+        final gy = (lng / _cellSizeDeg).floor();
+        (grid[_cellKey(gx, gy)] ??= []).add(idx);
+      }
+      _placeLat = Float64List.fromList(lats);
+      _placeLng = Float64List.fromList(lngs);
+      _placeElev = Int32List.fromList(elevs);
+      _placeGrid = grid;
+      _loaded = true;
+    } catch (e) {
+      debugPrint('[ElevationService] load skipped: $e');
+    }
+  }
+
+  int? elevationById(String id) => _loaded ? _byId[id] : null;
+
+  int? elevationAt(
+    double lat,
+    double lng, {
+    double maxSnapMeters = defaultSnapMeters,
+  }) {
+    if (!_loaded) return null;
+    int? bestElev;
+    double bestDist = maxSnapMeters;
+
+    final db = TransitDatabase.instance;
+    if (db.isLoaded) {
+      for (final (sIdx, d) in db.findNearbyStops(lat, lng, maxSnapMeters)) {
+        final e = _byId[db.stops[sIdx].stopId];
+        if (e != null && d <= bestDist) {
+          bestDist = d;
+          bestElev = e;
+        }
+      }
+    }
+
+    final gx = (lat / _cellSizeDeg).floor();
+    final gy = (lng / _cellSizeDeg).floor();
+    for (int dx = -1; dx <= 1; dx++) {
+      for (int dy = -1; dy <= 1; dy++) {
+        final bucket = _placeGrid[_cellKey(gx + dx, gy + dy)];
+        if (bucket == null) continue;
+        for (final pIdx in bucket) {
+          final d = TransitDatabase.distanceMeters(
+            lat,
+            lng,
+            _placeLat[pIdx],
+            _placeLng[pIdx],
+          );
+          if (d <= bestDist) {
+            bestDist = d;
+            bestElev = _placeElev[pIdx];
+          }
+        }
+      }
+    }
+    return bestElev;
+  }
+
+  /// Terrain walk-time penalty (minutes) for elevation change [dhMeters] = elev(to) - elev(from).
+  /// Convex 3 m tiers for climb: cumulative = 0.15 * n * (n - 1) / 2, capped at 45 min.
+  /// Linear 0.1 min per 3 m beyond the first 12 m for descent.
+  static double terrainPenaltyMinutes(int dhMeters) {
+    if (dhMeters >= 0) {
+      final n = (dhMeters / kTierMeters).floor();
+      if (n <= 1) return 0.0;
+      final raw = kClimbMarginalStepMin * n * (n - 1) / 2.0;
+      return raw > kClimbMaxMin ? kClimbMaxMin : raw;
+    }
+    final drop = -dhMeters;
+    if (drop <= kDescentFreeMeters) return 0.0;
+    final tiers = ((drop - kDescentFreeMeters) / kTierMeters).floor();
+    return tiers * kDescentPerTierMin;
+  }
+}

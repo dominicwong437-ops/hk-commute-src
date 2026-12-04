@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import '../models/transit_models.dart';
 import '../services/hot_update_service.dart';
+import '../services/elevation_service.dart';
 import '../services/transit_database.dart';
 import '../services/walk_matrix.dart';
 
@@ -406,6 +407,13 @@ class MtrGuideData {
     // Hillside / slope effort
     if (slope && streetMeters >= 80) {
       rawMin = rawMin * 1.20 + 0.8;
+    }
+
+    // 5m DTM terrain climb/descent penalty (applies to every walk leg, incl. matrix hits)
+    final elevFrom = ElevationService.instance.elevationAt(fromLat, fromLng);
+    final elevTo = ElevationService.instance.elevationAt(toLat, toLng);
+    if (elevFrom != null && elevTo != null) {
+      rawMin += ElevationService.terrainPenaltyMinutes(elevTo - elevFrom);
     }
 
     // Bad weather (heavy rain / extreme heat) outdoor walking penalty (+35%)

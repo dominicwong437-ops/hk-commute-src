@@ -4,6 +4,7 @@ import '../data/mtr_guide_data.dart';
 import '../models/transit_models.dart';
 import 'app_prefs.dart';
 import 'bbi_rule_engine.dart';
+import 'elevation_service.dart';
 import 'fare_calculator.dart';
 import 'hk_gov_api.dart';
 import 'ferry_fare_service.dart';
@@ -1450,6 +1451,7 @@ class RoutePlanner {
     final db = TransitDatabase.instance;
     await db.ensureLoaded();
     await ZoneService.instance.load();
+    await ElevationService.instance.ensureLoaded();
     await MtrStatusService.ensureLoaded();
     await FerryFareService.instance.ensureLoaded();
 
