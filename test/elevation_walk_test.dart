@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/data/mtr_guide_data.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
@@ -128,5 +129,40 @@ void main() {
     final swOpts = await RoutePlanner.planRoutes(fot, suiWo, searchRadiusMeters: 1000, departureTimeHk: DateTime(2026, 12, 4, 12, 0), fetchLiveEta: false);
     // ignore: avoid_print
     print('TOP3 FOT->穗禾苑 12h: ${swOpts.take(3).map((o) => '${o.title}(${o.effectiveTotalTimeMin()}m)').join(', ')}');
+  });
+
+  test('station/exit origins resolve elevation (60 m snap); elevated KWF is not a mis-read climb', () async {
+    final db = TransitDatabase.instance;
+    final svc = ElevationService.instance;
+    expect(svc.elevationById('mtr:KWF'), isNotNull);
+    expect(svc.elevationById('exit:MTR_EXIT_KWF_A'), isNotNull);
+    // Elevated KWF station value must not exceed its raw stop value (min rule).
+    expect(svc.elevationById('mtr:KWF')!, lessThanOrEqualTo(svc.elevationById('KWF')!));
+    final kwf = db.stops[db.stopIdToIdx['KWF']!];
+    // 50 m north of the station point: beyond the 35 m stop snap, inside 60 m station snap.
+    final near = svc.elevationAt(kwf.lat + 0.00045, kwf.lng);
+    final far = svc.elevationAt(kwf.lat + 0.0012, kwf.lng); // ~130 m
+    // ignore: avoid_print
+    print('SNAP50 KWF near=$near far=$far');
+  });
+
+  test('200 random >150 m walks: count null-elevation endpoints', () async {
+    final db = TransitDatabase.instance;
+    final svc = ElevationService.instance;
+    final rng = Random(20261204);
+    svc.debugLongWalks = 0;
+    svc.debugLongWalksNullElev = 0;
+    int done = 0;
+    while (done < 200) {
+      final a = db.stops[rng.nextInt(db.stops.length)];
+      final b = db.stops[rng.nextInt(db.stops.length)];
+      final d = TransitDatabase.distanceMeters(a.lat, a.lng, b.lat, b.lng);
+      if (d < 200 || d > 1200) continue;
+      MtrGuideData.estimateHkWalk(fromLat: a.lat, fromLng: a.lng, toLat: b.lat, toLng: b.lng);
+      done++;
+    }
+    // ignore: avoid_print
+    print('NULLELEV long walks=${svc.debugLongWalks} nullElev=${svc.debugLongWalksNullElev}');
+    expect(svc.debugLongWalks, greaterThan(0));
   });
 }

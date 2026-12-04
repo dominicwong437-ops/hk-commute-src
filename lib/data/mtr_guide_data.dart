@@ -412,6 +412,12 @@ class MtrGuideData {
     // 5m DTM terrain climb/descent penalty (applies to every walk leg, incl. matrix hits)
     final elevFrom = ElevationService.instance.elevationAt(fromLat, fromLng);
     final elevTo = ElevationService.instance.elevationAt(toLat, toLng);
+    if (streetMeters > 150 && ElevationService.instance.isLoaded) {
+      ElevationService.instance.debugLongWalks++;
+      if (elevFrom == null || elevTo == null) {
+        ElevationService.instance.debugLongWalksNullElev++;
+      }
+    }
     if (elevFrom != null && elevTo != null) {
       rawMin += ElevationService.terrainPenaltyMinutes(elevTo - elevFrom);
     }

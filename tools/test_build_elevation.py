@@ -40,6 +40,25 @@ class BuildElevationTest(unittest.TestCase):
         decoded = json.loads(gzip.decompress(be.encode_elevation_bytes(payload)))
         self.assertEqual(decoded["elev"], [12 + be.ELEV_OFFSET_M])
 
+    def test_elevated_station_uses_min_of_exits_and_nearby_stops(self):
+        elev = {"mtr:AAA": 40, "exit:MTR_EXIT_AAA_A": 8, "BUS1": 5, "BUS_FAR": 1, "mtr:BBB": 30}
+        station_xy = {"AAA": (22.30, 114.20), "BBB": (22.40, 114.10)}
+        exits = {"AAA": ["exit:MTR_EXIT_AAA_A"]}
+        stops = {"BUS1": (22.30010, 114.20), "BUS_FAR": (22.31, 114.20)}
+        n = be.apply_elevated_station_rule(elev, ["AAA"], station_xy, exits, stops)
+        self.assertEqual(n, 1)
+        self.assertEqual(elev["mtr:AAA"], 5)  # BUS1 ~11 m away; BUS_FAR ignored
+        self.assertEqual(elev["mtr:BBB"], 30)  # not elevated -> untouched
+
+    def test_station_and_exit_keys(self):
+        import json as _j, pathlib, tempfile
+        d = tempfile.mkdtemp()
+        p = pathlib.Path(d) / "e.json"
+        p.write_text(_j.dumps({"exits": {"AAA": [{"code": "A1", "lat": 22.3, "lng": 114.2}]}}))
+        pts, by = be.load_station_exit_points(p, {"AAA": (22.3, 114.2)})
+        self.assertEqual([k for k, _, _ in pts], ["mtr:AAA", "exit:MTR_EXIT_AAA_A1"])
+        self.assertEqual(by, {"AAA": ["exit:MTR_EXIT_AAA_A1"]})
+
 
 if __name__ == "__main__":
     unittest.main()

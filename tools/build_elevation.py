@@ -23,6 +23,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_DB = ROOT / "assets" / "hk_transit_db.bin"
 DEFAULT_PLACES = ROOT / "assets" / "hk_places.json"
 DEFAULT_OUT = ROOT / "assets" / "elevation.bin"
+DEFAULT_EXITS = ROOT / "assets" / "mtr_exits_official.json"
+DEFAULT_ELEVATED = pathlib.Path(__file__).resolve().parent / "elevated_mtr_stations.json"
+ELEVATED_STOP_RADIUS_M = 60.0
 ELEV_OFFSET_M = 50
 
 
@@ -148,6 +151,62 @@ def sample_asc_min_3x3(
     return {pid: int(round(v)) for pid, v in best.items()}
 
 
+def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    r = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lng2 - lng1)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(h))
+
+
+def load_station_exit_points(exits_path: pathlib.Path, stations: dict[str, tuple[float, float]]):
+    """Return (station_points, exit_points, exits_by_station).
+
+    Keys: ``mtr:<code>`` (one per station) and ``exit:MTR_EXIT_<sta>_<code>``.
+    """
+    exits_raw = json.loads(exits_path.read_text(encoding="utf-8")).get("exits", {})
+    pts: list[tuple[str, float, float]] = []
+    exits_by_station: dict[str, list[str]] = {}
+    for code, (lat, lng) in stations.items():
+        pts.append((f"mtr:{code}", lat, lng))
+    for sta in sorted(exits_raw):
+        for ex in exits_raw[sta]:
+            c = str(ex.get("code", "")).strip()
+            if not c or ex.get("lat") is None or ex.get("lng") is None:
+                continue
+            key = f"exit:MTR_EXIT_{sta}_{c}"
+            pts.append((key, float(ex["lat"]), float(ex["lng"])))
+            exits_by_station.setdefault(sta, []).append(key)
+    return pts, exits_by_station
+
+
+def apply_elevated_station_rule(
+    elev: dict[str, int],
+    elevated: Iterable[str],
+    station_xy: dict[str, tuple[float, float]],
+    exits_by_station: dict[str, list[str]],
+    stop_xy: dict[str, tuple[float, float]],
+    radius_m: float = ELEVATED_STOP_RADIUS_M,
+) -> int:
+    """For elevated stations: mtr:<code> = min(station, exits, bus stops <= radius_m)."""
+    changed = 0
+    for code in elevated:
+        key = f"mtr:{code}"
+        if key not in elev or code not in station_xy:
+            continue
+        cands = [elev[key]]
+        cands += [elev[k] for k in exits_by_station.get(code, []) if k in elev]
+        slat, slng = station_xy[code]
+        for sid, (lat, lng) in stop_xy.items():
+            if sid in elev and sid != code and haversine_m(slat, slng, lat, lng) <= radius_m:
+                cands.append(elev[sid])
+        new = min(cands)
+        if new != elev[key]:
+            elev[key] = new
+            changed += 1
+    return changed
+
+
 def build_elevation_payload(elev_by_id: dict[str, int]) -> dict:
     ids = sorted(elev_by_id.keys())
     vals = [max(0, min(65535, elev_by_id[k] + ELEV_OFFSET_M)) for k in ids]
@@ -170,6 +229,8 @@ def main() -> None:
     parser.add_argument("--db", type=pathlib.Path, default=DEFAULT_DB)
     parser.add_argument("--places", type=pathlib.Path, default=DEFAULT_PLACES)
     parser.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
+    parser.add_argument("--exits", type=pathlib.Path, default=DEFAULT_EXITS)
+    parser.add_argument("--elevated", type=pathlib.Path, default=DEFAULT_ELEVATED)
     args = parser.parse_args()
 
     with gzip.open(args.db, "rt", encoding="utf-8") as fh:
@@ -186,6 +247,20 @@ def main() -> None:
         if pid and p.get("lat") is not None and p.get("lng") is not None:
             points.append((pid, float(p["lat"]), float(p["lng"])))
 
+    # MTR stations (mtr:<code>) and official exits (exit:<id>) as extra origins.
+    rail = {str(c) for c in json.loads(args.exits.read_text(encoding="utf-8")).get("exits", {})}
+    stop_xy = {
+        str(s[0]).strip(): (float(s[3]), float(s[4]))
+        for s in db.get("stops", [])
+        if len(s) >= 5 and s[3] is not None and s[4] is not None
+    }
+    station_xy = {c: stop_xy[c] for c in sorted(rail) if c in stop_xy}
+    extra_pts, exits_by_station = load_station_exit_points(args.exits, station_xy)
+    points.extend(
+        (k, lat, lng) for k, lat, lng in extra_pts
+    )
+    elevated = json.loads(args.elevated.read_text(encoding="utf-8")).get("stations", [])
+
     if args.dtm.suffix.lower() == ".zip":
         with zipfile.ZipFile(args.dtm, "r") as zf:
             asc_names = [n for n in zf.namelist() if n.lower().endswith(".asc")]
@@ -197,6 +272,8 @@ def main() -> None:
         with open(args.dtm, "r", encoding="utf-8") as fh:
             elev_by_id = sample_asc_min_3x3(fh, points)
 
+    n_adj = apply_elevated_station_rule(elev_by_id, elevated, station_xy, exits_by_station, stop_xy)
+    print(f"elevated-station rule lowered {n_adj} of {len(elevated)} stations")
     payload = build_elevation_payload(elev_by_id)
     out_bytes = encode_elevation_bytes(payload)
     args.out.parent.mkdir(parents=True, exist_ok=True)

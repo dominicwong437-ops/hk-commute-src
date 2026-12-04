@@ -42,6 +42,8 @@ class ElevationService {
   static const double kDescentFreeMeters = 12.0;
   static const double kDescentPerTierMin = 0.10;
   static const double defaultSnapMeters = 35.0;
+  /// Snap radius for MTR station (`mtr:<code>`) / exit (`exit:<id>`) origins.
+  static const double stationSnapMeters = 60.0;
   static const double _cellSizeDeg = 0.002;
 
   bool _loaded = false;
@@ -52,6 +54,7 @@ class ElevationService {
   Float64List _placeLat = Float64List(0);
   Float64List _placeLng = Float64List(0);
   Int32List _placeElev = Int32List(0);
+  Float64List _placeSnap = Float64List(0);
   Map<int, List<int>> _placeGrid = const {};
 
   static int _cellKey(int gx, int gy) => (gx << 20) ^ (gy & 0xFFFFF);
@@ -93,6 +96,10 @@ class ElevationService {
   /// Debug flag: true if the last load failed or timed out.
   bool loadFailed = false;
 
+  /// Debug counters (walks >150 m): total and those with a null elevation end.
+  int debugLongWalks = 0;
+  int debugLongWalksNullElev = 0;
+
   @visibleForTesting
   void resetForTesting() {
     _loaded = false;
@@ -100,6 +107,8 @@ class ElevationService {
     loadFailed = false;
     _byId = const {};
     _placeGrid = const {};
+    debugLongWalks = 0;
+    debugLongWalksNullElev = 0;
   }
 
   /// Decode off the UI isolate via compute() in production. Under flutter
@@ -129,6 +138,7 @@ class ElevationService {
       final lats = <double>[];
       final lngs = <double>[];
       final elevs = <int>[];
+      final snaps = <double>[];
       final grid = <int, List<int>>{};
       for (final p in rawPlaces) {
         if (p is! Map<String, dynamic>) continue;
@@ -141,10 +151,39 @@ class ElevationService {
         lats.add(lat);
         lngs.add(lng);
         elevs.add(e);
+        snaps.add(defaultSnapMeters);
         final gx = (lat / _cellSizeDeg).floor();
         final gy = (lng / _cellSizeDeg).floor();
         (grid[_cellKey(gx, gy)] ??= []).add(idx);
       }
+      // Official MTR exits (keyed `exit:MTR_EXIT_<sta>_<code>` in elevation.bin).
+      try {
+        final exitsStr = await rootBundle.loadString('assets/mtr_exits_official.json');
+        final exitsRoot = jsonDecode(exitsStr);
+        final exitsMap = (exitsRoot is Map<String, dynamic> ? exitsRoot['exits'] : null) as Map<String, dynamic>? ?? const {};
+        exitsMap.forEach((sta, list) {
+          if (list is! List) return;
+          for (final ex in list) {
+            if (ex is! Map<String, dynamic>) continue;
+            final code = (ex['code'] ?? '').toString().trim();
+            final lat = (ex['lat'] as num?)?.toDouble();
+            final lng = (ex['lng'] as num?)?.toDouble();
+            final e = _byId['exit:MTR_EXIT_${sta}_$code'];
+            if (code.isEmpty || lat == null || lng == null || e == null) continue;
+            final idx = elevs.length;
+            lats.add(lat);
+            lngs.add(lng);
+            elevs.add(e);
+            snaps.add(stationSnapMeters);
+            final gx = (lat / _cellSizeDeg).floor();
+            final gy = (lng / _cellSizeDeg).floor();
+            (grid[_cellKey(gx, gy)] ??= []).add(idx);
+          }
+        });
+      } catch (e) {
+        debugPrint('[ElevationService] exits skipped: $e');
+      }
+      _placeSnap = Float64List.fromList(snaps);
       _placeLat = Float64List.fromList(lats);
       _placeLng = Float64List.fromList(lngs);
       _placeElev = Int32List.fromList(elevs);
@@ -164,13 +203,18 @@ class ElevationService {
   }) {
     if (!_loaded) return null;
     int? bestElev;
-    double bestDist = maxSnapMeters;
+    // Search up to the station snap; each candidate enforces its own limit
+    // (35 m default, 60 m for MTR station / exit origins).
+    double bestDist = max(maxSnapMeters, stationSnapMeters);
 
     final db = TransitDatabase.instance;
     if (db.isLoaded) {
-      for (final (sIdx, d) in db.findNearbyStops(lat, lng, maxSnapMeters)) {
-        final e = _byId[db.stops[sIdx].stopId];
-        if (e != null && d <= bestDist) {
+      for (final (sIdx, d) in db.findNearbyStops(lat, lng, bestDist)) {
+        final id = db.stops[sIdx].stopId;
+        final stationElev = _byId['mtr:$id'];
+        final e = stationElev ?? _byId[id];
+        final limit = stationElev != null ? stationSnapMeters : maxSnapMeters;
+        if (e != null && d <= limit && d <= bestDist) {
           bestDist = d;
           bestElev = e;
         }
@@ -190,7 +234,8 @@ class ElevationService {
             _placeLat[pIdx],
             _placeLng[pIdx],
           );
-          if (d <= bestDist) {
+          final lim = _placeSnap.length > pIdx ? _placeSnap[pIdx] : defaultSnapMeters;
+          if (d <= bestDist && d <= max(lim, 0.0) && (lim >= stationSnapMeters || d <= maxSnapMeters)) {
             bestDist = d;
             bestElev = _placeElev[pIdx];
           }
