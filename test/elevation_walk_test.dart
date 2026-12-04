@@ -59,7 +59,6 @@ void main() {
     print('CLIMB KWF->華員邨 dh=${dhKwfWy}m climb=${climbKwfWy.toStringAsFixed(2)}m est=${estKwfWy.walkMeters}m/${estKwfWy.minutes}m');
     expect(climbKwfWy, greaterThan(0));
 
-    final fot = db.stops[db.stopIdToIdx['FOT']!];
     final dhFotSw = ElevationService.instance.elevationById('osm_way_290096912')! -
         ElevationService.instance.elevationById('FOT')!;
     final climbFotSw = ElevationService.terrainPenaltyMinutes(dhFotSw);
