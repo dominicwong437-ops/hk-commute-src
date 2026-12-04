@@ -3520,7 +3520,7 @@ class RoutePlanner {
       }
     }
     bool dominates(RouteOption y, RouteOption x) {
-      final ty = y.totalTimeMin, tx = x.totalTimeMin;
+      final ty = y.effectiveTotalTimeMin(), tx = x.effectiveTotalTimeMin();
       final fy = y.discountedAdultFare, fx = x.discountedAdultFare;
       final wy = walkM(y), wx = walkM(x);
       if (ty > tx || y.transfers > x.transfers || fy > fx + 0.001 || wy > wx) {

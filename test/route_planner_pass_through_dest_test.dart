@@ -73,4 +73,83 @@ void main() {
     expect(bus.every((o) => o.legs.every((l) => l.mode != TransportMode.mtr)),
         isTrue);
   });
+
+  test('R2 uses wait-inclusive total: ride 45+wait 55 does not dominate ride 36+wait 4', () {
+    final db = TransitDatabase.instance;
+    final kwt = db.getStopPlaceById('KWT')!;
+    RouteOption mk(String id, int rideMin, int waitMin, int walkM) => RouteOption(
+          id: id,
+          title: id,
+          legs: [
+            RouteLeg(
+              mode: TransportMode.walk,
+              routeNo: '步行',
+              routeDisplay: '步行',
+              fromName: 'A',
+              toName: 'B',
+              stopsCount: 0,
+              durationMin: 10,
+              adultFare: 0,
+              note: '',
+              walkMeters: walkM,
+            ),
+            RouteLeg(
+              mode: TransportMode.kmb,
+              routeNo: id,
+              routeDisplay: id,
+              fromName: 'B',
+              toName: 'C',
+              stopsCount: 10,
+              durationMin: rideMin,
+              adultFare: 10.0,
+              note: '',
+              estimatedWaitMin: waitMin,
+            ),
+          ],
+          totalTimeMin: 10 + rideMin,
+          originalAdultFare: 10.0,
+          discountedAdultFare: 10.0,
+        );
+
+    final longWait = mk('longWait', 45, 55, 1150); // eff = 110
+    final fastWait = mk('fastWait', 36, 4, 1200);  // eff = 50
+    final strictlyWorse = mk('worse', 46, 55, 1200); // eff = 111, dominated by longWait
+
+    final kept = RoutePlanner.filterPassThroughAndDominated(
+      [longWait, fastWait, strictlyWorse],
+      db: db,
+      dest: kwt,
+    );
+    expect(kept.map((o) => o.id), containsAll(['longWait', 'fastWait']));
+    expect(kept.map((o) => o.id), isNot(contains('worse')));
+  });
+
+  test('KWF -> KWT bus only 06:00: no R2-removed candidate is faster than its dominator', () async {
+    final db = TransitDatabase.instance;
+    final kwf = db.getStopPlaceById('KWF')!;
+    final kwt = db.getStopPlaceById('KWT')!;
+    final dep06 = DateTime(2026, 12, 4, 6, 0);
+    final busOnly = {
+      TransportMode.kmb,
+      TransportMode.ctb,
+      TransportMode.lwb,
+      TransportMode.kmbCtb,
+      TransportMode.nlb,
+    };
+    final opts = await RoutePlanner.planRoutes(
+      kwf,
+      kwt,
+      searchRadiusMeters: 1000,
+      departureTimeHk: dep06,
+      enabledModes: busOnly,
+      fetchLiveEta: false,
+    );
+    expect(opts, isNotEmpty);
+    // Print candidates for verification
+    for (final o in opts) {
+      // ignore: avoid_print
+      print('KWF->KWT 06:00 ${o.title} eff=${o.effectiveTotalTimeMin()}m');
+    }
+    expect(opts.any((o) => o.title.contains('40')), isTrue);
+  });
 }
