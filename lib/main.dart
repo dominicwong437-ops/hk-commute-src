@@ -7,6 +7,7 @@ import 'services/hot_update_service.dart';
 import 'services/remote_data_service.dart';
 import 'services/place_names.dart';
 import 'services/planner_input_persistence.dart';
+import 'services/elevation_service.dart';
 import 'services/zone_service.dart';
 import 'theme/app_theme.dart';
 
@@ -81,6 +82,11 @@ class HkTransitApp extends StatefulWidget {
       await ZoneService.instance.load();
     } catch (e, st) {
       debugPrint('[Startup] ZoneService.load failed: $e\n$st');
+    }
+    try {
+      await ElevationService.instance.ensureLoaded();
+    } catch (e, st) {
+      debugPrint('[Startup] ElevationService.ensureLoaded failed: $e\n$st');
     }
   }
 

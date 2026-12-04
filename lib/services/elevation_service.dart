@@ -5,7 +5,6 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
-import 'remote_data_service.dart';
 import 'transit_database.dart';
 
 class _ElevationData {
@@ -75,25 +74,53 @@ class ElevationService {
 
   Future<void> ensureLoaded() {
     if (_loaded) return Future.value();
-    _loadFuture ??= _doLoad().whenComplete(() {
-      if (!_loaded) _loadFuture = null;
-    });
+    _loadFuture ??= _doLoad()
+        .timeout(loadTimeout)
+        .catchError((Object e) {
+          loadFailed = true;
+          debugPrint('[ElevationService] load failed/timed out: $e');
+        })
+        .whenComplete(() {
+          if (!_loaded) _loadFuture = null;
+        });
     return _loadFuture!;
   }
+
+  /// Max time planning may wait on the elevation load; on timeout elevation
+  /// stays off (climb 0) and [loadFailed] is set.
+  static const Duration loadTimeout = Duration(seconds: 10);
+
+  /// Debug flag: true if the last load failed or timed out.
+  bool loadFailed = false;
+
+  @visibleForTesting
+  void resetForTesting() {
+    _loaded = false;
+    _loadFuture = null;
+    loadFailed = false;
+    _byId = const {};
+    _placeGrid = const {};
+  }
+
+  /// Decode off the UI isolate via compute() in production. Under flutter
+  /// test (FakeAsync in testWidgets never completes real isolate work) or when
+  /// forced, decode inline.
+  @visibleForTesting
+  static bool? forceInlineDecode;
+
+  static bool get _inlineDecode =>
+      forceInlineDecode ?? Platform.environment.containsKey('FLUTTER_TEST');
 
   Future<void> _doLoad() async {
     try {
       final compressed = await rootBundle.load('assets/elevation.bin');
-      final data = await compute(
-        _decodeElevationBytes,
-        compressed.buffer.asUint8List(),
-      );
+      final bytes = compressed.buffer.asUint8List();
+      final data = _inlineDecode
+          ? _decodeElevationBytes(bytes)
+          : await compute(_decodeElevationBytes, bytes);
       _byId = data.byId;
 
-      final placesStr = await RemoteDataService.instance.loadString(
-        'hk_places.json',
-        bundledAssetPath: 'assets/hk_places.json',
-      );
+      final placesStr = await rootBundle.loadString('assets/hk_places.json');
       final placesJson = jsonDecode(placesStr);
       final rawPlaces = placesJson is Map<String, dynamic>
           ? (placesJson['places'] as List<dynamic>? ?? const [])

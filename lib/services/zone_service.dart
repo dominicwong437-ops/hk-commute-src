@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import '../data/mtr_guide_data.dart';
 import '../models/transit_models.dart';
+import 'elevation_service.dart';
 import 'remote_data_service.dart';
 import 'transit_database.dart';
 import 'walk_matrix.dart';
@@ -293,6 +294,8 @@ class ZoneService {
 
     await MtrGuideData.ensureWalkBarriersLoaded();
     await WalkMatrix.instance.ensureLoaded();
+    // Same preload slot as WalkMatrix (tests wrap load() in runAsync; never throws).
+    await ElevationService.instance.ensureLoaded();
 
     _loaded = true;
     if (TransitDatabase.instance.isLoaded) {
