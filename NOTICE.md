@@ -12,6 +12,7 @@ and licence terms. It is not legal advice.
   The README states no separate terms for the data file.
 - **DATA.GOV.HK** open data (Transport Department, operators) used under the
   DATA.GOV.HK terms and conditions: https://data.gov.hk
+- **Digital Terrain Model, Survey and Mapping Office, Lands Department, HKSAR, via DATA.GOV.HK** (`assets/elevation.bin`, 5 m grid).
 
 ## Bus interchange (BBI) rules
 - Derived from 香港巴士大典 (https://hkbus.fandom.com/), licensed **CC BY-SA 3.0**
