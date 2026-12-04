@@ -16,7 +16,8 @@ void main() {
   testWidgets('ensureLoaded finishes inside testWidgets (FakeAsync)',
       (tester) async {
     ElevationService.instance.resetForTesting();
-    await ElevationService.instance.ensureLoaded();
+    // Real asset IO needs the real event loop (same pattern as other services).
+    await tester.runAsync(() => ElevationService.instance.ensureLoaded());
     expect(ElevationService.instance.isLoaded, isTrue);
   });
 }
