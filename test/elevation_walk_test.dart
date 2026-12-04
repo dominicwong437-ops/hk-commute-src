@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/data/mtr_guide_data.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
@@ -164,5 +166,43 @@ void main() {
     // ignore: avoid_print
     print('NULLELEV long walks=${svc.debugLongWalks} nullElev=${svc.debugLongWalksNullElev}');
     expect(svc.debugLongWalks, greaterThan(0));
+  });
+
+  test('exit-origin / exit-destination walks: null-elevation counts', () async {
+    final db = TransitDatabase.instance;
+    final svc = ElevationService.instance;
+    final exitsRoot = jsonDecode(await rootBundle.loadString('assets/mtr_exits_official.json')) as Map<String, dynamic>;
+    final exits = <(double, double)>[];
+    (exitsRoot['exits'] as Map<String, dynamic>).forEach((_, l) {
+      for (final e in l as List) {
+        exits.add(((e['lat'] as num).toDouble(), (e['lng'] as num).toDouble()));
+      }
+    });
+    final rng = Random(4242);
+    Future<(int, int)> run(bool fromExit, int n) async {
+      svc.debugLongWalks = 0;
+      svc.debugLongWalksNullElev = 0;
+      int done = 0;
+      while (done < n) {
+        final ex = exits[rng.nextInt(exits.length)];
+        final s = db.stops[rng.nextInt(db.stops.length)];
+        final d = TransitDatabase.distanceMeters(ex.$1, ex.$2, s.lat, s.lng);
+        if (d < 200 || d > 1200) continue;
+        MtrGuideData.estimateHkWalk(
+          fromLat: fromExit ? ex.$1 : s.lat,
+          fromLng: fromExit ? ex.$2 : s.lng,
+          toLat: fromExit ? s.lat : ex.$1,
+          toLng: fromExit ? s.lng : ex.$2,
+        );
+        done++;
+      }
+      return (svc.debugLongWalks, svc.debugLongWalksNullElev);
+    }
+    final from = await run(true, 200);
+    final to = await run(false, 100);
+    // ignore: avoid_print
+    print('EXITNULL from-exit long=${from.$1} null=${from.$2}; to-exit long=${to.$1} null=${to.$2}');
+    expect(from.$2, 0);
+    expect(to.$2, 0);
   });
 }

@@ -59,6 +59,21 @@ class BuildElevationTest(unittest.TestCase):
         self.assertEqual([k for k, _, _ in pts], ["mtr:AAA", "exit:MTR_EXIT_AAA_A1"])
         self.assertEqual(by, {"AAA": ["exit:MTR_EXIT_AAA_A1"]})
 
+    def test_elevated_list_is_the_31_and_names_resolve(self):
+        import gzip as _g, json as _j
+        cfg = _j.loads(be.DEFAULT_ELEVATED.read_text(encoding="utf-8"))
+        self.assertEqual(len(cfg["stations"]), 31)
+        self.assertEqual(len(set(cfg["stations"])), 31)
+        for bad in ["CHH", "TAP", "SHS", "FAN", "LMC", "DIS", "TUC", "TWO", "SUN"]:
+            self.assertNotIn(bad, cfg["stations"])
+        self.assertIn("_lrt_not_modelled", cfg)
+        db = _j.load(_g.open(be.DEFAULT_DB, "rt", encoding="utf-8"))
+        names = {str(s[0]): str(s[1]) for s in db["stops"]}
+        norm = lambda t: t.replace("茘", "荔").replace("恆", "恒").rstrip("站")
+        for code in cfg["stations"]:
+            self.assertIn(code, names)
+            self.assertEqual(norm(names[code]), norm(cfg["names"][code]), code)
+
 
 if __name__ == "__main__":
     unittest.main()
