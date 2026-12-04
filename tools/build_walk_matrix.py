@@ -39,6 +39,11 @@ MAX_CANDIDATES_PER_PLACE = 8
 MAX_MTR_STRAIGHT_M = 1200.0
 MAX_MTR_STATIONS_PER_PLACE = 2
 MAX_ROAD_TO_STRAIGHT_RATIO = 6.0
+# MTR station / exit origins (keys "mtr:<code>", "exit:<id>"): ALL stops within
+# 1000 m straight-line, kept when the real foot distance is <= 3000 m.
+STATION_ORIGIN_STRAIGHT_M = 1000.0
+STATION_ORIGIN_MAX_ROAD_M = 3000.0
+STATION_ORIGIN_KINDS = ("station", "exit")
 WIDE_ACCESS_PROXIMITY_M = 300.0
 
 
@@ -137,13 +142,8 @@ def load_stops_and_exits(
         db = json.load(fh)
     exits_raw = json.loads(exits_path.read_text(encoding="utf-8")).get("exits", {})
 
-    mtr_rail_stop_ids: set[str] = set()
     db_stops = db.get("stops", [])
-    for r in db.get("routes", []):
-        if len(r) >= 8 and r[0] == 6:  # TransportMode.mtr
-            for si in r[7]:
-                if 0 <= si < len(db_stops) and len(db_stops[si]) >= 1:
-                    mtr_rail_stop_ids.add(str(db_stops[si][0]).strip())
+    mtr_rail_stop_ids = _mtr_rail_stop_ids(db)
 
     raw_stops: list[dict] = []
     # Official MTR exits first so coordinate ties prefer exact surveyed exits
@@ -182,6 +182,77 @@ def load_stops_and_exits(
         )
 
     return dedupe_stops_by_coord(raw_stops)
+
+
+def _mtr_rail_stop_ids(db: dict) -> set[str]:
+    out: set[str] = set()
+    db_stops = db.get("stops", [])
+    for r in db.get("routes", []):
+        if len(r) >= 8 and r[0] == 6:  # TransportMode.mtr
+            for si in r[7]:
+                if 0 <= si < len(db_stops) and len(db_stops[si]) >= 1:
+                    out.add(str(db_stops[si][0]).strip())
+    return out
+
+
+def load_station_origins(
+    db_path: pathlib.Path,
+    exits_path: pathlib.Path,
+) -> list[dict]:
+    """MTR stations (one point each, DB coordinate) and official exits as origins.
+
+    Keys: ``mtr:<code>`` and ``exit:MTR_EXIT_<sta>_<code>``; ``kind`` marks them
+    so candidate selection / road-distance limits differ from hk_places.
+    """
+    with gzip.open(db_path, "rt", encoding="utf-8") as fh:
+        db = json.load(fh)
+    rail_ids = _mtr_rail_stop_ids(db)
+    out: list[dict] = []
+    for s in db.get("stops", []):
+        if len(s) < 5:
+            continue
+        sid = str(s[0]).strip()
+        if sid in rail_ids and s[3] is not None and s[4] is not None:
+            out.append({"id": f"mtr:{sid}", "lat": float(s[3]), "lng": float(s[4]), "kind": "station"})
+    exits_raw = json.loads(exits_path.read_text(encoding="utf-8")).get("exits", {})
+    for sta in sorted(exits_raw.keys()):
+        for ex in exits_raw[sta]:
+            code = str(ex.get("code", "")).strip()
+            lat, lng = ex.get("lat"), ex.get("lng")
+            if not code or lat is None or lng is None:
+                continue
+            out.append(
+                {"id": f"exit:MTR_EXIT_{sta}_{code}", "lat": float(lat), "lng": float(lng), "kind": "exit"}
+            )
+    out.sort(key=lambda o: o["id"])
+    return out
+
+
+def is_station_origin(origin: dict) -> bool:
+    return origin.get("kind") in STATION_ORIGIN_KINDS
+
+
+def candidates_for_origin(
+    origin: dict,
+    stops: Sequence[dict],
+    grid: dict[tuple[int, int], list[int]],
+    *,
+    limit: int | None,
+    max_straight_m: float = MAX_STRAIGHT_M,
+) -> list[tuple[int, float]]:
+    """Single candidate-selection entry point for places and station/exit origins."""
+    if is_station_origin(origin):
+        return nearest_candidates_for_place(
+            origin,
+            stops,
+            grid,
+            max_straight_m=STATION_ORIGIN_STRAIGHT_M,
+            limit=None,
+            mtr_limit=0,
+        )
+    return nearest_candidates_for_place(
+        origin, stops, grid, max_straight_m=max_straight_m, limit=limit
+    )
 
 
 def dedupe_stops_by_coord(stops: Iterable[dict]) -> list[dict]:
@@ -428,7 +499,7 @@ def build_walk_matrix(
     grid = build_stop_grid(stops)
     wide_ids = wide_access_place_ids or set()
     place_candidates = [
-        nearest_candidates_for_place(
+        candidates_for_origin(
             p,
             stops,
             grid,
@@ -460,6 +531,8 @@ def build_walk_matrix(
                 continue
             if straight_m > 0 and (road_m / straight_m) > max_ratio:
                 continue
+            if is_station_origin(p) and road_m > STATION_ORIGIN_MAX_ROAD_M:
+                continue
             sid = stops[s_idx]["id"]
             kept.append((sid, int(round(road_m))))
             referenced_stop_ids.add(sid)
@@ -486,6 +559,15 @@ def build_walk_matrix(
         "stops": sorted_stops,
         "places": places_out,
     }
+    # Additive: coordinates of station/exit origins (their ids are not in
+    # hk_places). Readers that only know v1 places/stops ignore this key.
+    origin_coords = {
+        p["id"]: [round(float(p["lat"]), 6), round(float(p["lng"]), 6)]
+        for p in places
+        if is_station_origin(p) and p["id"] in places_out
+    }
+    if origin_coords:
+        payload["origins"] = origin_coords
     return payload, pair_count
 
 
@@ -514,9 +596,10 @@ def run_build(
     wide_zh_list = load_wide_access_zh(wide_access_path)
     wide_ids = find_wide_access_place_ids(places, wide_zh_list)
     stops = load_stops_and_exits(db_path, exits_path)
+    places = [*places, *load_station_origins(db_path, exits_path)]
     grid = build_stop_grid(stops)
     place_candidates = [
-        nearest_candidates_for_place(
+        candidates_for_origin(
             p,
             stops,
             grid,

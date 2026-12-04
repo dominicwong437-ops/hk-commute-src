@@ -11,7 +11,14 @@ class _WalkMatrixData {
   final List<String> stops;
   final Map<String, List<List<int>>> places;
 
-  const _WalkMatrixData({required this.stops, required this.places});
+  /// Additive (v1-compatible) coordinates for `mtr:<code>` / `exit:<id>` origins.
+  final Map<String, (double lat, double lng)> origins;
+
+  const _WalkMatrixData({
+    required this.stops,
+    required this.places,
+    this.origins = const {},
+  });
 }
 
 _WalkMatrixData _decodeWalkMatrixBytes(Uint8List compressed) {
@@ -29,10 +36,21 @@ _WalkMatrixData _decodeWalkMatrixBytes(Uint8List compressed) {
           [(item[0] as num).toInt(), (item[1] as num).toInt()],
     ];
   }
-  return _WalkMatrixData(stops: stops, places: places);
+  final origins = <String, (double lat, double lng)>{};
+  final originsRaw = decoded['origins'];
+  if (originsRaw is Map<String, dynamic>) {
+    for (final entry in originsRaw.entries) {
+      final v = entry.value;
+      if (v is List && v.length >= 2 && v[0] is num && v[1] is num) {
+        origins[entry.key] = ((v[0] as num).toDouble(), (v[1] as num).toDouble());
+      }
+    }
+  }
+  return _WalkMatrixData(stops: stops, places: places, origins: origins);
 }
 
-/// Offline OSM foot-routing distance lookup (`place <-> stop/MTR exit`),
+/// Offline OSM foot-routing distance lookup (`place <-> stop/MTR exit`, plus
+/// MTR station / exit origins keyed `mtr:<code>` / `exit:<id>`),
 /// loaded from `assets/walk_matrix.bin` (or OTA update via [RemoteDataService]).
 class WalkMatrix {
   WalkMatrix._();
@@ -42,6 +60,13 @@ class WalkMatrix {
   static const double _cellSizeDeg = 0.002; // ~220 m
   static const double defaultSnapMeters = 25.0;
 
+  /// Straight-line radius around a station/exit origin inside which every stop
+  /// is expected to have a matrix pair (see `tools/build_walk_matrix.py`).
+  static const double stationCoverageMeters = 1000.0;
+
+  static bool _isStationOriginKey(String key) =>
+      key.startsWith('mtr:') || key.startsWith('exit:');
+
   bool _loaded = false;
   bool get isLoaded => _loaded;
   Future<void>? _loadFuture;
@@ -49,6 +74,8 @@ class WalkMatrix {
   List<String> _stops = const [];
   Float64List _placeLat = Float64List(0);
   Float64List _placeLng = Float64List(0);
+  List<bool> _isStationOrigin = const [];
+  bool _hasStationOrigins = false;
   List<List<(int stopRef, int meters)>> _placePairs = const [];
   Map<int, List<int>> _placeGrid = const {};
   Map<String, (double lat, double lng)> _exitCoords = const {};
@@ -114,6 +141,7 @@ class WalkMatrix {
           ? (placesJson['places'] as List<dynamic>? ?? const [])
           : (placesJson as List<dynamic>? ?? const []);
       final placeCoords = <String, (double lat, double lng)>{};
+      placeCoords.addAll(matrix.origins);
       for (final p in rawPlaces) {
         if (p is! Map<String, dynamic>) continue;
         final id = (p['id'] ?? '').toString().trim();
@@ -163,6 +191,7 @@ class WalkMatrix {
     final lats = <double>[];
     final lngs = <double>[];
     final pairsList = <List<(int stopRef, int meters)>>[];
+    final stationFlags = <bool>[];
     final grid = <int, List<int>>{};
 
     for (final entry in places.entries) {
@@ -171,6 +200,7 @@ class WalkMatrix {
       final idx = pairsList.length;
       lats.add(coord.$1);
       lngs.add(coord.$2);
+      stationFlags.add(_isStationOriginKey(entry.key));
       pairsList.add([
         for (final p in entry.value)
           if (p.length >= 2) (p[0], p[1]),
@@ -183,6 +213,8 @@ class WalkMatrix {
     _stops = stops;
     _placeLat = Float64List.fromList(lats);
     _placeLng = Float64List.fromList(lngs);
+    _isStationOrigin = stationFlags;
+    _hasStationOrigins = stationFlags.contains(true);
     _placePairs = pairsList;
     _placeGrid = grid;
     _exitCoords = exitCoords;
@@ -211,8 +243,9 @@ class WalkMatrix {
     double placeLng,
     double stopLat,
     double stopLng,
-    double maxSnapMeters,
-  ) {
+    double maxSnapMeters, {
+    bool stationOrigins = false,
+  }) {
     final gx = (placeLat / _cellSizeDeg).floor();
     final gy = (placeLng / _cellSizeDeg).floor();
     int? bestMeters;
@@ -223,6 +256,7 @@ class WalkMatrix {
         final bucket = _placeGrid[_cellKey(gx + dx, gy + dy)];
         if (bucket == null) continue;
         for (final pIdx in bucket) {
+          if (_isStationOrigin[pIdx] != stationOrigins) continue;
           final dPlace = TransitDatabase.distanceMeters(
             placeLat,
             placeLng,
@@ -275,13 +309,92 @@ class WalkMatrix {
       maxSnapMeters,
     );
     if (forward != null) return forward;
-    return _lookupDirectional(
+    final reverse = _lookupDirectional(
       toLat,
       toLng,
       fromLat,
       fromLng,
       maxSnapMeters,
     );
+    if (reverse != null) return reverse;
+    // hk_places pairs always win; station/exit origins are only a fallback so
+    // existing place lookups return exactly the same meters as before.
+    final stationForward = _lookupDirectional(
+      fromLat,
+      fromLng,
+      toLat,
+      toLng,
+      maxSnapMeters,
+      stationOrigins: true,
+    );
+    if (stationForward != null) return stationForward;
+    return _lookupDirectional(
+      toLat,
+      toLng,
+      fromLat,
+      fromLng,
+      maxSnapMeters,
+      stationOrigins: true,
+    );
+  }
+
+  bool _nearStationOrigin(double lat, double lng, double snapMeters) {
+    final gx = (lat / _cellSizeDeg).floor();
+    final gy = (lng / _cellSizeDeg).floor();
+    for (int dx = -1; dx <= 1; dx++) {
+      for (int dy = -1; dy <= 1; dy++) {
+        final bucket = _placeGrid[_cellKey(gx + dx, gy + dy)];
+        if (bucket == null) continue;
+        for (final pIdx in bucket) {
+          if (!_isStationOrigin[pIdx]) continue;
+          if (TransitDatabase.distanceMeters(
+                lat,
+                lng,
+                _placeLat[pIdx],
+                _placeLng[pIdx],
+              ) <=
+              snapMeters) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  bool _isStopPoint(double lat, double lng, double snapMeters) {
+    final override = _stopOverrideForTest;
+    if (override != null) {
+      return override.values.any(
+        (c) => TransitDatabase.distanceMeters(lat, lng, c.$1, c.$2) <= snapMeters,
+      );
+    }
+    final db = TransitDatabase.instance;
+    return db.isLoaded && db.findNearbyStops(lat, lng, snapMeters).isNotEmpty;
+  }
+
+  /// True when one endpoint is a loaded station/exit origin and the other is a
+  /// transit stop within [stationCoverageMeters] straight-line, yet the matrix
+  /// holds no pair for it (unreachable / road ratio / road cap in the build).
+  /// Callers treat such walks as unverified. Always false when the loaded
+  /// matrix has no station/exit origins (pre-regeneration bins).
+  bool hasStationOriginGap(
+    double fromLat,
+    double fromLng,
+    double toLat,
+    double toLng, {
+    double maxSnapMeters = defaultSnapMeters,
+  }) {
+    if (!_loaded || !_hasStationOrigins) return false;
+    final straight =
+        TransitDatabase.distanceMeters(fromLat, fromLng, toLat, toLng);
+    if (straight > stationCoverageMeters) return false;
+    if (_nearStationOrigin(fromLat, fromLng, maxSnapMeters) &&
+        _isStopPoint(toLat, toLng, maxSnapMeters)) {
+      return true;
+    }
+    return _nearStationOrigin(toLat, toLng, maxSnapMeters) &&
+        _isStopPoint(fromLat, fromLng, maxSnapMeters);
   }
 
   @visibleForTesting
@@ -308,6 +421,8 @@ class WalkMatrix {
     _stops = const [];
     _placeLat = Float64List(0);
     _placeLng = Float64List(0);
+    _isStationOrigin = const [];
+    _hasStationOrigins = false;
     _placePairs = const [];
     _placeGrid = const {};
     _exitCoords = const {};

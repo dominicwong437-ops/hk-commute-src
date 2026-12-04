@@ -141,6 +141,49 @@ class BuildWalkMatrixTest(unittest.TestCase):
         self.assertEqual(len(payload["places"]["near_cuhk"]), 12)
         self.assertEqual(len(payload["places"]["ordinary"]), 8)
 
+    def test_station_and_exit_origins_all_stops_within_1000m_road_cap_3000m(self):
+        base_lat, base_lng = 22.3568, 114.1279  # synthetic station
+        deg_m = 1.0 / 111320.0
+        stops = bwm.dedupe_stops_by_coord(
+            [
+                {"id": f"S_NEAR{i:02d}", "lat": base_lat + (100 + i * 70) * deg_m, "lng": base_lng, "priority": 1}
+                for i in range(12)  # 12 stops 100..870 m: more than the 8-stop place cap
+            ]
+            + [
+                {"id": "S_LONGROAD", "lat": base_lat + 900 * deg_m, "lng": base_lng, "priority": 1},
+                {"id": "S_OUT", "lat": base_lat + 1200 * deg_m, "lng": base_lng, "priority": 1},
+            ]
+        )
+        origins = [
+            {"id": "mtr:KWF", "lat": base_lat, "lng": base_lng, "kind": "station"},
+            {"id": "exit:MTR_EXIT_KWF_A", "lat": base_lat, "lng": base_lng + 20 * deg_m, "kind": "exit"},
+            {"id": "p_old", "lat": base_lat, "lng": base_lng},
+        ]
+
+        def fake_distance(origin, cand_stops, cand_straight):
+            out = []
+            for s, st_m in zip(cand_stops, cand_straight):
+                out.append(3500.0 if s["id"] == "S_LONGROAD" else round(st_m * 1.3))
+            return out
+
+        payload, count = bwm.build_walk_matrix(origins, stops, "2026-12-01", distance_fn=fake_distance)
+        sid = payload["stops"]
+        kept_station = {sid[ref] for ref, _ in payload["places"]["mtr:KWF"]}
+        self.assertEqual(len(kept_station), 12)  # ALL within 1000 m, not nearest-8
+        self.assertNotIn("S_LONGROAD", kept_station)  # real foot distance > 3000 m
+        self.assertNotIn("S_OUT", kept_station)  # beyond 1000 m straight
+        self.assertEqual(len(payload["places"]["exit:MTR_EXIT_KWF_A"]), 12)
+        self.assertEqual(len(payload["places"]["p_old"]), 8)  # hk_places cap unchanged
+        self.assertEqual(set(payload["origins"].keys()), {"mtr:KWF", "exit:MTR_EXIT_KWF_A"})
+        self.assertEqual(payload["v"], 1)
+        self.assertEqual(count, sum(len(v) for v in payload["places"].values()))
+
+        # Place-only build is byte-identical to the pre-change format (no "origins" key).
+        only_places, _ = bwm.build_walk_matrix(origins[2:], stops, "2026-12-01", distance_fn=fake_distance)
+        self.assertNotIn("origins", only_places)
+        self.assertEqual(set(only_places.keys()), {"v", "osm", "stops", "places"})
+        gzip.decompress(bwm.encode_walk_matrix_bytes(payload))  # encodes cleanly
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -338,6 +338,10 @@ class MtrGuideData {
   /// - Traffic light wait only when distance >= 110m (avoids over-inflating short exit walks!)
   /// - Hillside slope effort (+20% + 0.8 min)
   /// - Station platform access time calibrated by station depth (1.0m surface, 1.5m underground, 2.5-3.0m deep)
+  /// Detour factor for station/exit -> stop walks inside the 1000 m matrix
+  /// coverage radius that have no matrix pair.
+  static const double kStationGapDetourFactor = 2.0;
+
   static RealisticWalkEstimate estimateHkWalk({
     required double fromLat,
     required double fromLng,
@@ -363,6 +367,12 @@ class MtrGuideData {
         !hasBarrier &&
         unverifiedWalkFactor > 1.0 &&
         straightM > 600;
+    // Station/exit <-> stop within 1000 m with no matrix pair: the build
+    // dropped it (unreachable / detour ratio / >3000 m road) => unverified.
+    final stationGap = matrixMeters == null &&
+        !hasBarrier &&
+        WalkMatrix.instance
+            .hasStationOriginGap(fromLat, fromLng, toLat, toLng);
 
     // Curated barrier observations override optimistic OSM tracks; otherwise
     // use real OSM walking meters when available, else street detour factor.
@@ -375,9 +385,11 @@ class MtrGuideData {
     } else if (matrixMeters != null) {
       streetMeters = max(15, matrixMeters);
     } else {
-      final detourFactor = unverifiedWalk
-          ? unverifiedWalkFactor
-          : (straightM < 50 ? 1.05 : (crowded ? 1.24 : 1.18));
+      final detourFactor = stationGap
+          ? max(kStationGapDetourFactor, unverifiedWalk ? unverifiedWalkFactor : 0.0)
+          : unverifiedWalk
+              ? unverifiedWalkFactor
+              : (straightM < 50 ? 1.05 : (crowded ? 1.24 : 1.18));
       streetMeters = max(15, (straightM * detourFactor).round());
     }
 

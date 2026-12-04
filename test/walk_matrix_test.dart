@@ -95,4 +95,128 @@ void main() {
     expect(est.walkMeters, 575);
     expect(est.minutes, 10); // (575 / 68 + 1.5).round()
   });
+
+  group('station/exit origins', () {
+    const stLat = 22.35680;
+    const stLng = 114.12790;
+    // ~380 m north (paired) and ~600 m east (in 1000 m coverage, no pair)
+    const nearLat = stLat + 380 / 111320.0;
+    const nearLng = stLng;
+    const gapLat = stLat;
+    const gapLng = stLng + 600 / (111320.0 * 0.9254);
+    const pLat = 22.41960;
+    const pLng = 114.20680;
+    const sLat = 22.41366;
+    const sLng = 114.21004;
+
+    void load({bool withStation = true}) {
+      WalkMatrix.instance.loadForTesting(
+        stops: const ['S_NEAR', 'S_UNI'],
+        places: {
+          'cuhk': [
+            [1, 1012],
+          ],
+          if (withStation)
+            'mtr:KWF': [
+              [0, 455],
+            ],
+        },
+        placeCoords: {
+          'cuhk': (pLat, pLng),
+          if (withStation) 'mtr:KWF': (stLat, stLng),
+        },
+        stopCoords: const {
+          'S_NEAR': (nearLat, nearLng),
+          'S_GAP': (gapLat, gapLng),
+          'S_UNI': (sLat, sLng),
+        },
+      );
+    }
+
+    test('station origin hits, 25 m tolerance, symmetric; hk_places unchanged', () {
+      load();
+      expect(WalkMatrix.instance.realWalkMeters(stLat, stLng, nearLat, nearLng), 455);
+      expect(WalkMatrix.instance.realWalkMeters(nearLat, nearLng, stLat, stLng), 455);
+      // 15 m off the station and 15 m off the stop still match.
+      expect(
+        WalkMatrix.instance.realWalkMeters(
+            stLat + 0.000135, stLng, nearLat, nearLng - 0.000135),
+        455,
+      );
+      // 35 m off the station: no hit.
+      expect(
+        WalkMatrix.instance.realWalkMeters(stLat + 0.00032, stLng, nearLat, nearLng),
+        isNull,
+      );
+      // Place-only lookups return the same meters as before station origins.
+      expect(WalkMatrix.instance.realWalkMeters(pLat, pLng, sLat, sLng), 1012);
+      expect(WalkMatrix.instance.realWalkMeters(sLat, sLng, pLat, pLng), 1012);
+    });
+
+    test('missing in-range station pair is unverified -> detour factor 2.0', () {
+      load();
+      final straight =
+          TransitDatabase.distanceMeters(stLat, stLng, gapLat, gapLng);
+      expect(straight, inInclusiveRange(590, 610));
+      expect(WalkMatrix.instance.realWalkMeters(stLat, stLng, gapLat, gapLng), isNull);
+      final est = MtrGuideData.estimateHkWalk(
+        fromLat: stLat,
+        fromLng: stLng,
+        toLat: gapLat,
+        toLng: gapLng,
+      );
+      expect(est.walkMeters, (straight * MtrGuideData.kStationGapDetourFactor).round());
+      // Reverse direction behaves the same.
+      final rev = MtrGuideData.estimateHkWalk(
+        fromLat: gapLat,
+        fromLng: gapLng,
+        toLat: stLat,
+        toLng: stLng,
+      );
+      expect(rev.walkMeters, est.walkMeters);
+      // A far-away pair (no station origin nearby) keeps the 1.18 factor.
+      final plain = MtrGuideData.estimateHkWalk(
+        fromLat: 22.30,
+        fromLng: 114.10,
+        toLat: 22.305,
+        toLng: 114.10,
+      );
+      final plainStraight =
+          TransitDatabase.distanceMeters(22.30, 114.10, 22.305, 114.10);
+      expect(plain.walkMeters, (plainStraight * 1.18).round());
+    });
+
+    test('without station origins loaded the coverage rule is inert', () {
+      load(withStation: false);
+      final straight =
+          TransitDatabase.distanceMeters(stLat, stLng, gapLat, gapLng);
+      final est = MtrGuideData.estimateHkWalk(
+        fromLat: stLat,
+        fromLng: stLng,
+        toLat: gapLat,
+        toLng: gapLng,
+      );
+      expect(est.walkMeters, (straight * 1.18).round());
+    });
+
+    test('new-format bin with additive origins key passes the v1 validator', () {
+      final bytes = gzip.encode(utf8.encode(jsonEncode({
+        'v': 1,
+        'osm': '2026-12-01',
+        'stops': ['S_NEAR'],
+        'places': {
+          'cuhk': [
+            [0, 10],
+          ],
+          'mtr:KWF': [
+            [0, 455],
+          ],
+        },
+        'origins': {
+          'mtr:KWF': [stLat, stLng],
+        },
+      })));
+      expect(WalkMatrix.validateMatrixBytes(Uint8List.fromList(bytes)), isNull);
+    });
+  });
 }
