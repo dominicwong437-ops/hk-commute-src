@@ -184,6 +184,18 @@ class BuildWalkMatrixTest(unittest.TestCase):
         self.assertEqual(set(only_places.keys()), {"v", "osm", "stops", "places"})
         gzip.decompress(bwm.encode_walk_matrix_bytes(payload))  # encodes cleanly
 
+    def test_real_db_station_origins_match_db_stop_coords(self):
+        origins = bwm.load_station_origins(bwm.DEFAULT_DB, bwm.DEFAULT_EXITS)
+        by_id = {o["id"]: o for o in origins}
+        with gzip.open(bwm.DEFAULT_DB, "rt", encoding="utf-8") as fh:
+            db = json.load(fh)
+        db_by_id = {str(s[0]).strip(): (float(s[3]), float(s[4])) for s in db["stops"]}
+        for code in ("KWF", "TUM", "MOK", "SHT", "CEN", "KWT"):
+            key = f"mtr:{code}"
+            self.assertIn(key, by_id)
+            self.assertAlmostEqual(by_id[key]["lat"], db_by_id[code][0], places=6)
+            self.assertAlmostEqual(by_id[key]["lng"], db_by_id[code][1], places=6)
+
 
 if __name__ == "__main__":
     unittest.main()

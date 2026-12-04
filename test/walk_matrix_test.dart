@@ -218,5 +218,43 @@ void main() {
       })));
       expect(WalkMatrix.validateMatrixBytes(Uint8List.fromList(bytes)), isNull);
     });
+
+    test('real DB station coordinates hit mtr:KWF/TUM/MOK/SHT/CEN/KWT origins', () async {
+      await TransitDatabase.instance.ensureLoaded();
+      final db = TransitDatabase.instance;
+      const codes = ['KWF', 'TUM', 'MOK', 'SHT', 'CEN', 'KWT'];
+      final places = <String, List<List<int>>>{};
+      final placeCoords = <String, (double, double)>{};
+      final stopCoords = <String, (double, double)>{};
+      final stopsList = <String>[];
+      for (int i = 0; i < codes.length; i++) {
+        final s = db.stops[db.stopIdToIdx[codes[i]]!];
+        final bsId = 'BS_${codes[i]}';
+        stopsList.add(bsId);
+        stopCoords[bsId] = (s.lat + 0.001, s.lng);
+        places['mtr:${codes[i]}'] = [
+          [i, 150 + i],
+        ];
+        placeCoords['mtr:${codes[i]}'] = (s.lat, s.lng);
+      }
+      WalkMatrix.instance.loadForTesting(
+        stops: stopsList,
+        places: places,
+        placeCoords: placeCoords,
+        stopCoords: stopCoords,
+      );
+      for (int i = 0; i < codes.length; i++) {
+        final s = db.stops[db.stopIdToIdx[codes[i]]!];
+        expect(
+          WalkMatrix.instance.realWalkMeters(
+            s.lat,
+            s.lng,
+            s.lat + 0.001,
+            s.lng,
+          ),
+          150 + i,
+        );
+      }
+    });
   });
 }

@@ -16,6 +16,7 @@ import http.client
 import json
 import math
 import pathlib
+import re
 import subprocess
 import time
 import urllib.request
@@ -184,11 +185,25 @@ def load_stops_and_exits(
     return dedupe_stops_by_coord(raw_stops)
 
 
+def _mtr_op_code_and_mask() -> tuple[int, int]:
+    """Derive MTR opCode and stop-mask bit from lib/models/transit_models.dart."""
+    models_src = (ROOT / "lib" / "models" / "transit_models.dart").read_text(encoding="utf-8")
+    op_m = re.search(r"case\s+(\d+):\s*return\s+TransportMode\.mtr;", models_src)
+    mask_m = re.search(r"bool\s+get\s+isMtr\s*=>\s*\(mask\s*&\s*(\d+)\)\s*!=\s*0;", models_src)
+    if not op_m or not mask_m:
+        raise RuntimeError("Could not derive TransportMode.mtr opCode/mask from transit_models.dart")
+    return int(op_m.group(1)), int(mask_m.group(1))
+
+
 def _mtr_rail_stop_ids(db: dict) -> set[str]:
+    mtr_op, mtr_mask = _mtr_op_code_and_mask()
     out: set[str] = set()
     db_stops = db.get("stops", [])
+    for s in db_stops:
+        if len(s) >= 6 and isinstance(s[5], int) and (s[5] & mtr_mask) != 0:
+            out.add(str(s[0]).strip())
     for r in db.get("routes", []):
-        if len(r) >= 8 and r[0] == 6:  # TransportMode.mtr
+        if len(r) >= 8 and r[0] == mtr_op:
             for si in r[7]:
                 if 0 <= si < len(db_stops) and len(db_stops[si]) >= 1:
                     out.add(str(db_stops[si][0]).strip())
