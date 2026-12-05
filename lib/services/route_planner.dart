@@ -1471,36 +1471,9 @@ class RoutePlanner {
             liveEtaFetcherOverride: liveEtaFetcherOverride,
             expandCuhk: false,
           );
-      final uniEntrance = TransitPlace(
-        id: 'cuhk_uni',
-        nameZh: '香港中文大學 (大學站)',
-        nameEn: 'CUHK (University Station)',
-        category: PlaceCategory.landmark,
-        subtitle: '',
-        lat: dest.lat,
-        lng: dest.lng,
-      );
-      const chungChiEntrance = TransitPlace(
-        id: 'cuhk_chungchi',
-        nameZh: '香港中文大學 (正門/崇基門)',
-        nameEn: 'CUHK (Chung Chi Gate)',
-        category: PlaceCategory.landmark,
-        subtitle: '',
-        lat: 22.41352,
-        lng: 114.20783,
-      );
-      const fourPillarsEntrance = TransitPlace(
-        id: 'cuhk_four_pillars',
-        nameZh: '香港中文大學 (四條柱)',
-        nameEn: 'CUHK (Four Pillars)',
-        category: PlaceCategory.landmark,
-        subtitle: '',
-        lat: 22.418028,
-        lng: 114.202952,
-      );
-      final uniOpts = await runEntrance(uniEntrance);
-      final ccOpts = await runEntrance(chungChiEntrance);
-      final fpOpts = await runEntrance(fourPillarsEntrance);
+      final uniOpts = await runEntrance(ZoneService.kCuhkEntrances[0]);
+      final ccOpts = await runEntrance(ZoneService.kCuhkEntrances[1]);
+      final fpOpts = await runEntrance(ZoneService.kCuhkEntrances[2]);
 
       double cost(RouteOption o) =>
           perceivedCost(o, departureTimeHk: nowHk);

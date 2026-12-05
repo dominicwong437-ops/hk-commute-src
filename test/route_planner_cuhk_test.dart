@@ -312,29 +312,25 @@ void main() {
   });
 
   test('CUHK campus bounds exempt climb/hardSlope and generic cuhk prefers 大學站', () async {
-    const entrances = [
-      ('大學站', 22.413194, 114.209925),
-      ('崇基門', 22.413069, 114.208729),
-      ('四條柱', 22.418028, 114.202952),
-    ];
-    for (final (name, lat, lng) in entrances) {
+    for (final e in ZoneService.kCuhkEntrances) {
       final d = TransitDatabase.distanceMeters(
-        lat,
-        lng,
+        e.lat,
+        e.lng,
         ZoneService.kCuhkCenterLat,
         ZoneService.kCuhkCenterLng,
       );
-      expect(ZoneService.instance.isInsideCuhkCampus(lat, lng), isTrue, reason: name);
+      expect(ZoneService.instance.isInsideCuhkCampus(e.lat, e.lng), isTrue, reason: e.nameZh);
       // ignore: avoid_print
-      print('CUHK_ENTRANCE $name dist=${d.round()}m');
+      print('CUHK_ENTRANCE ${e.nameZh} dist=${d.round()}m');
     }
     expect(ZoneService.instance.isInsideCuhkCampus(22.38315, 114.18758), isFalse);
 
+    final uni = ZoneService.kCuhkEntrances[0];
     final est = MtrGuideData.estimateHkWalk(
-      fromLat: 22.413194,
-      fromLng: 114.209925,
-      toLat: 22.4196,
-      toLng: 114.2068,
+      fromLat: uni.lat,
+      fromLng: uni.lng,
+      toLat: ZoneService.kCuhkCenterLat,
+      toLng: ZoneService.kCuhkCenterLng,
     );
     expect(est.climbPenaltyMin, 0.0);
     expect(est.hardSlope, isFalse);

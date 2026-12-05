@@ -116,6 +116,37 @@ class ZoneService {
   static const double kCuhkCenterLng = 114.2068;
   static const double kCuhkCampusRadiusM = 1000.0;
 
+  /// Authoritative CUHK entrance coordinates supplied by the user.
+  static const List<TransitPlace> kCuhkEntrances = [
+    TransitPlace(
+      id: 'cuhk_uni',
+      nameZh: '香港中文大學 (大學站)',
+      nameEn: 'CUHK (University Station)',
+      category: PlaceCategory.landmark,
+      subtitle: '',
+      lat: 22.413194,
+      lng: 114.209925,
+    ),
+    TransitPlace(
+      id: 'cuhk_chungchi',
+      nameZh: '香港中文大學 (崇基門)',
+      nameEn: 'CUHK (Chung Chi Gate)',
+      category: PlaceCategory.landmark,
+      subtitle: '',
+      lat: 22.413069,
+      lng: 114.208729,
+    ),
+    TransitPlace(
+      id: 'cuhk_four_pillars',
+      nameZh: '香港中文大學 (四條柱)',
+      nameEn: 'CUHK (Four Pillars)',
+      category: PlaceCategory.landmark,
+      subtitle: '',
+      lat: 22.418028,
+      lng: 114.202952,
+    ),
+  ];
+
   /// Returns true when ([lat], [lng]) falls within CUHK campus bounds
   /// (`dest_wide_access` centre/radius).
   bool isInsideCuhkCampus(double lat, double lng) {
