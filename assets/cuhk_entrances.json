@@ -1,0 +1,23 @@
+[
+  {
+    "id": "cuhk:uni",
+    "nameZh": "香港中文大學 (大學站)",
+    "nameEn": "CUHK (University Station)",
+    "lat": 22.413194,
+    "lng": 114.209925
+  },
+  {
+    "id": "cuhk:cc",
+    "nameZh": "香港中文大學 (崇基門)",
+    "nameEn": "CUHK (Chung Chi Gate)",
+    "lat": 22.413069,
+    "lng": 114.208729
+  },
+  {
+    "id": "cuhk:fp",
+    "nameZh": "香港中文大學 (四條柱)",
+    "nameEn": "CUHK (Four Pillars)",
+    "lat": 22.418028,
+    "lng": 114.202952
+  }
+]

@@ -44,6 +44,9 @@ MAX_ROAD_TO_STRAIGHT_RATIO = 6.0
 # 1000 m straight-line, kept when the real foot distance is <= 3000 m.
 STATION_ORIGIN_STRAIGHT_M = 1000.0
 STATION_ORIGIN_MAX_ROAD_M = 3000.0
+CUHK_ORIGIN_STRAIGHT_M = 3000.0
+CUHK_ORIGIN_MAX_ROAD_M = 5000.0
+DEFAULT_CUHK_ENTRANCES = ROOT / "assets" / "cuhk_entrances.json"
 STATION_ORIGIN_KINDS = ("station", "exit")
 WIDE_ACCESS_PROXIMITY_M = 300.0
 
@@ -243,6 +246,16 @@ def load_station_origins(
     return out
 
 
+def load_cuhk_origins(cuhk_path: pathlib.Path = DEFAULT_CUHK_ENTRANCES) -> list[dict]:
+    if not cuhk_path.exists():
+        return []
+    raw = json.loads(cuhk_path.read_text(encoding="utf-8"))
+    return [
+        {"id": str(e["id"]), "lat": float(e["lat"]), "lng": float(e["lng"]), "kind": "cuhk"}
+        for e in raw
+    ]
+
+
 def is_station_origin(origin: dict) -> bool:
     return origin.get("kind") in STATION_ORIGIN_KINDS
 
@@ -256,6 +269,14 @@ def candidates_for_origin(
     max_straight_m: float = MAX_STRAIGHT_M,
 ) -> list[tuple[int, float]]:
     """Single candidate-selection entry point for places and station/exit origins."""
+    if origin.get("kind") == "cuhk":
+        return nearest_candidates_for_place(
+            origin,
+            stops,
+            grid,
+            max_straight_m=CUHK_ORIGIN_STRAIGHT_M,
+            limit=None,
+        )
     if is_station_origin(origin):
         return nearest_candidates_for_place(
             origin,
@@ -548,6 +569,8 @@ def build_walk_matrix(
                 continue
             if is_station_origin(p) and road_m > STATION_ORIGIN_MAX_ROAD_M:
                 continue
+            if p.get("kind") == "cuhk" and road_m > CUHK_ORIGIN_MAX_ROAD_M:
+                continue
             sid = stops[s_idx]["id"]
             kept.append((sid, int(round(road_m))))
             referenced_stop_ids.add(sid)
@@ -611,7 +634,7 @@ def run_build(
     wide_zh_list = load_wide_access_zh(wide_access_path)
     wide_ids = find_wide_access_place_ids(places, wide_zh_list)
     stops = load_stops_and_exits(db_path, exits_path)
-    places = [*places, *load_station_origins(db_path, exits_path)]
+    places = [*places, *load_station_origins(db_path, exits_path), *load_cuhk_origins()]
     grid = build_stop_grid(stops)
     place_candidates = [
         candidates_for_origin(

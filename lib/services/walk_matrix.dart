@@ -151,6 +151,20 @@ class WalkMatrix {
         placeCoords.putIfAbsent(id, () => (lat, lng));
       }
 
+      try {
+        final cuhkRaw = await rootBundle.loadString('assets/cuhk_entrances.json');
+        final cuhkList = jsonDecode(cuhkRaw) as List<dynamic>? ?? const [];
+        for (final e in cuhkList) {
+          if (e is! Map<String, dynamic>) continue;
+          final id = (e['id'] ?? '').toString().trim();
+          final lat = (e['lat'] as num?)?.toDouble();
+          final lng = (e['lng'] as num?)?.toDouble();
+          if (id.isNotEmpty && lat != null && lng != null) {
+            placeCoords.putIfAbsent(id, () => (lat, lng));
+          }
+        }
+      } catch (_) {}
+
       final exitCoords = <String, (double lat, double lng)>{};
       try {
         final exitsRaw = await rootBundle.loadString('assets/mtr_exits_official.json');

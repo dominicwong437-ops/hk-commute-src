@@ -257,4 +257,29 @@ void main() {
       }
     });
   });
+
+  test('CUHK entrances in walk_matrix.bin (25 m snap + spot-checks)', () async {
+    await TransitDatabase.instance.ensureLoaded();
+    await ZoneService.instance.load();
+    await WalkMatrix.instance.ensureLoaded();
+
+    final db = TransitDatabase.instance;
+    final kmbCuhk = db.stops[db.stopIdToIdx['BA62013252AC96B5']!];
+    final uniStop = db.stops[db.stopIdToIdx['UNI']!];
+
+    for (final e in ZoneService.kCuhkEntrances) {
+      // Exact coordinate and 15 m offset (within 25 m snap) must both hit
+      final mExact = WalkMatrix.instance.realWalkMeters(kmbCuhk.lat, kmbCuhk.lng, e.lat, e.lng);
+      final mSnap = WalkMatrix.instance.realWalkMeters(kmbCuhk.lat, kmbCuhk.lng, e.lat + 0.00013, e.lng);
+      expect(mExact, isNotNull, reason: e.id);
+      expect(mSnap, mExact, reason: '${e.id} 15m snap');
+
+      final lpM = WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, e.lat, e.lng);
+      final lpEst = MtrGuideData.estimateHkWalk(fromLat: 22.4162, fromLng: 114.19966, toLat: e.lat, toLng: e.lng);
+      final uniM = WalkMatrix.instance.realWalkMeters(uniStop.lat, uniStop.lng, e.lat, e.lng);
+      final kmbEst = MtrGuideData.estimateHkWalk(fromLat: kmbCuhk.lat, fromLng: kmbCuhk.lng, toLat: e.lat, toLng: e.lng);
+      // ignore: avoid_print
+      print('CUHK_SPOT ${e.nameZh}: 麗坪路=${lpM}m(${lpEst.minutes}m) UNI=${uniM}m KMB中文大學=${mExact}m(${kmbEst.minutes}m)');
+    }
+  });
 }
