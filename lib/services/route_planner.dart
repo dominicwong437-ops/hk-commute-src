@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'dart:collection';
 import 'dart:math';
 import '../data/mtr_guide_data.dart';
@@ -421,6 +422,9 @@ class RoutePlanner {
       walkMin: est.minutes,
       walkMeters: est.walkMeters,
       walkDetailExtra: est.tagSummary,
+      climbPenaltyMin: est.climbPenaltyMin,
+      walkGradient: est.gradient,
+      hardSlope: est.hardSlope,
       fromLat: fromLat,
       fromLng: fromLng,
       toLat: toLat,
@@ -2311,6 +2315,9 @@ class RoutePlanner {
                 walkDetailExtra: xferWalkLeg.walkDetailExtra,
                 estimatedWaitMin: mtrWaitMin,
                 headwayHint: '港鐵班次',
+                climbPenaltyMin: xferWalkLeg.climbPenaltyMin,
+                walkGradient: xferWalkLeg.walkGradient,
+                hardSlope: xferWalkLeg.hardSlope,
                 fromLat: xferWalkLeg.fromLat,
                 fromLng: xferWalkLeg.fromLng,
                 toLat: xferWalkLeg.toLat,
@@ -2638,6 +2645,9 @@ class RoutePlanner {
                 walkDetailExtra: xferWalkLeg.walkDetailExtra,
                 estimatedWaitMin: wait2Min,
                 headwayHint: headwayHint,
+                climbPenaltyMin: xferWalkLeg.climbPenaltyMin,
+                walkGradient: xferWalkLeg.walkGradient,
+                hardSlope: xferWalkLeg.hardSlope,
                 fromLat: xferWalkLeg.fromLat,
                 fromLng: xferWalkLeg.fromLng,
                 toLat: xferWalkLeg.toLat,
@@ -3010,6 +3020,9 @@ class RoutePlanner {
                 walkDetailExtra: xferEst.tagSummary,
                 estimatedWaitMin: wait2Min,
                 headwayHint: headwayHint2,
+                climbPenaltyMin: xferEst.climbPenaltyMin,
+                walkGradient: xferEst.gradient,
+                hardSlope: xferEst.hardSlope,
                 fromLat: midStop.lat,
                 fromLng: midStop.lng,
                 toLat: sBoard2.lat,
@@ -3131,11 +3144,13 @@ class RoutePlanner {
 
     final filteredCandidates = filterPassThroughAndDominated(
       pruneRedundantTransfers(
-        (seenSignatures.isNotEmpty
-                ? seenSignatures.values
-                : fallbackSignatures.values)
-            .where((opt) => opt.legs.every((l) => modeAllowed(l.mode)))
-            .toList(),
+        excludeSteepWalkCandidates(
+          (seenSignatures.isNotEmpty
+                  ? seenSignatures.values
+                  : fallbackSignatures.values)
+              .where((opt) => opt.legs.every((l) => modeAllowed(l.mode)))
+              .toList(),
+        ),
       ),
       db: db,
       dest: dest,
@@ -3390,6 +3405,62 @@ class RoutePlanner {
   /// [kDominatedTransferMinSavings] minutes faster in total time.
   /// Preserves ferry/island-exempt routes and never drops the sole option for
   /// any user-selected mode in [enabledModes].
+  /// Terrain candidate exclusion (hard slope + steep first/last walk).
+  /// - Any walk leg with ascent gradient >= 0.25 (straight-line basis) removes
+  ///   the candidate; if every candidate is removed, keeps the one with the
+  ///   lowest maximum walk gradient.
+  /// - A first/last walk leg with climbPenaltyMin >= [kSteepEndClimbPenaltyMin]
+  ///   removes the candidate unless it is the only candidate of its mode.
+  static const double kSteepEndClimbPenaltyMin = 25.0;
+
+  static TransportMode? _firstTransitMode(RouteOption r) {
+    for (final l in r.legs) {
+      if (l.mode != TransportMode.walk) return l.mode;
+    }
+    return null;
+  }
+
+  static double _maxWalkGradient(RouteOption r) {
+    double g = -1.0;
+    for (final l in r.legs) {
+      if (l.mode == TransportMode.walk && l.walkGradient > g) g = l.walkGradient;
+    }
+    return g;
+  }
+
+  @visibleForTesting
+  static List<RouteOption> excludeSteepWalkCandidates(
+    List<RouteOption> options,
+  ) {
+    if (options.length <= 1) return options;
+    bool hard(RouteOption r) =>
+        r.legs.any((l) => l.mode == TransportMode.walk && l.hardSlope);
+    var survivors = options.where((o) => !hard(o)).toList();
+    if (survivors.isEmpty) {
+      final best = options.reduce(
+        (a, b) => _maxWalkGradient(a) <= _maxWalkGradient(b) ? a : b,
+      );
+      return [best];
+    }
+    bool steepEnd(RouteOption r) {
+      final walks = r.legs.where((l) => l.mode == TransportMode.walk).toList();
+      if (walks.isEmpty) return false;
+      bool endSteep(RouteLeg l) => l.climbPenaltyMin >= kSteepEndClimbPenaltyMin;
+      final first = r.legs.first.mode == TransportMode.walk ? r.legs.first : null;
+      final last = r.legs.last.mode == TransportMode.walk ? r.legs.last : null;
+      return (first != null && endSteep(first)) || (last != null && endSteep(last));
+    }
+    final perMode = <TransportMode?, int>{};
+    for (final o in survivors) {
+      final m = _firstTransitMode(o);
+      perMode[m] = (perMode[m] ?? 0) + 1;
+    }
+    survivors = survivors
+        .where((o) => !steepEnd(o) || (perMode[_firstTransitMode(o)] ?? 0) <= 1)
+        .toList();
+    return survivors;
+  }
+
   static List<RouteOption> pruneSlowTransferRoutes(
     List<RouteOption> options, {
     Set<TransportMode>? enabledModes,
@@ -3602,6 +3673,8 @@ class RoutePlanner {
         final late = max(0, w - kWalkThresholdMin);
         walkExtra += early * (kWalkEarlyWeight - 1.0) +
             late * (kWalkLateWeight - 1.0);
+        // Ranking-only terrain penalty (never shown / never in ETA or fares).
+        walkExtra += leg.climbPenaltyMin;
         cumulativeMin += max(0, leg.durationMin);
         if (leg.isTransferLeg && leg.estimatedWaitMin != null) {
           pendingTransferWait = leg.estimatedWaitMin;

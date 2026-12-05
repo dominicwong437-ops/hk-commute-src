@@ -1357,6 +1357,12 @@ class RouteLeg {
   final double? fromLng;
   final double? toLat;
   final double? toLng;
+  /// Ranking-only terrain penalty (min) for walk legs; never in durationMin.
+  final double climbPenaltyMin;
+  /// Signed gradient (dh / straight metres) of a walk leg; 0 if unknown.
+  final double walkGradient;
+  /// Walk leg ascent gradient >= 0.25 (see MtrGuideData.kHardSlopeGradient).
+  final bool hardSlope;
 
   RouteLeg({
     required this.mode,
@@ -1397,6 +1403,9 @@ class RouteLeg {
     this.fromLng,
     this.toLat,
     this.toLng,
+    this.climbPenaltyMin = 0.0,
+    this.walkGradient = 0.0,
+    this.hardSlope = false,
   }) : fullAdultFare = fullAdultFare ?? adultFare;
 
   static double _straightMeters(
@@ -1509,6 +1518,9 @@ class RouteLeg {
       fromLng: fromLng,
       toLat: toLat,
       toLng: toLng,
+      climbPenaltyMin: climbPenaltyMin,
+      walkGradient: walkGradient,
+      hardSlope: hardSlope,
     );
   }
 

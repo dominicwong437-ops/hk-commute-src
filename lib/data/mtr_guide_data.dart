@@ -61,6 +61,20 @@ class RealisticWalkEstimate {
   final String detailNote;
   final String tagSummary;
 
+  /// Ranking-only terrain penalty (convex climb / linear descent). Never part
+  /// of [minutes] / displayed time.
+  final double climbPenaltyMin;
+
+  /// Signed elevation change (m), to - from; null when elevation unknown.
+  final int? dhMeters;
+
+  /// dh / straight-line metres (positive = uphill); 0 when unknown.
+  final double gradient;
+
+  /// Ascent with gradient >= [MtrGuideData.kHardSlopeGradient]: candidate is
+  /// invalid (planner falls back to the lowest-gradient one if all are).
+  final bool hardSlope;
+
   const RealisticWalkEstimate({
     required this.walkMeters,
     required this.minutes,
@@ -68,6 +82,10 @@ class RealisticWalkEstimate {
     required this.isCrowdedArea,
     required this.detailNote,
     this.tagSummary = '',
+    this.climbPenaltyMin = 0.0,
+    this.dhMeters,
+    this.gradient = 0.0,
+    this.hardSlope = false,
   });
 }
 
@@ -343,6 +361,19 @@ class MtrGuideData {
   /// coverage radius that have no matrix pair.
   static const double kStationGapDetourFactor = 2.0;
 
+  /// Ascent gradient (dh / straight-line metres) at or above which a walk leg
+  /// is treated as impassable for candidate selection.
+  static const double kHardSlopeGradient = 0.25;
+
+  /// Walks shorter than this (straight-line m) ignore gradient (DTM snap noise).
+  static const double kMinGradientStraightM = 30.0;
+
+  static double _tobler(double g) => 6.0 * exp(-3.5 * (g + 0.05).abs());
+
+  /// Tobler hiking-function speed factor relative to flat, clamped to 0.35..1.10.
+  static double toblerSpeedFactor(double g) =>
+      (_tobler(g) / _tobler(0.0)).clamp(0.35, 1.10).toDouble();
+
   static RealisticWalkEstimate estimateHkWalk({
     required double fromLat,
     required double fromLng,
@@ -396,7 +427,19 @@ class MtrGuideData {
 
     // Realistic HK pedestrian speed in m/min
     final speedMPerMin = crowded ? 60.0 : 68.0;
-    double rawMin = streetMeters / speedMPerMin;
+
+    // Terrain: elevation change drives (a) a Tobler speed factor on DISPLAY time
+    // and (b) ranking-only climb penalty + hard-slope flag (not in minutes).
+    final elevFrom = ElevationService.instance.elevationAt(fromLat, fromLng);
+    final elevTo = ElevationService.instance.elevationAt(toLat, toLng);
+    int? dh;
+    double gradient = 0.0;
+    if (elevFrom != null && elevTo != null) {
+      dh = elevTo - elevFrom;
+      if (straightM >= kMinGradientStraightM) gradient = dh / straightM;
+    }
+    final speedFactor = toblerSpeedFactor(gradient);
+    double rawMin = streetMeters / (speedMPerMin * speedFactor);
 
     // Traffic lights / pedestrian crossing wait (only when actually crossing blocks)
     final crossingMin = streetMeters >= 350
@@ -409,18 +452,15 @@ class MtrGuideData {
       rawMin = rawMin * 1.20 + 0.8;
     }
 
-    // 5m DTM terrain climb/descent penalty (applies to every walk leg, incl. matrix hits)
-    final elevFrom = ElevationService.instance.elevationAt(fromLat, fromLng);
-    final elevTo = ElevationService.instance.elevationAt(toLat, toLng);
     if (streetMeters > 150 && ElevationService.instance.isLoaded) {
       ElevationService.instance.debugLongWalks++;
-      if (elevFrom == null || elevTo == null) {
-        ElevationService.instance.debugLongWalksNullElev++;
-      }
+      if (dh == null) ElevationService.instance.debugLongWalksNullElev++;
     }
-    if (elevFrom != null && elevTo != null) {
-      rawMin += ElevationService.terrainPenaltyMinutes(elevTo - elevFrom);
-    }
+    final climbPenaltyMin =
+        dh == null ? 0.0 : ElevationService.terrainPenaltyMinutes(dh);
+    final hardSlope = dh != null &&
+        straightM >= kMinGradientStraightM &&
+        gradient >= kHardSlopeGradient;
 
     // Bad weather (heavy rain / extreme heat) outdoor walking penalty (+35%)
     if (badWeatherMode && streetMeters >= 60) {
@@ -457,6 +497,10 @@ class MtrGuideData {
       isCrowdedArea: crowded,
       detailNote: '實際步行約 $streetMeters 米 · 約 $totalMin 分鐘$tagStr',
       tagSummary: tagSummary,
+      climbPenaltyMin: climbPenaltyMin,
+      dhMeters: dh,
+      gradient: gradient,
+      hardSlope: hardSlope,
     );
   }
 }

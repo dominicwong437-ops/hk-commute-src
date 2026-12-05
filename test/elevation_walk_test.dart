@@ -205,4 +205,89 @@ void main() {
     expect(from.$2, 0);
     expect(to.$2, 0);
   });
+
+  RouteLeg walkLeg({double climb = 0, double g = 0, bool hard = false}) => RouteLeg(
+        mode: TransportMode.walk, routeNo: '步行', routeDisplay: '步行', fromName: 'a', toName: 'b',
+        stopsCount: 0, durationMin: 5, adultFare: 0, note: '', walkMin: 5, walkMeters: 300,
+        climbPenaltyMin: climb, walkGradient: g, hardSlope: hard);
+  RouteLeg busLeg() => RouteLeg(
+        mode: TransportMode.kmb, routeNo: '1', routeDisplay: '1', fromName: 'b', toName: 'c',
+        stopsCount: 3, durationMin: 10, adultFare: 5, note: '');
+  RouteOption opt(String id, List<RouteLeg> legs) => RouteOption(
+        id: id, title: id, legs: legs, totalTimeMin: 20, originalAdultFare: 5, discountedAdultFare: 5);
+
+  test('Tobler factor clamp and display time excludes ranking penalty', () {
+    expect(MtrGuideData.toblerSpeedFactor(0.0), closeTo(1.0, 1e-9));
+    expect(MtrGuideData.toblerSpeedFactor(-0.05), 1.10);
+    expect(MtrGuideData.toblerSpeedFactor(0.5), 0.35);
+    expect(MtrGuideData.toblerSpeedFactor(0.10), lessThan(1.0));
+    // perceivedCost adds climbPenaltyMin only in the walk-weight block; ETA/total unaffected.
+    final flat = opt('flat', [walkLeg(), busLeg()]);
+    final steep = opt('steep', [walkLeg(climb: 12.0, g: 0.1), busLeg()]);
+    expect(steep.effectiveTotalTimeMin(), flat.effectiveTotalTimeMin());
+    final cf = RoutePlanner.perceivedCost(flat, departureTimeHk: DateTime(2026, 12, 4, 10));
+    final cs = RoutePlanner.perceivedCost(steep, departureTimeHk: DateTime(2026, 12, 4, 10));
+    expect(cs - cf, closeTo(12.0, 1e-9));
+  });
+
+  test('excludeSteepWalkCandidates: hard slope, fallback, steep ends', () {
+    final ok = opt('ok', [walkLeg(g: 0.05), busLeg()]);
+    final hard = opt('hard', [walkLeg(g: 0.30, hard: true, climb: 30), busLeg()]);
+    expect(RoutePlanner.excludeSteepWalkCandidates([ok, hard]).map((o) => o.id), ['ok']);
+    final hard2 = opt('hard2', [walkLeg(g: 0.40, hard: true), busLeg()]);
+    expect(RoutePlanner.excludeSteepWalkCandidates([hard, hard2]).map((o) => o.id), ['hard']);
+    final steepEnd = opt('steepEnd', [walkLeg(g: 0.2, climb: 26), busLeg()]);
+    expect(RoutePlanner.excludeSteepWalkCandidates([ok, steepEnd]).map((o) => o.id), ['ok']);
+    final mtrOpt = opt('mtr', [
+      walkLeg(g: 0.2, climb: 26),
+      RouteLeg(mode: TransportMode.mtr, routeNo: 'M', routeDisplay: 'M', fromName: 'b', toName: 'c',
+          stopsCount: 2, durationMin: 8, adultFare: 5, note: ''),
+    ]);
+    // sole option of its mode survives
+    expect(RoutePlanner.excludeSteepWalkCandidates([ok, mtrOpt]).map((o) => o.id), ['ok', 'mtr']);
+  });
+
+  test('scan 400 walks: hard-excluded legs and top-10 gradients', () async {
+    final db = TransitDatabase.instance;
+    final rng = Random(777);
+    final exitsRoot = jsonDecode(await rootBundle.loadString('assets/mtr_exits_official.json')) as Map<String, dynamic>;
+    final exits = <(double, double)>[];
+    (exitsRoot['exits'] as Map<String, dynamic>).forEach((_, l) {
+      for (final e in l as List) {
+        exits.add(((e['lat'] as num).toDouble(), (e['lng'] as num).toDouble()));
+      }
+    });
+    final rows = <(double, String)>[];
+    int hardN = 0;
+    for (int i = 0; i < 400; i++) {
+      double aLat, aLng;
+      final b = db.stops[rng.nextInt(db.stops.length)];
+      if (i.isOdd) {
+        final ex = exits[rng.nextInt(exits.length)];
+        aLat = ex.$1; aLng = ex.$2;
+      } else {
+        final a = db.stops[rng.nextInt(db.stops.length)];
+        aLat = a.lat; aLng = a.lng;
+      }
+      final d = TransitDatabase.distanceMeters(aLat, aLng, b.lat, b.lng);
+      if (d < 100 || d > 1000) { i--; continue; }
+      final est = MtrGuideData.estimateHkWalk(fromLat: aLat, fromLng: aLng, toLat: b.lat, toLng: b.lng);
+      final tag = '${aLat.toStringAsFixed(5)},${aLng.toStringAsFixed(5)}->${b.nameZh} straight=${d.round()}m dh=${est.dhMeters} g=${est.gradient.toStringAsFixed(3)} climb=${est.climbPenaltyMin.toStringAsFixed(1)} min=${est.minutes}';
+      if (est.hardSlope) {
+        hardN++;
+        // ignore: avoid_print
+        print('HARD $tag');
+        expect(est.gradient, greaterThanOrEqualTo(0.25));
+      } else {
+        rows.add((est.gradient, tag));
+      }
+    }
+    rows.sort((a, b) => b.$1.compareTo(a.$1));
+    // ignore: avoid_print
+    print('SCAN hardExcluded=$hardN of 400');
+    for (final r in rows.take(10)) {
+      // ignore: avoid_print
+      print('TOPG ${r.$2}');
+    }
+  });
 }
