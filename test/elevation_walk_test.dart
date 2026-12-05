@@ -290,4 +290,27 @@ void main() {
       print('TOPG ${r.$2}');
     }
   });
+
+  test('CUHK campus exemption requires both endpoints inside bounds', () {
+    final uni = ZoneService.kCuhkEntrances[0];
+    final cc = ZoneService.kCuhkEntrances[1];
+    final bothIn = MtrGuideData.estimateHkWalk(
+      fromLat: uni.lat,
+      fromLng: uni.lng,
+      toLat: cc.lat,
+      toLng: cc.lng,
+    );
+    expect(bothIn.climbPenaltyMin, 0.0);
+
+    // 沙田站 (outside 1000m CUHK bounds) -> 中文大學 (inside bounds, higher elevation)
+    final sht = TransitDatabase.instance.stops[TransitDatabase.instance.stopIdToIdx['SHT']!];
+    final cuhkStop = TransitDatabase.instance.stops[TransitDatabase.instance.stopIdToIdx['BA62013252AC96B5']!];
+    final outside = MtrGuideData.estimateHkWalk(
+      fromLat: sht.lat,
+      fromLng: sht.lng,
+      toLat: cuhkStop.lat,
+      toLng: cuhkStop.lng,
+    );
+    expect(outside.climbPenaltyMin, greaterThan(0.0));
+  });
 }

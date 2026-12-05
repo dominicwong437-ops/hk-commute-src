@@ -458,7 +458,7 @@ class MtrGuideData {
       if (dh == null) ElevationService.instance.debugLongWalksNullElev++;
     }
     final inCuhkCampus =
-        ZoneService.instance.isInsideCuhkCampus(fromLat, fromLng) ||
+        ZoneService.instance.isInsideCuhkCampus(fromLat, fromLng) &&
             ZoneService.instance.isInsideCuhkCampus(toLat, toLng);
     final climbPenaltyMin = (dh == null || inCuhkCampus)
         ? 0.0
