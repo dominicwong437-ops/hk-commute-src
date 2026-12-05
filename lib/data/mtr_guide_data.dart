@@ -6,6 +6,7 @@ import '../services/hot_update_service.dart';
 import '../services/elevation_service.dart';
 import '../services/transit_database.dart';
 import '../services/walk_matrix.dart';
+import '../services/zone_service.dart';
 
 class WalkBarrierEntry {
   final String zhStop;
@@ -456,9 +457,14 @@ class MtrGuideData {
       ElevationService.instance.debugLongWalks++;
       if (dh == null) ElevationService.instance.debugLongWalksNullElev++;
     }
-    final climbPenaltyMin =
-        dh == null ? 0.0 : ElevationService.terrainPenaltyMinutes(dh);
-    final hardSlope = dh != null &&
+    final inCuhkCampus =
+        ZoneService.instance.isInsideCuhkCampus(fromLat, fromLng) ||
+            ZoneService.instance.isInsideCuhkCampus(toLat, toLng);
+    final climbPenaltyMin = (dh == null || inCuhkCampus)
+        ? 0.0
+        : ElevationService.terrainPenaltyMinutes(dh);
+    final hardSlope = !inCuhkCampus &&
+        dh != null &&
         straightM >= kMinGradientStraightM &&
         gradient >= kHardSlopeGradient;
 

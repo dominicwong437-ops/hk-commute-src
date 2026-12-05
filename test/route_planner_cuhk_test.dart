@@ -310,4 +310,33 @@ void main() {
     );
     expect(keptExempt.map((o) => o.id), ['direct-kmb', 'slow-xfer']);
   });
+
+  test('CUHK campus bounds exempt climb/hardSlope and generic cuhk prefers 大學站', () async {
+    expect(ZoneService.instance.isInsideCuhkCampus(22.4196, 114.2068), isTrue);
+    expect(ZoneService.instance.isInsideCuhkCampus(22.41366, 114.21004), isTrue);
+    expect(ZoneService.instance.isInsideCuhkCampus(22.38315, 114.18758), isFalse);
+
+    final est = MtrGuideData.estimateHkWalk(
+      fromLat: 22.41366,
+      fromLng: 114.21004,
+      toLat: 22.4196,
+      toLng: 114.2068,
+    );
+    expect(est.climbPenaltyMin, 0.0);
+    expect(est.hardSlope, isFalse);
+
+    final shaTin = _place('sht', '沙田站', 22.38315, 114.18758);
+    final opts = await RoutePlanner.planRoutes(
+      shaTin,
+      cuhk,
+      searchRadiusMeters: 1000,
+      departureTimeHk: DateTime(2026, 12, 4, 10, 11),
+      fetchLiveEta: false,
+    );
+    expect(opts, isNotEmpty);
+    expect(
+      opts.any((o) => o.legs.any((l) => l.mode == TransportMode.mtr && l.toName.contains('大學'))),
+      isTrue,
+    );
+  });
 }

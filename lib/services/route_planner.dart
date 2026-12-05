@@ -1436,6 +1436,8 @@ class RoutePlanner {
     return out;
   }
 
+  static const double kCuhkAltBeatMarginMin = 5.0;
+
   static Future<List<RouteOption>> planRoutes(
     TransitPlace origin,
     TransitPlace dest, {
@@ -1448,9 +1450,79 @@ class RoutePlanner {
     bool fetchLiveEta = true,
     bool forceRefreshEta = false,
     Future<List<EtaEntry>> Function(RouteLeg leg)? liveEtaFetcherOverride,
+    bool expandCuhk = true,
   }) async {
     if (enabledModes != null && enabledModes.isEmpty) {
       return [];
+    }
+    if (expandCuhk && dest.id == 'cuhk') {
+      final nowHk = departureTimeHk ?? DateTime.now();
+      Future<List<RouteOption>> runEntrance(TransitPlace e) => planRoutes(
+            origin,
+            e,
+            searchRadiusMeters: searchRadiusMeters,
+            departureTimeHk: departureTimeHk,
+            paymentMethod: paymentMethod,
+            passengerType: passengerType,
+            avoidHighFareRoutesOverride: avoidHighFareRoutesOverride,
+            enabledModes: enabledModes,
+            fetchLiveEta: fetchLiveEta,
+            forceRefreshEta: forceRefreshEta,
+            liveEtaFetcherOverride: liveEtaFetcherOverride,
+            expandCuhk: false,
+          );
+      final uniEntrance = TransitPlace(
+        id: 'cuhk_uni',
+        nameZh: '香港中文大學 (大學站)',
+        nameEn: 'CUHK (University Station)',
+        category: PlaceCategory.landmark,
+        subtitle: '',
+        lat: dest.lat,
+        lng: dest.lng,
+      );
+      const chungChiEntrance = TransitPlace(
+        id: 'cuhk_chungchi',
+        nameZh: '香港中文大學 (正門/崇基門)',
+        nameEn: 'CUHK (Chung Chi Gate)',
+        category: PlaceCategory.landmark,
+        subtitle: '',
+        lat: 22.41352,
+        lng: 114.20783,
+      );
+      const eastEntrance = TransitPlace(
+        id: 'cuhk_east',
+        nameZh: '香港中文大學 (東校門)',
+        nameEn: 'CUHK (East Gate)',
+        category: PlaceCategory.landmark,
+        subtitle: '',
+        lat: 22.41768,
+        lng: 114.20367,
+      );
+      final uniOpts = await runEntrance(uniEntrance);
+      final ccOpts = await runEntrance(chungChiEntrance);
+      final eastOpts = await runEntrance(eastEntrance);
+
+      double cost(RouteOption o) =>
+          perceivedCost(o, departureTimeHk: nowHk);
+      final bestUniCost = uniOpts.isEmpty
+          ? double.infinity
+          : uniOpts.map(cost).reduce(min);
+
+      final combined = <RouteOption>[...uniOpts];
+      for (final o in [...ccOpts, ...eastOpts]) {
+        if (uniOpts.isEmpty || cost(o) <= bestUniCost - kCuhkAltBeatMarginMin) {
+          combined.add(o);
+        }
+      }
+      final seenIds = <String>{};
+      final deduped = <RouteOption>[];
+      for (final o in combined) {
+        if (seenIds.add('${o.title}|${o.legs.map((l) => l.routeNo).join(',')}')) {
+          deduped.add(o);
+        }
+      }
+      deduped.sort((a, b) => cost(a).compareTo(cost(b)));
+      return deduped;
     }
     final db = TransitDatabase.instance;
     await db.ensureLoaded();

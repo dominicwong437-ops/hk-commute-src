@@ -111,6 +111,22 @@ class ZoneService {
     (zh: '香港中文大學', radiusM: 1000.0, unverifiedWalkFactor: 2.5),
     (zh: '中文大學', radiusM: 1000.0, unverifiedWalkFactor: 2.5),
   ];
+
+  static const double kCuhkCenterLat = 22.4196;
+  static const double kCuhkCenterLng = 114.2068;
+  static const double kCuhkCampusRadiusM = 1000.0;
+
+  /// Returns true when ([lat], [lng]) falls within CUHK campus bounds
+  /// (`dest_wide_access` centre/radius).
+  bool isInsideCuhkCampus(double lat, double lng) {
+    return TransitDatabase.distanceMeters(
+          lat,
+          lng,
+          kCuhkCenterLat,
+          kCuhkCenterLng,
+        ) <=
+        kCuhkCampusRadiusM;
+  }
   Set<int> _busyCorridorOps = const {0, 1, 5};
   double _busyCorridorPeakMin = 3.0;
   double _busyCorridorOffPeakMin = 0.0;
