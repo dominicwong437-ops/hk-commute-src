@@ -312,31 +312,76 @@ void main() {
   });
 
   test('CUHK campus bounds exempt climb/hardSlope and generic cuhk prefers 大學站', () async {
-    expect(ZoneService.instance.isInsideCuhkCampus(22.4196, 114.2068), isTrue);
-    expect(ZoneService.instance.isInsideCuhkCampus(22.41366, 114.21004), isTrue);
+    const entrances = [
+      ('大學站', 22.413194, 114.209925),
+      ('崇基門', 22.413069, 114.208729),
+      ('四條柱', 22.418028, 114.202952),
+    ];
+    for (final (name, lat, lng) in entrances) {
+      final d = TransitDatabase.distanceMeters(
+        lat,
+        lng,
+        ZoneService.kCuhkCenterLat,
+        ZoneService.kCuhkCenterLng,
+      );
+      expect(ZoneService.instance.isInsideCuhkCampus(lat, lng), isTrue, reason: name);
+      // ignore: avoid_print
+      print('CUHK_ENTRANCE $name dist=${d.round()}m');
+    }
     expect(ZoneService.instance.isInsideCuhkCampus(22.38315, 114.18758), isFalse);
 
     final est = MtrGuideData.estimateHkWalk(
-      fromLat: 22.41366,
-      fromLng: 114.21004,
+      fromLat: 22.413194,
+      fromLng: 114.209925,
       toLat: 22.4196,
       toLng: 114.2068,
     );
     expect(est.climbPenaltyMin, 0.0);
     expect(est.hardSlope, isFalse);
 
-    final shaTin = _place('sht', '沙田站', 22.38315, 114.18758);
-    final opts = await RoutePlanner.planRoutes(
-      shaTin,
-      cuhk,
-      searchRadiusMeters: 1000,
-      departureTimeHk: DateTime(2026, 12, 4, 10, 11),
-      fetchLiveEta: false,
-    );
-    expect(opts, isNotEmpty);
-    expect(
-      opts.any((o) => o.legs.any((l) => l.mode == TransportMode.mtr && l.toName.contains('大學'))),
-      isTrue,
-    );
+    final dep = DateTime(2026, 12, 4, 10, 11);
+    final origins = [
+      _place('sht', '沙田站', 22.38315, 114.18758),
+      _place('taw', '大圍站', 22.37306, 114.17857),
+      _place('fot', '火炭站', 22.39526, 114.19822),
+      _place('tum_gps', '屯門 GPS', 22.398716, 113.971691),
+    ];
+    for (final orig in origins) {
+      final opts = await RoutePlanner.planRoutes(
+        orig,
+        cuhk,
+        searchRadiusMeters: 1000,
+        departureTimeHk: dep,
+        fetchLiveEta: false,
+      );
+      expect(opts, isNotEmpty, reason: orig.nameZh);
+      final bestCost = RoutePlanner.perceivedCost(opts.first, departureTimeHk: dep);
+      final uniOpt = opts.firstWhere(
+        (o) => o.legs.any((l) => l.mode == TransportMode.mtr && l.toName.contains('大學')),
+      );
+      final uniCost = RoutePlanner.perceivedCost(uniOpt, departureTimeHk: dep);
+      // Either 大學站 is within 5 min perceivedCost of best, or an alternate entrance beat it by >= 5 min.
+      expect(
+        uniCost - bestCost <= 5.0 || uniCost - bestCost >= RoutePlanner.kCuhkAltBeatMarginMin,
+        isTrue,
+        reason: orig.nameZh,
+      );
+      for (final o in opts.take(3)) {
+        expect(
+          o.legs.any((l) => l.toName.contains('麗坪路') || l.fromName.contains('麗坪路')),
+          isFalse,
+          reason: '${orig.nameZh} top3 has 麗坪路',
+        );
+        for (final l in o.legs.where((x) => x.mode == TransportMode.walk)) {
+          if (l.toLat != null &&
+              l.toLng != null &&
+              ZoneService.instance.isInsideCuhkCampus(l.toLat!, l.toLng!)) {
+            expect(l.climbPenaltyMin, 0.0, reason: '${orig.nameZh} ${l.toName}');
+          }
+        }
+      }
+      // ignore: avoid_print
+      print('CUHK_${orig.nameZh}: ${opts.take(3).map((o) => '${o.title}(${o.effectiveTotalTimeMin()}m)').join(' | ')}');
+    }
   });
 }

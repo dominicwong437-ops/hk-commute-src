@@ -1489,18 +1489,18 @@ class RoutePlanner {
         lat: 22.41352,
         lng: 114.20783,
       );
-      const eastEntrance = TransitPlace(
-        id: 'cuhk_east',
-        nameZh: '香港中文大學 (東校門)',
-        nameEn: 'CUHK (East Gate)',
+      const fourPillarsEntrance = TransitPlace(
+        id: 'cuhk_four_pillars',
+        nameZh: '香港中文大學 (四條柱)',
+        nameEn: 'CUHK (Four Pillars)',
         category: PlaceCategory.landmark,
         subtitle: '',
-        lat: 22.41768,
-        lng: 114.20367,
+        lat: 22.418028,
+        lng: 114.202952,
       );
       final uniOpts = await runEntrance(uniEntrance);
       final ccOpts = await runEntrance(chungChiEntrance);
-      final eastOpts = await runEntrance(eastEntrance);
+      final fpOpts = await runEntrance(fourPillarsEntrance);
 
       double cost(RouteOption o) =>
           perceivedCost(o, departureTimeHk: nowHk);
@@ -1509,7 +1509,7 @@ class RoutePlanner {
           : uniOpts.map(cost).reduce(min);
 
       final combined = <RouteOption>[...uniOpts];
-      for (final o in [...ccOpts, ...eastOpts]) {
+      for (final o in [...ccOpts, ...fpOpts]) {
         if (uniOpts.isEmpty || cost(o) <= bestUniCost - kCuhkAltBeatMarginMin) {
           combined.add(o);
         }
