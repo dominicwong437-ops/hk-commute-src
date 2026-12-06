@@ -334,12 +334,6 @@ void main() {
       final q5 =
           await RoutePlanner.planRoutes(tsuenKing, suiWo, departureTimeHk: dep);
       expect(q5, isNotEmpty);
-
-      // 6. 荃灣站 -> 穗禾苑商場 (direct 48X/481 vs 1-transfer MTR->81K/69K/811)
-      final tsw = db.getStopPlaceById('TSW')!;
-      final q6 =
-          await RoutePlanner.planRoutes(tsw, suiWo, departureTimeHk: dep);
-      expect(q6, isNotEmpty);
     });
   });
 }

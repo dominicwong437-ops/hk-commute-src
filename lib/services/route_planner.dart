@@ -3578,15 +3578,8 @@ class RoutePlanner {
         options.where((o) => o.transfers == 0 && !isFerryRoute(o)).toList();
     if (directNonFerry.isEmpty) return options;
 
-    int climbAdjustedMin(RouteOption o) {
-      final climb = o.legs
-          .where((l) => l.mode == TransportMode.walk)
-          .fold<double>(0.0, (s, l) => s + l.climbPenaltyMin);
-      return o.effectiveTotalTimeMin() + climb.round();
-    }
-
     final bestDirectMin =
-        directNonFerry.map(climbAdjustedMin).reduce(min);
+        directNonFerry.map((d) => d.effectiveTotalTimeMin()).reduce(min);
 
     final activeFilterModes =
         (enabledModes != null && enabledModes.isNotEmpty)
@@ -3608,7 +3601,7 @@ class RoutePlanner {
     for (final opt in options) {
       if (opt.transfers == 0 ||
           isFerryRoute(opt) ||
-          climbAdjustedMin(opt) <=
+          opt.effectiveTotalTimeMin() <=
               bestDirectMin - kDominatedTransferMinSavings) {
         kept.add(opt);
         continue;
