@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/ped_route_service.dart';
 import '../services/place_names.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/hk_map_tiles.dart';
@@ -30,12 +31,34 @@ class WalkLegMapScreen extends StatefulWidget {
 class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
   late final MapController _mapCtrl;
   late final bool _ownsController;
+  List<LatLng>? _walkPolyline;
 
   @override
   void initState() {
     super.initState();
     _ownsController = widget.mapController == null;
     _mapCtrl = widget.mapController ?? MapController();
+    _loadWalkGeometry();
+  }
+
+  Future<void> _loadWalkGeometry() async {
+    final leg = widget.leg;
+    if (leg.fromLat == null ||
+        leg.fromLng == null ||
+        leg.toLat == null ||
+        leg.toLng == null) {
+      return;
+    }
+    final pts = await PedRouteService.instance.getWalkPolyline(
+      fromLat: leg.fromLat!,
+      fromLng: leg.fromLng!,
+      toLat: leg.toLat!,
+      toLng: leg.toLng!,
+      shownMeters: leg.walkMeters,
+    );
+    if (mounted && pts != null && pts.length >= 2) {
+      setState(() => _walkPolyline = pts);
+    }
   }
 
   @override
@@ -186,7 +209,7 @@ class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
                 PolylineLayer(
                   polylines: [
                     Polyline(
-                      points: [fromPt, toPt],
+                      points: _walkPolyline ?? [fromPt, toPt],
                       color: tokens.brand,
                       strokeWidth: 4.5,
                       pattern: StrokePattern.dashed(segments: const [10, 8]),

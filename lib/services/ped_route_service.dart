@@ -1,0 +1,250 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
+import 'package:path_provider/path_provider.dart';
+
+/// Lazily fetches pedestrian street-network geometry from Lands Department
+/// PedRoute NAServer (`mapapi.hkmapservice.gov.hk/PedRoute/NAServer/route/solve`,
+/// travelMode 3, returnZ, outSR 4326) for displayed walk legs.
+/// Attribution: 地政總署 三維行人路網 (Lands Department).
+class PedRouteService {
+  PedRouteService._();
+  static final PedRouteService instance = PedRouteService._();
+
+  static const int maxCacheEntries = 200;
+  static const Duration requestTimeout = Duration(seconds: 3);
+  static const String _endpoint =
+      'https://mapapi.hkmapservice.gov.hk/PedRoute/NAServer/route/solve';
+
+  final LinkedHashMap<String, List<LatLng>> _memCache = LinkedHashMap();
+  Future<void> _serialQueue = Future<void>.value();
+  http.Client? _injectedClient;
+  Future<Directory> Function()? _dirProvider;
+  bool _diskLoaded = false;
+
+  @visibleForTesting
+  void setTestOverrides({
+    http.Client? client,
+    Future<Directory> Function()? dirProvider,
+  }) {
+    _injectedClient = client;
+    _dirProvider = dirProvider;
+  }
+
+  @visibleForTesting
+  void resetForTesting() {
+    _memCache.clear();
+    _serialQueue = Future<void>.value();
+    _injectedClient = null;
+    _dirProvider = null;
+    _diskLoaded = false;
+  }
+
+  static String cacheKey(
+    double fromLat,
+    double fromLng,
+    double toLat,
+    double toLng,
+  ) {
+    return '${fromLat.toStringAsFixed(5)},${fromLng.toStringAsFixed(5)}'
+        '->${toLat.toStringAsFixed(5)},${toLng.toStringAsFixed(5)}';
+  }
+
+  Future<List<LatLng>?> getWalkPolyline({
+    required double fromLat,
+    required double fromLng,
+    required double toLat,
+    required double toLng,
+    int? shownMeters,
+  }) async {
+    final key = cacheKey(fromLat, fromLng, toLat, toLng);
+    final memHit = _memCache.remove(key);
+    if (memHit != null) {
+      _memCache[key] = memHit; // refresh LRU
+      return memHit;
+    }
+
+    await _ensureDiskLoaded();
+    final diskHit = _memCache.remove(key);
+    if (diskHit != null) {
+      _memCache[key] = diskHit;
+      return diskHit;
+    }
+
+    // Serialize network requests: 1 request at a time.
+    final completer = Completer<List<LatLng>?>();
+    _serialQueue = _serialQueue.then((_) async {
+      try {
+        final pts = await _fetchFromApi(
+          fromLat: fromLat,
+          fromLng: fromLng,
+          toLat: toLat,
+          toLng: toLng,
+          shownMeters: shownMeters,
+        );
+        if (pts != null && pts.length >= 2) {
+          _putCache(key, pts);
+          unawaited(_persistDiskCache());
+        }
+        completer.complete(pts);
+      } catch (_) {
+        completer.complete(null);
+      }
+    });
+    return completer.future;
+  }
+
+  void _putCache(String key, List<LatLng> pts) {
+    _memCache.remove(key);
+    _memCache[key] = pts;
+    while (_memCache.length > maxCacheEntries) {
+      _memCache.remove(_memCache.keys.first);
+    }
+  }
+
+  Future<List<LatLng>?> _fetchFromApi({
+    required double fromLat,
+    required double fromLng,
+    required double toLat,
+    required double toLng,
+    int? shownMeters,
+  }) async {
+    final uri = Uri.parse(_endpoint).replace(
+      queryParameters: {
+        'stops': '$fromLng,$fromLat;$toLng,$toLat',
+        'travelMode': '3',
+        'returnZ': 'true',
+        'outSR': '4326',
+        'f': 'json',
+      },
+    );
+
+    final client = _injectedClient ?? http.Client();
+    final ownClient = _injectedClient == null;
+    try {
+      final resp = await client.get(uri).timeout(requestTimeout);
+      if (resp.statusCode != 200) return null;
+      return parsePedRouteResponse(resp.body, shownMeters: shownMeters);
+    } catch (_) {
+      return null;
+    } finally {
+      if (ownClient) client.close();
+    }
+  }
+
+  @visibleForTesting
+  static List<LatLng>? parsePedRouteResponse(
+    String jsonBody, {
+    int? shownMeters,
+  }) {
+    try {
+      final decoded = jsonDecode(jsonBody);
+      if (decoded is! Map<String, dynamic>) return null;
+      final routes = decoded['routes'];
+      if (routes is! Map<String, dynamic>) return null;
+      final features = routes['features'];
+      if (features is! List || features.isEmpty) return null;
+      final first = features.first;
+      if (first is! Map<String, dynamic>) return null;
+
+      final attrs = first['attributes'];
+      if (shownMeters != null &&
+          shownMeters > 0 &&
+          attrs is Map<String, dynamic>) {
+        final apiLen = (attrs['Total_Length'] as num?)?.toDouble();
+        if (apiLen != null && apiLen > 0) {
+          final diffRatio = (apiLen - shownMeters).abs() / shownMeters;
+          if (diffRatio > 0.35) {
+            debugPrint(
+              '[PedRouteService] API length ${apiLen.round()}m differs from '
+              'shown ${shownMeters}m by ${(diffRatio * 100).round()}%',
+            );
+          }
+        }
+      }
+
+      final geometry = first['geometry'];
+      if (geometry is! Map<String, dynamic>) return null;
+      final paths = geometry['paths'];
+      if (paths is! List || paths.isEmpty) return null;
+
+      final result = <LatLng>[];
+      for (final path in paths) {
+        if (path is! List) continue;
+        for (final coord in path) {
+          if (coord is! List || coord.length < 2) continue;
+          final lng = (coord[0] as num?)?.toDouble();
+          final lat = (coord[1] as num?)?.toDouble();
+          if (lat == null || lng == null) continue;
+          result.add(LatLng(lat, lng));
+        }
+      }
+      return result.length >= 2 ? result : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<File?> _cacheFile() async {
+    try {
+      final dir = _dirProvider != null
+          ? await _dirProvider!()
+          : await getApplicationSupportDirectory();
+      return File('${dir.path}/ped_route_cache_v1.json');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _ensureDiskLoaded() async {
+    if (_diskLoaded) return;
+    _diskLoaded = true;
+    try {
+      final file = await _cacheFile();
+      if (file == null || !await file.exists()) return;
+      final raw = await file.readAsString();
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      for (final entry in decoded.entries) {
+        final list = entry.value;
+        if (list is! List) continue;
+        final pts = <LatLng>[];
+        for (final p in list) {
+          if (p is List && p.length >= 2) {
+            final lat = (p[0] as num?)?.toDouble();
+            final lng = (p[1] as num?)?.toDouble();
+            if (lat != null && lng != null) {
+              pts.add(LatLng(lat, lng));
+            }
+          }
+        }
+        if (pts.length >= 2) {
+          _putCache(entry.key, pts);
+        }
+      }
+    } catch (_) {
+      // Ignore corrupt disk cache.
+    }
+  }
+
+  Future<void> _persistDiskCache() async {
+    try {
+      final file = await _cacheFile();
+      if (file == null) return;
+      final payload = <String, List<List<double>>>{
+        for (final e in _memCache.entries)
+          e.key: [
+            for (final p in e.value) [p.latitude, p.longitude],
+          ],
+      };
+      await file.writeAsString(jsonEncode(payload));
+    } catch (_) {
+      // Ignore disk write errors.
+    }
+  }
+}
