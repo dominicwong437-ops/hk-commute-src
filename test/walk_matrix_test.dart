@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/data/mtr_guide_data.dart';
+import 'package:hk_transit_app/services/elevation_service.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:hk_transit_app/services/walk_matrix.dart';
 import 'package:hk_transit_app/services/zone_service.dart';
@@ -93,7 +94,12 @@ void main() {
       toLng: s.lng,
     );
     expect(est.walkMeters, 575);
-    expect(est.minutes, 10); // (575 / 68 + 1.5).round()
+    // Tobler downhill speed factor (elev 42m -> 17m) scales 575/68 + 1.5s crossing wait to 9 min.
+    final g575 = (ElevationService.instance.elevationAt(s.lat, s.lng)! -
+            ElevationService.instance.elevationAt(22.4196, 114.2068)!) /
+        TransitDatabase.distanceMeters(22.4196, 114.2068, s.lat, s.lng);
+    final expectedMin575 = (575 / (68.0 * MtrGuideData.toblerSpeedFactor(g575)) + 1.5).round();
+    expect(est.minutes, expectedMin575);
   });
 
   group('station/exit origins', () {

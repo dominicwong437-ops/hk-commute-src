@@ -56,12 +56,13 @@ void main() {
 
     final walkToDest = uniPureMtr.first.legs.last;
     expect(walkToDest.mode, TransportMode.walk);
-    final nearestUniExit = MtrGuideData.nearestExitTo('UNI', cuhk.lat, cuhk.lng);
+    final uniEntrance = ZoneService.kCuhkEntrances[0];
+    final nearestUniExit = MtrGuideData.nearestExitTo('UNI', uniEntrance.lat, uniEntrance.lng);
     final expectedWalk = MtrGuideData.estimateHkWalk(
       fromLat: nearestUniExit?.$1.lat ?? 22.41366,
       fromLng: nearestUniExit?.$1.lng ?? 114.21004,
-      toLat: cuhk.lat,
-      toLng: cuhk.lng,
+      toLat: uniEntrance.lat,
+      toLng: uniEntrance.lng,
       overrideStraightMeters: nearestUniExit?.$2,
       mtrStationCode: 'UNI',
     );

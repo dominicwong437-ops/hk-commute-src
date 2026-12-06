@@ -163,7 +163,9 @@ class WalkMatrix {
             placeCoords.putIfAbsent(id, () => (lat, lng));
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[WalkMatrix] cuhk_entrances.json load failed: $e');
+      }
 
       final exitCoords = <String, (double lat, double lng)>{};
       try {

@@ -69,6 +69,7 @@ flutter:
     - assets/hk_landmarks.json
     - assets/hk_places.json
     - assets/mtr_exits_official.json
+    - assets/cuhk_entrances.json
     - assets/place_display_names.json
     - assets/kmb_bbi_rules.bin
     - assets/kmb_interchange_hubs.json
