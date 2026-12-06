@@ -1110,10 +1110,11 @@ class _NearbyMapTabState extends State<NearbyMapTab>
         final bottomNavInset = MediaQuery.paddingOf(context).bottom;
         final double collapsedH =
             (bottomNavInset + 96.0).clamp(80.0, availHeight * 0.45).toDouble();
-        final double halfH = (availHeight * 0.50)
+        final screenHeight = MediaQuery.sizeOf(context).height;
+        final double halfH = (screenHeight * 0.50)
             .clamp(
               math.min(availHeight, collapsedH + 40.0),
-              availHeight * 0.78,
+              availHeight * 0.75,
             )
             .toDouble();
         final double fullH = (availHeight * 0.90)
