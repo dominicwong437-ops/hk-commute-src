@@ -403,6 +403,53 @@ class MtrGuideData {
   static double toblerSpeedFactor(double g) =>
       (_tobler(g) / _tobler(0.0)).clamp(0.35, 1.10).toDouble();
 
+  static int _directStreetMeters({
+    required double fromLat,
+    required double fromLng,
+    required double toLat,
+    required double toLng,
+    required double straightM,
+    required bool crowded,
+    required bool slope,
+    required double unverifiedWalkFactor,
+  }) {
+    final matrixMeters =
+        WalkMatrix.instance.realWalkMeters(fromLat, fromLng, toLat, toLng);
+    final barrierFactor = walkBarrierFactor(fromLat, fromLng, toLat, toLng);
+    final barrierMinM = walkBarrierMinMeters(fromLat, fromLng, toLat, toLng);
+    final hasBarrier = barrierFactor > 1.0 || barrierMinM > 0;
+    final unverifiedWalk = matrixMeters == null &&
+        !hasBarrier &&
+        unverifiedWalkFactor > 1.0 &&
+        straightM > 600;
+    // Station/exit <-> stop within 1000 m with no matrix pair: the build
+    // dropped it (unreachable / detour ratio / >3000 m road) => unverified.
+    final stationGap = matrixMeters == null &&
+        !hasBarrier &&
+        WalkMatrix.instance
+            .hasStationOriginGap(fromLat, fromLng, toLat, toLng);
+
+    // Curated barrier observations override optimistic OSM tracks; otherwise
+    // use real OSM walking meters when available, else street detour factor.
+    if (hasBarrier) {
+      return max(
+        barrierMinM,
+        max(
+          matrixMeters ?? 0,
+          max(15, (straightM * barrierFactor).round()),
+        ),
+      );
+    } else if (matrixMeters != null) {
+      return max(15, matrixMeters);
+    }
+    final detourFactor = stationGap
+        ? max(kStationGapDetourFactor, unverifiedWalk ? unverifiedWalkFactor : 0.0)
+        : unverifiedWalk
+            ? unverifiedWalkFactor
+            : (straightM < 50 ? 1.05 : (crowded ? 1.24 : 1.18));
+    return max(15, (straightM * detourFactor).round());
+  }
+
   static RealisticWalkEstimate estimateHkWalk({
     required double fromLat,
     required double fromLng,
@@ -429,33 +476,47 @@ class MtrGuideData {
         !hasBarrier &&
         unverifiedWalkFactor > 1.0 &&
         straightM > 600;
-    // Station/exit <-> stop within 1000 m with no matrix pair: the build
-    // dropped it (unreachable / detour ratio / >3000 m road) => unverified.
-    final stationGap = matrixMeters == null &&
-        !hasBarrier &&
-        WalkMatrix.instance
-            .hasStationOriginGap(fromLat, fromLng, toLat, toLng);
+    int streetMeters = _directStreetMeters(
+      fromLat: fromLat,
+      fromLng: fromLng,
+      toLat: toLat,
+      toLng: toLng,
+      straightM: straightM,
+      crowded: crowded,
+      slope: slope,
+      unverifiedWalkFactor: unverifiedWalkFactor,
+    );
 
-    // Curated barrier observations override optimistic OSM tracks; otherwise
-    // use real OSM walking meters when available, else street detour factor.
-    final int streetMeters;
-    if (hasBarrier) {
-      streetMeters = max(
-        barrierMinM,
-        max(
-          matrixMeters ?? 0,
-          max(15, (straightM * barrierFactor).round()),
-        ),
-      );
-    } else if (matrixMeters != null) {
-      streetMeters = max(15, matrixMeters);
-    } else {
-      final detourFactor = stationGap
-          ? max(kStationGapDetourFactor, unverifiedWalk ? unverifiedWalkFactor : 0.0)
-          : unverifiedWalk
-              ? unverifiedWalkFactor
-              : (straightM < 50 ? 1.05 : (crowded ? 1.24 : 1.18));
-      streetMeters = max(15, (straightM * detourFactor).round());
+    // CUHK gate model: when exactly one endpoint is inside campus bounds,
+    // floor the walk via the best of the 3 authoritative CUHK entrances.
+    final fromIn = ZoneService.instance.isInsideCuhkCampus(fromLat, fromLng);
+    final toIn = ZoneService.instance.isInsideCuhkCampus(toLat, toLng);
+    if (fromIn != toIn) {
+      final outLat = fromIn ? toLat : fromLat;
+      final outLng = fromIn ? toLng : fromLng;
+      final inLat = fromIn ? fromLat : toLat;
+      final inLng = fromIn ? fromLng : toLng;
+      int? bestGateMeters;
+      for (final g in ZoneService.kCuhkEntrances) {
+        final outToG = _directStreetMeters(
+          fromLat: outLat,
+          fromLng: outLng,
+          toLat: g.lat,
+          toLng: g.lng,
+          straightM: TransitDatabase.distanceMeters(outLat, outLng, g.lat, g.lng),
+          crowded: crowded,
+          slope: slope,
+          unverifiedWalkFactor: unverifiedWalkFactor,
+        );
+        final gToIn = (TransitDatabase.distanceMeters(g.lat, g.lng, inLat, inLng) * 1.3).round();
+        final total = outToG + gToIn;
+        if (bestGateMeters == null || total < bestGateMeters) {
+          bestGateMeters = total;
+        }
+      }
+      if (bestGateMeters != null && bestGateMeters > streetMeters) {
+        streetMeters = bestGateMeters;
+      }
     }
 
     // Realistic HK pedestrian speed in m/min
