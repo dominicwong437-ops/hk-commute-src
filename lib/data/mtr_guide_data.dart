@@ -17,6 +17,7 @@ class WalkBarrierEntry {
   final double destLng;
   final double destRadiusM;
   final double factor;
+  final int minMeters;
   final String note;
 
   const WalkBarrierEntry({
@@ -28,6 +29,7 @@ class WalkBarrierEntry {
     required this.destLng,
     required this.destRadiusM,
     required this.factor,
+    this.minMeters = 0,
     this.note = '',
   });
 }
@@ -296,15 +298,15 @@ class MtrGuideData {
         final destLat = (e['destLat'] as num?)?.toDouble();
         final destLng = (e['destLng'] as num?)?.toDouble();
         final destRadiusM = (e['destRadiusM'] as num?)?.toDouble();
-        final factor = (e['factor'] as num?)?.toDouble();
+        final factor = (e['factor'] as num?)?.toDouble() ?? 1.0;
+        final minMeters = ((e['min_m'] ?? e['minMeters']) as num?)?.round() ?? 0;
         if (lat == null ||
             lng == null ||
             radiusM == null ||
             destLat == null ||
             destLng == null ||
             destRadiusM == null ||
-            factor == null ||
-            factor <= 1.0) {
+            (factor <= 1.0 && minMeters <= 0)) {
           continue;
         }
         parsed.add(WalkBarrierEntry(
@@ -316,6 +318,7 @@ class MtrGuideData {
           destLng: destLng,
           destRadiusM: destRadiusM,
           factor: factor,
+          minMeters: minMeters,
           note: (e['note'] ?? '').toString(),
         ));
       }
@@ -346,6 +349,31 @@ class MtrGuideData {
               b.destRadiusM;
       if ((forward || reverse) && b.factor > best) {
         best = b.factor;
+      }
+    }
+    return best;
+  }
+
+  /// Returns curated walk barrier minimum distance (`min_m`) when [fromLat],[fromLng]
+  /// and [toLat],[toLng] match a barrier entry; returns `0` otherwise.
+  static int walkBarrierMinMeters(
+    double fromLat,
+    double fromLng,
+    double toLat,
+    double toLng,
+  ) {
+    int best = 0;
+    for (final b in _walkBarriers) {
+      if (b.minMeters <= 0) continue;
+      final fStop = TransitDatabase.distanceMeters(fromLat, fromLng, b.lat, b.lng);
+      final tDest = TransitDatabase.distanceMeters(toLat, toLng, b.destLat, b.destLng);
+      final forward = fStop <= b.radiusM && tDest <= b.destRadiusM;
+      final reverse = !forward &&
+          TransitDatabase.distanceMeters(toLat, toLng, b.lat, b.lng) <= b.radiusM &&
+          TransitDatabase.distanceMeters(fromLat, fromLng, b.destLat, b.destLng) <=
+              b.destRadiusM;
+      if ((forward || reverse) && b.minMeters > best) {
+        best = b.minMeters;
       }
     }
     return best;
@@ -395,7 +423,8 @@ class MtrGuideData {
     final matrixMeters =
         WalkMatrix.instance.realWalkMeters(fromLat, fromLng, toLat, toLng);
     final barrierFactor = walkBarrierFactor(fromLat, fromLng, toLat, toLng);
-    final hasBarrier = barrierFactor > 1.0;
+    final barrierMinM = walkBarrierMinMeters(fromLat, fromLng, toLat, toLng);
+    final hasBarrier = barrierFactor > 1.0 || barrierMinM > 0;
     final unverifiedWalk = matrixMeters == null &&
         !hasBarrier &&
         unverifiedWalkFactor > 1.0 &&
@@ -412,8 +441,11 @@ class MtrGuideData {
     final int streetMeters;
     if (hasBarrier) {
       streetMeters = max(
-        matrixMeters ?? 0,
-        max(15, (straightM * barrierFactor).round()),
+        barrierMinM,
+        max(
+          matrixMeters ?? 0,
+          max(15, (straightM * barrierFactor).round()),
+        ),
       );
     } else if (matrixMeters != null) {
       streetMeters = max(15, matrixMeters);

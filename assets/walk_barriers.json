@@ -8,9 +8,9 @@
       "radiusM": 150,
       "destLat": 22.4196,
       "destLng": 114.2068,
-      "destRadiusM": 800,
+      "destRadiusM": 150,
       "factor": 4.4,
-      "note": "manual observation 2026-12-02"
+      "note": "manual observation 2026-12-02; dest radius narrowed: entrances use real matrix distances"
     },
     {
       "zhStop": "麗坪路/九肚山峰-澐灃",
@@ -19,9 +19,21 @@
       "radiusM": 120,
       "destLat": 22.4196,
       "destLng": 114.2068,
-      "destRadiusM": 800,
+      "destRadiusM": 150,
       "factor": 4.4,
-      "note": "manual observation 2026-12-02"
+      "note": "manual observation 2026-12-02; dest radius narrowed: entrances use real matrix distances"
+    },
+    {
+      "zhStop": "大埔公路, 近麗坪路",
+      "lat": 22.4162,
+      "lng": 114.19966,
+      "radiusM": 450,
+      "destLat": 22.418028,
+      "destLng": 114.202952,
+      "destRadiusM": 25,
+      "factor": 1.0,
+      "min_m": 2900,
+      "note": "Lai Ping Rd -> CUHK Four Pillars (OSRM campus footway shortcut 1015m vs ~42min real)"
     }
   ]
 }

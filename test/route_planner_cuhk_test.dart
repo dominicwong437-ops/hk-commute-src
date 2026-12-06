@@ -3,6 +3,7 @@ import 'package:hk_transit_app/data/mtr_guide_data.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/route_planner.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:hk_transit_app/services/walk_matrix.dart';
 import 'package:hk_transit_app/services/zone_service.dart';
 
 TransitPlace _place(
@@ -380,5 +381,47 @@ void main() {
       // ignore: avoid_print
       print('CUHK_${orig.nameZh}: ${opts.take(3).map((o) => '${o.title}(${o.effectiveTotalTimeMin()}m)').join(' | ')}');
     }
+  });
+
+  test('walk_barriers min_m floor applies on WalkMatrix hit for 麗坪路->cuhk:fp, unrelated stays 1291m', () async {
+    final cc = ZoneService.kCuhkEntrances[1];
+    final fp = ZoneService.kCuhkEntrances[2];
+    final uni = ZoneService.kCuhkEntrances[0];
+    expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, fp.lat, fp.lng), 1015);
+    expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, cc.lat, cc.lng), 1838);
+    expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, uni.lat, uni.lng), 2294);
+
+    final lpFp = MtrGuideData.estimateHkWalk(
+      fromLat: 22.4162,
+      fromLng: 114.19966,
+      toLat: fp.lat,
+      toLng: fp.lng,
+    );
+    expect(lpFp.walkMeters, 2900);
+
+    final lpCc = MtrGuideData.estimateHkWalk(fromLat: 22.4162, fromLng: 114.19966, toLat: cc.lat, toLng: cc.lng);
+    final lpUni = MtrGuideData.estimateHkWalk(fromLat: 22.4162, fromLng: 114.19966, toLat: uni.lat, toLng: uni.lng);
+    expect(lpCc.walkMeters, 1838);
+    expect(lpUni.walkMeters, 2294);
+
+    final uniStop = TransitDatabase.instance.stops[TransitDatabase.instance.stopIdToIdx['UNI']!];
+    final uniCuhk = MtrGuideData.estimateHkWalk(
+      fromLat: uniStop.lat,
+      fromLng: uniStop.lng,
+      toLat: cuhk.lat,
+      toLng: cuhk.lng,
+    );
+    expect(uniCuhk.walkMeters, 1291);
+
+    final laCresta = _place('la_cresta', '尚珩 (麗坪路)', 22.4162, 114.19966);
+    final lcOpts = await RoutePlanner.planRoutes(
+      laCresta,
+      cuhk,
+      searchRadiusMeters: 1000,
+      departureTimeHk: DateTime(2026, 12, 4, 10, 11),
+      fetchLiveEta: false,
+    );
+    // ignore: avoid_print
+    print('LA_CRESTA_TOP3: ${lcOpts.take(3).map((o) => '${o.title}(${o.effectiveTotalTimeMin()}m, walk=${o.legs.where((l) => l.mode == TransportMode.walk).map((l) => l.durationMin).fold<int>(0, (a, b) => a + b)}m)').join(' | ')}');
   });
 }
