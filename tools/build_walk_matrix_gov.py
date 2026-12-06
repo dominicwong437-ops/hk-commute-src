@@ -150,19 +150,25 @@ def snap_point(
     comp_labels=None,
     comp_sizes: Counter | None = None,
     min_comp_size: int = 50,
+    snap_max_m: float = SNAP_MAX_M,
+    target_comp: int | None = None,
 ):
     if comp_labels is None or comp_sizes is None:
         d, idx = tree.query([lng * m_per_lng, lat * m_per_lat])
-        if d > SNAP_MAX_M:
+        if d > snap_max_m:
             return None, float(d)
         u, v, d_u, d_v = snap_meta[int(idx)]
         return (u, v, d_u, d_v), float(d)
-    dists, idxs = tree.query([lng * m_per_lng, lat * m_per_lat], k=20)
+    dists, idxs = tree.query([lng * m_per_lng, lat * m_per_lat], k=50)
     for d, idx in zip(dists, idxs):
-        if d > SNAP_MAX_M:
+        if d > snap_max_m:
             break
         u, v, d_u, d_v = snap_meta[int(idx)]
-        if comp_sizes[comp_labels[u]] >= min_comp_size:
+        c = comp_labels[u]
+        if target_comp is not None:
+            if c == target_comp:
+                return (u, v, d_u, d_v), float(d)
+        elif comp_sizes[c] >= min_comp_size:
             return (u, v, d_u, d_v), float(d)
     return None, float(dists[0])
 
@@ -192,7 +198,22 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
     print(f"Stops: total={len(stops)} unsnapped={unsnapped_stops} ({unsnapped_stops/len(stops)*100:.1f}%)")
 
     # Snap all places
-    place_snaps = [snap_point(p["lat"], p["lng"], tree, snap_meta, m_per_lat, m_per_lng, comp_labels, comp_sizes) for p in places]
+    largest_comp = comp_sizes.most_common(1)[0][0]
+    place_snaps = [
+        snap_point(
+            p["lat"],
+            p["lng"],
+            tree,
+            snap_meta,
+            m_per_lat,
+            m_per_lng,
+            comp_labels,
+            comp_sizes,
+            snap_max_m=120.0 if p.get("kind") == "cuhk" else SNAP_MAX_M,
+            target_comp=largest_comp if p.get("kind") == "cuhk" else None,
+        )
+        for p in places
+    ]
     unsnapped_places = sum(1 for sp, _ in place_snaps if sp is None)
     print(f"Places/origins: total={len(places)} unsnapped={unsnapped_places} ({unsnapped_places/len(places)*100:.1f}%)")
 

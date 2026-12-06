@@ -411,7 +411,7 @@ void main() {
       toLat: cuhk.lat,
       toLng: cuhk.lng,
     );
-    expect(uniCuhk.walkMeters, 1094);
+    expect(uniCuhk.walkMeters, 962);
 
     final laCresta = _place('la_cresta', '尚珩 (麗坪路)', 22.4162, 114.19966);
     final lcOpts = await RoutePlanner.planRoutes(
@@ -457,5 +457,26 @@ void main() {
     // ignore: avoid_print
     print('LP_TO_72A_CUHK walkMeters=${lpToKmb.walkMeters} min=${lpToKmb.minutes}');
     expect(lpToKmb.walkMeters, greaterThanOrEqualTo(2500));
+  });
+
+  test('C1: both-inside CUHK campus walks are capped at straight * 1.3 (49E03B954D8DA204 -> cuhk:uni < 1000m)', () {
+    final uni = ZoneService.kCuhkEntrances[0];
+    final ccStop = TransitDatabase.instance.stops.firstWhere(
+      (s) => s.stopId == '49E03B954D8DA204',
+    );
+    final est = MtrGuideData.estimateHkWalk(
+      fromLat: ccStop.lat,
+      fromLng: ccStop.lng,
+      toLat: uni.lat,
+      toLng: uni.lng,
+    );
+    expect(est.walkMeters, lessThan(1000));
+    final straight = TransitDatabase.distanceMeters(
+      ccStop.lat,
+      ccStop.lng,
+      uni.lat,
+      uni.lng,
+    );
+    expect(est.walkMeters, lessThanOrEqualTo((straight * 1.3).round() + 50));
   });
 }
