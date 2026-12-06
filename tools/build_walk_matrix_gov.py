@@ -199,8 +199,56 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
 
     # Snap all places
     largest_comp = comp_sizes.most_common(1)[0][0]
+    # Anchor node for cuhk:* multi-candidate snap: cuhk centroid (22.4196, 114.2068)
+    cuhk_anchor_sp, _ = snap_point(
+        22.4196, 114.2068, tree, snap_meta, m_per_lat, m_per_lng,
+        comp_labels, comp_sizes, snap_max_m=120.0, target_comp=largest_comp,
+    )
+    cuhk_anchor_dists = (
+        dijkstra(graph, directed=False, indices=cuhk_anchor_sp[0], limit=5000.0)
+        if cuhk_anchor_sp is not None else None
+    )
+
+    def snap_cuhk_best(lat: float, lng: float, pid: str):
+        orig_sp, orig_d = snap_point(
+            lat, lng, tree, snap_meta, m_per_lat, m_per_lng,
+            comp_labels, comp_sizes, snap_max_m=120.0, target_comp=largest_comp,
+        )
+        if orig_sp is None or cuhk_anchor_dists is None:
+            return orig_sp, orig_d
+        ou, ov, odu, odv = orig_sp
+        orig_score = orig_d + min(odu + cuhk_anchor_dists[ou], odv + cuhk_anchor_dists[ov])
+        qx, qy = lng * m_per_lng, lat * m_per_lat
+        idxs = tree.query_ball_point([qx, qy], 60.0)
+        best_score = orig_score
+        best_res = (orig_sp, orig_d)
+        seen_edges = set()
+        for idx in idxs:
+            u, v, d_u, d_v = snap_meta[int(idx)]
+            if comp_labels[u] != largest_comp:
+                continue
+            ek = (min(u, v), max(u, v))
+            if ek in seen_edges:
+                continue
+            seen_edges.add(ek)
+            px, py = tree.data[int(idx)]
+            d = math.hypot(px - qx, py - qy)
+            if d > 60.0:
+                continue
+            score = d + min(d_u + cuhk_anchor_dists[u], d_v + cuhk_anchor_dists[v])
+            if score < best_score:
+                best_score = score
+                best_res = ((u, v, d_u, d_v), float(d))
+        if orig_score - best_score >= 150.0:
+            print(f"CUHK_SNAP {pid}: orig=(d={orig_d:.1f},score={orig_score:.1f}) -> chosen=(d={best_res[1]:.1f},score={best_score:.1f})")
+            return best_res
+        print(f"CUHK_SNAP {pid}: kept orig=(d={orig_d:.1f},score={orig_score:.1f}), best_cand_score={best_score:.1f}")
+        return orig_sp, orig_d
+
     place_snaps = [
-        snap_point(
+        snap_cuhk_best(p["lat"], p["lng"], p["id"])
+        if p.get("kind") == "cuhk"
+        else snap_point(
             p["lat"],
             p["lng"],
             tree,
@@ -209,8 +257,6 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
             m_per_lng,
             comp_labels,
             comp_sizes,
-            snap_max_m=120.0 if p.get("kind") == "cuhk" else SNAP_MAX_M,
-            target_comp=largest_comp if p.get("kind") == "cuhk" else None,
         )
         for p in places
     ]

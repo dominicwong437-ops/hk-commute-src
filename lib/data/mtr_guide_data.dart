@@ -517,7 +517,8 @@ class MtrGuideData {
       if (bestGateMeters != null && bestGateMeters > streetMeters) {
         streetMeters = bestGateMeters;
       }
-    } else if (fromIn && toIn) {
+    } else if (ZoneService.instance.isStrictlyInsideCuhkCampus(fromLat, fromLng) &&
+        ZoneService.instance.isStrictlyInsideCuhkCampus(toLat, toLng)) {
       final cap = (straightM * 1.3).round();
       if (streetMeters > cap) {
         streetMeters = cap;

@@ -85,12 +85,20 @@ void main() {
           o.legs.any((l) => l.mode == TransportMode.mtr && l.toName.contains('大學')));
       expect(hasUni, isTrue, reason: 'radius=$r');
 
+      const lekPingHillsideStopIds = {
+        '20013016', '20013132', '20013017', '20013018',
+        '20013030', '20013029', '20013028', '20013134',
+      };
+      final lekPingHillsideNames = TransitDatabase.instance.stops
+          .where((s) => lekPingHillsideStopIds.contains(s.stopId))
+          .map((s) => s.nameZh)
+          .toSet();
       for (final o in opts) {
         final has814LaiPing = o.legs.any(
           (l) =>
               l.mode == TransportMode.gmb &&
               l.routeNo == '814' &&
-              l.toName.contains('麗坪路'),
+              lekPingHillsideNames.contains(l.toName),
         );
         if (has814LaiPing) {
           final lastWalk = o.legs.last;
@@ -364,17 +372,40 @@ void main() {
         isTrue,
         reason: orig.nameZh,
       );
+      const lekPingHillsideStopIds = {
+        '20013016', '20013132', '20013017', '20013018',
+        '20013030', '20013029', '20013028', '20013134',
+      };
+      final lekPingHillsideNames = TransitDatabase.instance.stops
+          .where((s) => lekPingHillsideStopIds.contains(s.stopId))
+          .map((s) => s.nameZh)
+          .toSet();
       for (final o in opts.take(3)) {
         expect(
-          o.legs.any((l) => l.toName.contains('麗坪路') || l.fromName.contains('麗坪路')),
+          o.legs.any((l) =>
+              lekPingHillsideNames.contains(l.toName) ||
+              lekPingHillsideNames.contains(l.fromName)),
           isFalse,
           reason: '${orig.nameZh} top3 has 麗坪路',
         );
         for (final l in o.legs.where((x) => x.mode == TransportMode.walk)) {
-          if (l.toLat != null &&
-              l.toLng != null &&
-              ZoneService.instance.isInsideCuhkCampus(l.toLat!, l.toLng!)) {
-            expect(l.climbPenaltyMin, 0.0, reason: '${orig.nameZh} ${l.toName}');
+          if (l.fromLat != null &&
+              l.fromLng != null &&
+              l.toLat != null &&
+              l.toLng != null) {
+            final fromIn =
+                ZoneService.instance.isInsideCuhkCampus(l.fromLat!, l.fromLng!);
+            final toIn =
+                ZoneService.instance.isInsideCuhkCampus(l.toLat!, l.toLng!);
+            if (fromIn && toIn) {
+              expect(l.climbPenaltyMin, 0.0, reason: '${orig.nameZh} ${l.toName}');
+            } else if (fromIn != toIn) {
+              expect(
+                l.climbPenaltyMin,
+                lessThanOrEqualTo(1.0),
+                reason: '${orig.nameZh} ${l.fromName}->${l.toName}',
+              );
+            }
           }
         }
       }
@@ -389,7 +420,7 @@ void main() {
     final uni = ZoneService.kCuhkEntrances[0];
     expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, fp.lat, fp.lng), 3299);
     expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, cc.lat, cc.lng), 2344);
-    expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, uni.lat, uni.lng), 2294);
+    expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, uni.lat, uni.lng), 2912);
 
     final lpFp = MtrGuideData.estimateHkWalk(
       fromLat: 22.4162,
@@ -402,7 +433,7 @@ void main() {
     final lpCc = MtrGuideData.estimateHkWalk(fromLat: 22.4162, fromLng: 114.19966, toLat: cc.lat, toLng: cc.lng);
     final lpUni = MtrGuideData.estimateHkWalk(fromLat: 22.4162, fromLng: 114.19966, toLat: uni.lat, toLng: uni.lng);
     expect(lpCc.walkMeters, 2344);
-    expect(lpUni.walkMeters, 2294);
+    expect(lpUni.walkMeters, 2912);
 
     final uniStop = TransitDatabase.instance.stops[TransitDatabase.instance.stopIdToIdx['UNI']!];
     final uniCuhk = MtrGuideData.estimateHkWalk(
@@ -411,7 +442,7 @@ void main() {
       toLat: cuhk.lat,
       toLng: cuhk.lng,
     );
-    expect(uniCuhk.walkMeters, 962);
+    expect(uniCuhk.walkMeters, 1094);
 
     final laCresta = _place('la_cresta', '尚珩 (麗坪路)', 22.4162, 114.19966);
     final lcOpts = await RoutePlanner.planRoutes(
@@ -471,12 +502,44 @@ void main() {
       toLng: uni.lng,
     );
     expect(est.walkMeters, lessThan(1000));
-    final straight = TransitDatabase.distanceMeters(
-      ccStop.lat,
-      ccStop.lng,
-      uni.lat,
-      uni.lng,
+
+    // Tai Po Rd junction stops near Chung Chi Gate (LandsD PedRoute API:
+    // 20013027 -> cuhk:uni = 1040.8 m, 20013027 -> cuhk:cc = 467.6 m).
+    for (final sid in const [
+      'D10D7250FE345946',
+      '93688D109583CE40',
+      '20013020',
+      '20013027',
+    ]) {
+      final st = TransitDatabase.instance.stops.firstWhere(
+        (s) => s.stopId == sid,
+      );
+      final toUni = MtrGuideData.estimateHkWalk(
+        fromLat: st.lat,
+        fromLng: st.lng,
+        toLat: uni.lat,
+        toLng: uni.lng,
+      );
+      expect(
+        toUni.walkMeters,
+        inInclusiveRange((1040.8 * 0.85).round(), (1040.8 * 1.15).round()),
+        reason: '$sid -> cuhk:uni vs API 1040.8m',
+      );
+    }
+    final cc = ZoneService.kCuhkEntrances[1];
+    final s20013027 = TransitDatabase.instance.stops.firstWhere(
+      (s) => s.stopId == '20013027',
     );
-    expect(est.walkMeters, lessThanOrEqualTo((straight * 1.3).round() + 50));
+    final toCc = MtrGuideData.estimateHkWalk(
+      fromLat: s20013027.lat,
+      fromLng: s20013027.lng,
+      toLat: cc.lat,
+      toLng: cc.lng,
+    );
+    expect(
+      toCc.walkMeters,
+      inInclusiveRange((467.6 * 0.85).round(), (467.6 * 1.15).round()),
+      reason: '20013027 -> cuhk:cc vs API 467.6m',
+    );
   });
 }

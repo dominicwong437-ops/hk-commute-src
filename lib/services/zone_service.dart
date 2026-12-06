@@ -207,6 +207,61 @@ class ZoneService {
   }
   Set<int> _busyCorridorOps = const {0, 1, 5};
   double _busyCorridorPeakMin = 3.0;
+  /// Returns true when ([lat], [lng]) is strictly inside a CUHK campus
+  /// outer-ring polygon AND at least [insetM] metres from any ring edge.
+  bool isStrictlyInsideCuhkCampus(
+    double lat,
+    double lng, {
+    double insetM = 50.0,
+  }) {
+    final polys = _cuhkCampusPolys;
+    if (polys.isEmpty) return false;
+    final cosLat = cos(lat * pi / 180.0);
+    const mPerLat = 111320.0;
+    final mPerLng = 111320.0 * cosLat;
+    final insetSq = insetM * insetM;
+
+    bool strictIn = false;
+    for (final poly in polys) {
+      final n = poly.length;
+      if (n < 3) continue;
+      bool inside = false;
+      int j = n - 1;
+      for (int i = 0; i < n; i++) {
+        final yi = poly[i].$1;
+        final xi = poly[i].$2;
+        final yj = poly[j].$1;
+        final xj = poly[j].$2;
+        if (((yi > lat) != (yj > lat)) &&
+            (lng <
+                (xj - xi) *
+                        (lat - yi) /
+                        ((yj - yi) == 0 ? 1e-18 : (yj - yi)) +
+                    xi)) {
+          inside = !inside;
+        }
+        j = i;
+      }
+      if (inside) strictIn = true;
+      for (int i = 0; i < n; i++) {
+        final a = poly[i];
+        final b = poly[(i + 1) % n];
+        final ax = (a.$2 - lng) * mPerLng;
+        final ay = (a.$1 - lat) * mPerLat;
+        final bx = (b.$2 - lng) * mPerLng;
+        final by = (b.$1 - lat) * mPerLat;
+        final dx = bx - ax;
+        final dy = by - ay;
+        final len2 = dx * dx + dy * dy;
+        final t = len2 == 0.0 ? 0.0 : (-(ax * dx + ay * dy) / len2).clamp(0.0, 1.0);
+        final px = ax + t * dx;
+        final py = ay + t * dy;
+        if (px * px + py * py < insetSq) return false;
+      }
+    }
+    return strictIn;
+  }
+
   double _busyCorridorOffPeakMin = 0.0;
   int _morningStartMin = 7 * 60;
   int _morningEndMin = 9 * 60;

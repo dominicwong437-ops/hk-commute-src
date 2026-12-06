@@ -93,12 +93,12 @@ void main() {
       toLat: s.lat,
       toLng: s.lng,
     );
-    expect(est.walkMeters, 512);
+    expect(est.walkMeters, 1706);
     // Tobler downhill speed factor (elev 42m -> 17m) scales 575/68 + 1.5s crossing wait to 9 min.
     final g575 = (ElevationService.instance.elevationAt(s.lat, s.lng)! -
             ElevationService.instance.elevationAt(22.4196, 114.2068)!) /
         TransitDatabase.distanceMeters(22.4196, 114.2068, s.lat, s.lng);
-    final expectedMin575 = (512 / (68.0 * MtrGuideData.toblerSpeedFactor(g575)) + 1.5).round();
+    final expectedMin575 = (1706 / (68.0 * MtrGuideData.toblerSpeedFactor(g575)) + 1.5).round();
     expect(est.minutes, expectedMin575);
   });
 
