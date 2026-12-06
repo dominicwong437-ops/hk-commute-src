@@ -647,6 +647,8 @@ class RoutePlanner {
       discountedAdultFare: opt.discountedAdultFare,
       discountDescription: opt.discountDescription,
       hasLiveEta: anyLive,
+      isHigherFareFallback: opt.isHigherFareFallback,
+      backtrackPenaltyMin: opt.backtrackPenaltyMin,
     );
   }
 
@@ -3194,15 +3196,18 @@ class RoutePlanner {
       seenSignatures.remove(k);
     }
 
+    final rawCandidates = (seenSignatures.isNotEmpty
+            ? seenSignatures.values
+            : fallbackSignatures.values)
+        .where((opt) => opt.legs.every((l) => modeAllowed(l.mode)))
+        .map((opt) {
+      final bt = computeBacktrackPenaltyMin(opt, db: db, dest: dest);
+      return bt > 0 ? opt.copyWith(backtrackPenaltyMin: bt) : opt;
+    }).toList();
+
     final filteredCandidates = filterPassThroughAndDominated(
       pruneRedundantTransfers(
-        excludeSteepWalkCandidates(
-          (seenSignatures.isNotEmpty
-                  ? seenSignatures.values
-                  : fallbackSignatures.values)
-              .where((opt) => opt.legs.every((l) => modeAllowed(l.mode)))
-              .toList(),
-        ),
+        excludeSteepWalkCandidates(rawCandidates),
       ),
       db: db,
       dest: dest,
@@ -3839,11 +3844,129 @@ class RoutePlanner {
     }
 
     return baseMin +
+        (r.backtrackPenaltyMin - r.backtrackPenaltyMin.round()) +
         walkExtra +
         waitExtra +
         midRouteGmbPenalty +
         transferPenalty +
         r.discountedAdultFare * kFareCostWeight;
+  }
+
+  /// A1: Computes backtracking and over-ride-then-walk-back penalty (in minutes).
+  /// - For each transit leg (A -> B) with target D (next transit boarding point
+  ///   for earlier legs, final [dest] for the last transit leg): if straight
+  ///   d(B, D) > d(A, D) + 150 m, adds (300 + 0.5 * extraM) / 60.0 min.
+  /// - Over-ride-then-walk-back: if the last transit leg vector (A -> B) and
+  ///   trailing walk vector (B -> D) have cos < -0.5 and trailing walk > 250 m,
+  ///   adds AppPrefs.scaleWalkMinutes(3) min.
+  static double computeBacktrackPenaltyMin(
+    RouteOption r, {
+    required TransitDatabase db,
+    required TransitPlace dest,
+  }) {
+    final transitIndices = <int>[];
+    for (int i = 0; i < r.legs.length; i++) {
+      if (r.legs[i].mode != TransportMode.walk) transitIndices.add(i);
+    }
+    if (transitIndices.isEmpty) return 0.0;
+
+    (double lat, double lng)? boardCoords(int legIdx) {
+      final leg = r.legs[legIdx];
+      if (leg.fromLat != null && leg.fromLng != null) {
+        return (leg.fromLat!, leg.fromLng!);
+      }
+      if (leg.stopIdx != null &&
+          leg.stopIdx! >= 0 &&
+          leg.stopIdx! < db.stops.length) {
+        final s = db.stops[leg.stopIdx!];
+        return (s.lat, s.lng);
+      }
+      if (leg.mtrFromSta != null) {
+        final idx = db.stopIdToIdx[leg.mtrFromSta!];
+        if (idx != null) return (db.stops[idx].lat, db.stops[idx].lng);
+      }
+      if (legIdx > 0) {
+        final prev = r.legs[legIdx - 1];
+        if (prev.toLat != null && prev.toLng != null) {
+          return (prev.toLat!, prev.toLng!);
+        }
+      }
+      return null;
+    }
+
+    (double lat, double lng)? alightCoords(int legIdx) {
+      final leg = r.legs[legIdx];
+      if (leg.toLat != null && leg.toLng != null) {
+        return (leg.toLat!, leg.toLng!);
+      }
+      if (leg.mtrToSta != null) {
+        final idx = db.stopIdToIdx[leg.mtrToSta!];
+        if (idx != null) return (db.stops[idx].lat, db.stops[idx].lng);
+      }
+      if (legIdx + 1 < r.legs.length) {
+        final next = r.legs[legIdx + 1];
+        if (next.fromLat != null && next.fromLng != null) {
+          return (next.fromLat!, next.fromLng!);
+        }
+      }
+      return null;
+    }
+
+    double penaltyMin = 0.0;
+    for (int t = 0; t < transitIndices.length; t++) {
+      final idx = transitIndices[t];
+      final a = boardCoords(idx);
+      final b = alightCoords(idx);
+      if (a == null || b == null) continue;
+
+      final (double dLat, double dLng) target;
+      if (t + 1 < transitIndices.length) {
+        final nextBoard = boardCoords(transitIndices[t + 1]);
+        target = nextBoard ?? (dest.lat, dest.lng);
+      } else {
+        target = (dest.lat, dest.lng);
+      }
+
+      final dAD = TransitDatabase.distanceMeters(
+          a.$1, a.$2, target.$1, target.$2);
+      final dBD = TransitDatabase.distanceMeters(
+          b.$1, b.$2, target.$1, target.$2);
+      final extra = dBD - dAD - 150.0;
+      if (extra > 0) {
+        penaltyMin += (300.0 + 0.5 * extra) / 60.0;
+      }
+    }
+
+    // Over-ride-then-walk-back on last transit leg + trailing walk leg.
+    final lastTransitIdx = transitIndices.last;
+    if (lastTransitIdx + 1 < r.legs.length &&
+        r.legs.last.mode == TransportMode.walk) {
+      final trailWalk = r.legs.last;
+      final walkM = trailWalk.walkMeters ?? 0;
+      if (walkM > 250) {
+        final a = boardCoords(lastTransitIdx);
+        final b = alightCoords(lastTransitIdx);
+        if (a != null && b != null) {
+          final dLat = trailWalk.toLat ?? dest.lat;
+          final dLng = trailWalk.toLng ?? dest.lng;
+          final cosLat = cos(b.$1 * pi / 180.0);
+          final v1x = (b.$2 - a.$2) * cosLat;
+          final v1y = b.$1 - a.$1;
+          final v2x = (dLng - b.$2) * cosLat;
+          final v2y = dLat - b.$1;
+          final n1 = sqrt(v1x * v1x + v1y * v1y);
+          final n2 = sqrt(v2x * v2x + v2y * v2y);
+          if (n1 > 1e-9 && n2 > 1e-9) {
+            final cosAngle = (v1x * v2x + v1y * v2y) / (n1 * n2);
+            if (cosAngle < -0.5) {
+              penaltyMin += AppPrefs.scaleWalkMinutes(3).toDouble();
+            }
+          }
+        }
+      }
+    }
+
+    return penaltyMin;
   }
 
   /// Merges/deduplicates planned [RouteOption]s that share the same transit leg

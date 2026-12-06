@@ -1563,6 +1563,7 @@ class RouteOption {
   final String? discountDescription;
   final bool hasLiveEta;
   final bool isHigherFareFallback;
+  final double backtrackPenaltyMin;
 
   const RouteOption({
     required this.id,
@@ -1574,7 +1575,21 @@ class RouteOption {
     this.discountDescription,
     this.hasLiveEta = false,
     this.isHigherFareFallback = false,
+    this.backtrackPenaltyMin = 0.0,
   });
+
+  RouteOption copyWith({double? backtrackPenaltyMin}) => RouteOption(
+        id: id,
+        title: title,
+        legs: legs,
+        totalTimeMin: totalTimeMin,
+        originalAdultFare: originalAdultFare,
+        discountedAdultFare: discountedAdultFare,
+        discountDescription: discountDescription,
+        hasLiveEta: hasLiveEta,
+        isHigherFareFallback: isHigherFareFallback,
+        backtrackPenaltyMin: backtrackPenaltyMin ?? this.backtrackPenaltyMin,
+      );
 
   int get transfers {
     final transitLegs = legs.where((l) => l.mode != TransportMode.walk).length;
@@ -1636,15 +1651,16 @@ class RouteOption {
   /// transit leg (indicated by `rideMin != null`), [totalTimeMin] already equals
   /// the full effective trip duration without double-counting.
   int effectiveTotalTimeMin({bool includeLiveWait = true}) {
+    final bt = backtrackPenaltyMin.round();
     for (final l in legs) {
       if (l.mode != TransportMode.walk) {
         if (l.rideMin != null) {
-          return totalTimeMin;
+          return totalTimeMin + bt;
         }
         break;
       }
     }
-    if (!includeLiveWait) return totalTimeMin;
-    return totalTimeMin + firstLegExtraWaitMin();
+    if (!includeLiveWait) return totalTimeMin + bt;
+    return totalTimeMin + firstLegExtraWaitMin() + bt;
   }
 }
