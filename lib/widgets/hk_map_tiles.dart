@@ -204,12 +204,57 @@ class HkMapTiles {
   }
 }
 
+/// Shared memory + disk tile cache for Lands Department CSDI basemap & label tiles.
+/// Terms: LandsD CSDI tiles require attribution (`© Map from Lands Department`).
+/// Persistent offline redistribution is not permitted; this cache is strictly
+/// bounded to 100 MB and 7-day TTL for in-app panning performance.
 final TileProvider _sharedTileProvider = _CachedNetworkTileProvider();
+
+@visibleForTesting
+_CachedNetworkTileProvider get debugSharedTileProvider =>
+    _sharedTileProvider as _CachedNetworkTileProvider;
 
 class _CachedNetworkTileProvider extends TileProvider {
   static const int _maxMemTiles = 256;
+  static const int defaultMaxDiskBytes = 100 * 1024 * 1024; // 100 MB
+  static const Duration defaultTileTtl = Duration(days: 7);
+
   final LinkedHashMap<String, Uint8List> _mem = LinkedHashMap();
   Directory? _cacheDir;
+  http.Client? _injectedClient;
+  Future<Directory> Function()? _dirProvider;
+  DateTime Function() _clock = DateTime.now;
+  int _maxDiskBytes = defaultMaxDiskBytes;
+  Duration _tileTtl = defaultTileTtl;
+
+  @visibleForTesting
+  void setTestOverrides({
+    http.Client? client,
+    Future<Directory> Function()? dirProvider,
+    DateTime Function()? clock,
+    int? maxDiskBytes,
+    Duration? tileTtl,
+  }) {
+    _injectedClient = client;
+    _dirProvider = dirProvider;
+    if (clock != null) _clock = clock;
+    if (maxDiskBytes != null) _maxDiskBytes = maxDiskBytes;
+    if (tileTtl != null) _tileTtl = tileTtl;
+  }
+
+  @visibleForTesting
+  void resetForTesting() {
+    _mem.clear();
+    _cacheDir = null;
+    _injectedClient = null;
+    _dirProvider = null;
+    _clock = DateTime.now;
+    _maxDiskBytes = defaultMaxDiskBytes;
+    _tileTtl = defaultTileTtl;
+  }
+
+  @visibleForTesting
+  void clearMemoryForTesting() => _mem.clear();
 
   @override
   ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
@@ -220,8 +265,10 @@ class _CachedNetworkTileProvider extends TileProvider {
   Future<Directory?> _dir() async {
     if (_cacheDir != null) return _cacheDir;
     try {
-      final tmp = await getTemporaryDirectory();
-      final d = Directory('${tmp.path}/map_tiles_v1');
+      final base = _dirProvider != null
+          ? await _dirProvider!()
+          : await getTemporaryDirectory();
+      final d = Directory('${base.path}/map_tiles_v1');
       if (!await d.exists()) await d.create(recursive: true);
       _cacheDir = d;
       return d;
@@ -245,28 +292,63 @@ class _CachedNetworkTileProvider extends TileProvider {
       final f = File('${d.path}/${_fileKey(url)}.png');
       if (await f.exists()) {
         try {
-          final bytes = await f.readAsBytes();
-          if (bytes.isNotEmpty) {
-            _putMem(url, bytes);
-            return bytes;
+          final stat = await f.stat();
+          if (_clock().difference(stat.modified) > _tileTtl) {
+            await f.delete();
+          } else {
+            final bytes = await f.readAsBytes();
+            if (bytes.isNotEmpty) {
+              _putMem(url, bytes);
+              return bytes;
+            }
           }
         } catch (_) {}
       }
     }
 
+    final client = _injectedClient ?? http.Client();
+    final ownClient = _injectedClient == null;
     try {
       final resp =
-          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 6));
+          await client.get(Uri.parse(url)).timeout(const Duration(seconds: 6));
       if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
         _putMem(url, resp.bodyBytes);
         if (d != null) {
           final f = File('${d.path}/${_fileKey(url)}.png');
-          f.writeAsBytes(resp.bodyBytes).ignore();
+          await f.writeAsBytes(resp.bodyBytes);
+          await _evictIfOverCap(d);
         }
         return resp.bodyBytes;
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (ownClient) client.close();
+    }
     return null;
+  }
+
+  Future<void> _evictIfOverCap(Directory d) async {
+    try {
+      final files = await d
+          .list()
+          .where((e) => e is File && e.path.endsWith('.png'))
+          .cast<File>()
+          .toList();
+      final entries = <(File file, FileStat stat)>[];
+      int total = 0;
+      for (final f in files) {
+        final st = await f.stat();
+        total += st.size;
+        entries.add((f, st));
+      }
+      if (total <= _maxDiskBytes) return;
+      entries.sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
+      for (final e in entries) {
+        if (total <= _maxDiskBytes) break;
+        total -= e.$2.size;
+        await e.$1.delete();
+      }
+    } catch (_) {}
   }
 
   void _putMem(String url, Uint8List bytes) {
