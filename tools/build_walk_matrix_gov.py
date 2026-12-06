@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Build assets/walk_matrix.bin from HK LandsD 3D Pedestrian Network GeoJSON.
+
+Data source: CSDI 3D Pedestrian Network (landsd_rcd_1637222018065_52265,
+metadata modified 2026-11-04). Reuses place/stop/candidate selection from
+tools/build_walk_matrix.py and replaces OSRM with 3D graph Dijkstra.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import pathlib
+import sys
+import time
+from collections import Counter
+
+import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components, dijkstra
+from scipy.spatial import cKDTree
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import build_walk_matrix as bwm  # noqa: E402
+
+DEFAULT_GEOJSON = pathlib.Path("/tmp/ped_net/PedestrianRoute.geojson")
+DEFAULT_OUT = bwm.DEFAULT_OUT
+SNAP_MAX_M = 60.0
+DENSIFY_STEP_M = 5.0
+DIJKSTRA_LIMIT_M = 10000.0
+
+
+def build_3d_graph(
+    geojson_path: pathlib.Path,
+    *,
+    exclude_access_time: bool = False,
+):
+    t0 = time.time()
+    gj = json.loads(geojson_path.read_text(encoding="utf-8"))
+    feats = gj["features"]
+
+    m_per_lat = 111320.0
+    m_per_lng = 111320.0 * math.cos(math.radians(22.35))
+
+    ft_counts: Counter[str] = Counter()
+    access_restricted = 0
+    one_way = 0
+
+    node_map: dict[tuple[int, int, int], int] = {}
+    nodes: list[tuple[float, float, float]] = []
+
+    def get_node(lat: float, lng: float, z: float) -> int:
+        gx = int(round(lat * m_per_lat / 0.5))
+        gy = int(round(lng * m_per_lng / 0.5))
+        gz = int(round(z / 1.0))
+        key = (gx, gy, gz)
+        idx = node_map.get(key)
+        if idx is None:
+            idx = len(nodes)
+            nodes.append((lat, lng, z))
+            node_map[key] = idx
+        return idx
+
+    rows: list[int] = []
+    cols: list[int] = []
+    weights: list[float] = []
+
+    # Densified snap points: (x_m, y_m, node_idx, dist_to_u, dist_to_v, u, v)
+    snap_xy: list[tuple[float, float]] = []
+    snap_meta: list[tuple[int, int, float, float]] = []
+
+    for f in feats:
+        props = f.get("properties") or {}
+        ft = str(props.get("FeatureType") or "Unknown")
+        ft_counts[ft] += 1
+        has_at = props.get("AccessTimeID") is not None
+        if has_at:
+            access_restricted += 1
+        if str(props.get("Direction") or "") not in ("Both Ways", "", "None"):
+            one_way += 1
+        if exclude_access_time and has_at:
+            continue
+
+        g = f.get("geometry") or {}
+        if g.get("type") != "LineString":
+            continue
+        coords = g.get("coordinates") or []
+        if len(coords) < 2:
+            continue
+
+        c0, c1 = coords[0], coords[-1]
+        z0 = float(c0[2]) if len(c0) > 2 and c0[2] is not None else 0.0
+        z1 = float(c1[2]) if len(c1) > 2 and c1[2] is not None else 0.0
+        u = get_node(float(c0[1]), float(c0[0]), z0)
+        v = get_node(float(c1[1]), float(c1[0]), z1)
+
+        seg_lens: list[float] = []
+        total_len = 0.0
+        for i in range(len(coords) - 1):
+            a, b = coords[i], coords[i + 1]
+            za = float(a[2]) if len(a) > 2 and a[2] is not None else 0.0
+            zb = float(b[2]) if len(b) > 2 and b[2] is not None else 0.0
+            dx = (float(b[0]) - float(a[0])) * m_per_lng
+            dy = (float(b[1]) - float(a[1])) * m_per_lat
+            dz = zb - za
+            sl = math.sqrt(dx * dx + dy * dy + dz * dz)
+            seg_lens.append(sl)
+            total_len += sl
+
+        if u != v and total_len > 0:
+            rows.extend([u, v])
+            cols.extend([v, u])
+            weights.extend([total_len, total_len])
+
+        # Densify polyline every <= DENSIFY_STEP_M for edge-projection snapping
+        cum = 0.0
+        for i, sl in enumerate(seg_lens):
+            a, b = coords[i], coords[i + 1]
+            n_sub = max(1, int(math.ceil(sl / DENSIFY_STEP_M)))
+            for k in range(n_sub + (1 if i == len(seg_lens) - 1 else 0)):
+                t = k / n_sub
+                lng = float(a[0]) + t * (float(b[0]) - float(a[0]))
+                lat = float(a[1]) + t * (float(b[1]) - float(a[1]))
+                d_u = cum + t * sl
+                d_v = max(0.0, total_len - d_u)
+                snap_xy.append((lng * m_per_lng, lat * m_per_lat))
+                snap_meta.append((u, v, d_u, d_v))
+            cum += sl
+
+    graph = csr_matrix((weights, (rows, cols)), shape=(len(nodes), len(nodes)))
+    tree = cKDTree(np.asarray(snap_xy, dtype=np.float64))
+    print(
+        f"Graph: nodes={len(nodes)} edges={len(rows)//2} snap_pts={len(snap_xy)} "
+        f"access_restricted={access_restricted} one_way={one_way} build_s={time.time()-t0:.1f}"
+    )
+    print("Top FeatureTypes:", ft_counts.most_common(12))
+    _, comp_labels = connected_components(graph, directed=False, return_labels=True)
+    comp_sizes = Counter(comp_labels)
+    return graph, tree, snap_meta, m_per_lat, m_per_lng, comp_labels, comp_sizes
+
+
+def snap_point(
+    lat: float,
+    lng: float,
+    tree,
+    snap_meta,
+    m_per_lat: float,
+    m_per_lng: float,
+    comp_labels=None,
+    comp_sizes: Counter | None = None,
+    min_comp_size: int = 50,
+):
+    if comp_labels is None or comp_sizes is None:
+        d, idx = tree.query([lng * m_per_lng, lat * m_per_lat])
+        if d > SNAP_MAX_M:
+            return None, float(d)
+        u, v, d_u, d_v = snap_meta[int(idx)]
+        return (u, v, d_u, d_v), float(d)
+    dists, idxs = tree.query([lng * m_per_lng, lat * m_per_lat], k=20)
+    for d, idx in zip(dists, idxs):
+        if d > SNAP_MAX_M:
+            break
+        u, v, d_u, d_v = snap_meta[int(idx)]
+        if comp_sizes[comp_labels[u]] >= min_comp_size:
+            return (u, v, d_u, d_v), float(d)
+    return None, float(dists[0])
+
+
+def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_path: pathlib.Path | None = None) -> None:
+    graph, tree, snap_meta, m_per_lat, m_per_lng, comp_labels, comp_sizes = build_3d_graph(geojson_path)
+
+    places = bwm.load_places(bwm.DEFAULT_PLACES)
+    wide_ids = bwm.find_wide_access_place_ids(places, bwm.load_wide_access_zh(bwm.DEFAULT_WIDE_ACCESS))
+    stops = bwm.load_stops_and_exits(bwm.DEFAULT_DB, bwm.DEFAULT_EXITS)
+    places = [*places, *bwm.load_station_origins(bwm.DEFAULT_DB, bwm.DEFAULT_EXITS), *bwm.load_cuhk_origins()]
+    grid = bwm.build_stop_grid(stops)
+
+    place_candidates = [
+        bwm.candidates_for_origin(
+            p,
+            stops,
+            grid,
+            limit=None if p["id"] in wide_ids else bwm.MAX_CANDIDATES_PER_PLACE,
+        )
+        for p in places
+    ]
+
+    # Snap all stops
+    stop_snaps = [snap_point(s["lat"], s["lng"], tree, snap_meta, m_per_lat, m_per_lng, comp_labels, comp_sizes) for s in stops]
+    unsnapped_stops = sum(1 for sp, _ in stop_snaps if sp is None)
+    print(f"Stops: total={len(stops)} unsnapped={unsnapped_stops} ({unsnapped_stops/len(stops)*100:.1f}%)")
+
+    # Snap all places
+    place_snaps = [snap_point(p["lat"], p["lng"], tree, snap_meta, m_per_lat, m_per_lng, comp_labels, comp_sizes) for p in places]
+    unsnapped_places = sum(1 for sp, _ in place_snaps if sp is None)
+    print(f"Places/origins: total={len(places)} unsnapped={unsnapped_places} ({unsnapped_places/len(places)*100:.1f}%)")
+
+    far_mtr = [(p["id"], round(d, 1)) for p, (_, d) in zip(places, place_snaps) if p["id"].startswith("mtr:") and d > 40.0]
+    print(f"MTR stations with snap > 40m ({len(far_mtr)}): {far_mtr[:15]}")
+
+    stops_out = [s["id"] for s in stops]
+    places_out: dict[str, list[list[int]]] = {}
+    t_q = time.time()
+    total_pairs = 0
+
+    for p, cands, (p_snap, p_d) in zip(places, place_candidates, place_snaps):
+        if p_snap is None or not cands:
+            continue
+        pu, pv, p_du, p_dv = p_snap
+        # Run Dijkstra from pu (and pv if different)
+        dist_u = dijkstra(graph, directed=False, indices=pu, limit=DIJKSTRA_LIMIT_M)
+        dist_v = dijkstra(graph, directed=False, indices=pv, limit=DIJKSTRA_LIMIT_M) if pv != pu else dist_u
+
+        kept: list[list[int]] = []
+        for s_idx, straight_m in cands:
+            s_snap, s_d = stop_snaps[s_idx]
+            if s_snap is None:
+                continue
+            su, sv, s_du, s_dv = s_snap
+            # Best path across (pu/pv) -> (su/sv)
+            best = min(
+                p_du + dist_u[su] + s_du,
+                p_du + dist_u[sv] + s_dv,
+                p_dv + dist_v[su] + s_du,
+                p_dv + dist_v[sv] + s_dv,
+            )
+            if math.isinf(best):
+                continue
+            road_m = best + p_d + s_d
+            if bwm.is_station_origin(p) and road_m > bwm.STATION_ORIGIN_MAX_ROAD_M:
+                continue
+            if p.get("kind") == "cuhk" and road_m > bwm.CUHK_ORIGIN_MAX_ROAD_M:
+                continue
+            kept.append([s_idx, max(1, int(round(road_m)))])
+        if kept:
+            places_out[p["id"]] = kept
+            total_pairs += len(kept)
+
+    print(f"Dijkstra+filter done in {time.time()-t_q:.1f}s: places_out={len(places_out)} gov_pairs={total_pairs}")
+    fallback_pairs = 0
+    if merge_old_path is not None and merge_old_path.exists():
+        import gzip
+        old_m = json.loads(gzip.decompress(merge_old_path.read_bytes()).decode("utf-8"))
+        old_stops = old_m["stops"]
+        stop_id_to_idx = {sid: idx for idx, sid in enumerate(stops_out)}
+        for pid, old_list in old_m["places"].items():
+            existing = {s_idx: d for s_idx, d in places_out.get(pid, [])}
+            added = 0
+            for old_s_idx, old_d in old_list:
+                sid = old_stops[old_s_idx]
+                new_s_idx = stop_id_to_idx.get(sid)
+                if new_s_idx is None:
+                    continue
+                if new_s_idx not in existing:
+                    existing[new_s_idx] = int(old_d)
+                    fallback_pairs += 1
+                    added += 1
+            if added > 0:
+                places_out[pid] = sorted([[s_idx, d] for s_idx, d in existing.items()])
+        print(f"Merged old fallback: gov_pairs={total_pairs}, fallback_pairs={fallback_pairs}, total={total_pairs + fallback_pairs}")
+        pathlib.Path("/tmp/walk_matrix_merge_report.json").write_text(
+            json.dumps({"gov_pairs": total_pairs, "fallback_pairs": fallback_pairs, "total_pairs": total_pairs + fallback_pairs}),
+            encoding="utf-8",
+        )
+
+    payload = {
+        "v": 1,
+        "osm": "2026-11-04-landsd-3d",
+        "stops": stops_out,
+        "places": places_out,
+    }
+    out_bytes = bwm.encode_walk_matrix_bytes(payload)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(out_bytes)
+    print(f"Wrote {out_path} ({len(out_bytes)} bytes / {len(out_bytes)/1024:.1f} KB)")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build walk_matrix.bin from LandsD 3D Pedestrian Network.")
+    parser.add_argument("--geojson", type=pathlib.Path, default=DEFAULT_GEOJSON)
+    parser.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
+    parser.add_argument("--merge-old", type=pathlib.Path, default=None)
+    args = parser.parse_args()
+    build_matrix(args.geojson, args.out, merge_old_path=args.merge_old)
+
+
+if __name__ == "__main__":
+    main()

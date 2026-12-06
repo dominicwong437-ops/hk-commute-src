@@ -387,8 +387,8 @@ void main() {
     final cc = ZoneService.kCuhkEntrances[1];
     final fp = ZoneService.kCuhkEntrances[2];
     final uni = ZoneService.kCuhkEntrances[0];
-    expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, fp.lat, fp.lng), 1015);
-    expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, cc.lat, cc.lng), 1838);
+    expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, fp.lat, fp.lng), 3299);
+    expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, cc.lat, cc.lng), 2344);
     expect(WalkMatrix.instance.realWalkMeters(22.4162, 114.19966, uni.lat, uni.lng), 2294);
 
     final lpFp = MtrGuideData.estimateHkWalk(
@@ -397,11 +397,11 @@ void main() {
       toLat: fp.lat,
       toLng: fp.lng,
     );
-    expect(lpFp.walkMeters, 2900);
+    expect(lpFp.walkMeters, 3299);
 
     final lpCc = MtrGuideData.estimateHkWalk(fromLat: 22.4162, fromLng: 114.19966, toLat: cc.lat, toLng: cc.lng);
     final lpUni = MtrGuideData.estimateHkWalk(fromLat: 22.4162, fromLng: 114.19966, toLat: uni.lat, toLng: uni.lng);
-    expect(lpCc.walkMeters, 1838);
+    expect(lpCc.walkMeters, 2344);
     expect(lpUni.walkMeters, 2294);
 
     final uniStop = TransitDatabase.instance.stops[TransitDatabase.instance.stopIdToIdx['UNI']!];
@@ -411,7 +411,7 @@ void main() {
       toLat: cuhk.lat,
       toLng: cuhk.lng,
     );
-    expect(uniCuhk.walkMeters, 1291);
+    expect(uniCuhk.walkMeters, 1094);
 
     final laCresta = _place('la_cresta', '尚珩 (麗坪路)', 22.4162, 114.19966);
     final lcOpts = await RoutePlanner.planRoutes(

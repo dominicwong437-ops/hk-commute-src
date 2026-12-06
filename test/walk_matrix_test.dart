@@ -84,8 +84,8 @@ void main() {
     final s = TransitDatabase.instance.stops[sIdx];
     final fwd = WalkMatrix.instance.realWalkMeters(22.4196, 114.2068, s.lat, s.lng);
     final rev = WalkMatrix.instance.realWalkMeters(s.lat, s.lng, 22.4196, 114.2068);
-    expect(fwd, 575);
-    expect(rev, 575);
+    expect(fwd, 1706);
+    expect(rev, 1706);
 
     final est = MtrGuideData.estimateHkWalk(
       fromLat: 22.4196,
@@ -93,12 +93,12 @@ void main() {
       toLat: s.lat,
       toLng: s.lng,
     );
-    expect(est.walkMeters, 575);
+    expect(est.walkMeters, 1706);
     // Tobler downhill speed factor (elev 42m -> 17m) scales 575/68 + 1.5s crossing wait to 9 min.
     final g575 = (ElevationService.instance.elevationAt(s.lat, s.lng)! -
             ElevationService.instance.elevationAt(22.4196, 114.2068)!) /
         TransitDatabase.distanceMeters(22.4196, 114.2068, s.lat, s.lng);
-    final expectedMin575 = (575 / (68.0 * MtrGuideData.toblerSpeedFactor(g575)) + 1.5).round();
+    final expectedMin575 = (1706 / (68.0 * MtrGuideData.toblerSpeedFactor(g575)) + 1.5).round();
     expect(est.minutes, expectedMin575);
   });
 
