@@ -114,15 +114,15 @@ void main() {
 
     // INSIDE: University station, Chung Chi gate, Four-Pillars, 72A stop, hole point
     final kmb72a = db.stops.firstWhere((s) => s.stopId == 'BA62013252AC96B5');
-    final insideCases = <(String, double, double, bool)>[
-      ('University station', 22.413194, 114.209925, true),
-      ('Chung Chi gate', 22.413069, 114.208729, true),
-      ('Four-Pillars', 22.418028, 114.202952, true),
-      ('72A stop BA62013252AC96B5', kmb72a.lat, kmb72a.lng, true),
-      ('Hole point (22.4235,114.2030)', 22.4235, 114.2030, false),
+    final insideCases = <(String, double, double)>[
+      ('University station', 22.413194, 114.209925),
+      ('Chung Chi gate', 22.413069, 114.208729),
+      ('Four-Pillars', 22.418028, 114.202952),
+      ('72A stop BA62013252AC96B5', kmb72a.lat, kmb72a.lng),
+      ('Hole point (22.4235,114.2030)', 22.4235, 114.2030),
     ];
 
-    for (final (label, lat, lng, requireStrict) in insideCases) {
+    for (final (label, lat, lng) in insideCases) {
       final d = _minDistToRingsM(polys, lat, lng);
       final strictIn = strictInPolygon(lat, lng);
       final withinBuf = !strictIn && d <= 30.0;
