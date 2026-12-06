@@ -1766,10 +1766,6 @@ class RoutePlanner {
     for (final om in origMtrs) {
       for (final dm in destMtrs) {
         if (om.$1 == dm.$1) continue;
-        // Skip trivial MTR trip if total walk to/from stations exceeds direct walk
-        if (straightDist < 900 && (om.$2 + dm.$2) >= straightDist * 0.95) {
-          continue;
-        }
         final mtrPath = _findMtrPath(db, om.$1, dm.$1, depTime: depTime);
         if (mtrPath == null) continue;
 
@@ -3205,12 +3201,14 @@ class RoutePlanner {
       return bt > 0 ? opt.copyWith(backtrackPenaltyMin: bt) : opt;
     }).toList();
 
-    final filteredCandidates = filterPassThroughAndDominated(
-      pruneRedundantTransfers(
-        excludeSteepWalkCandidates(rawCandidates),
+    final filteredCandidates = filterShortTripTransitOptions(
+      filterPassThroughAndDominated(
+        pruneRedundantTransfers(
+          excludeSteepWalkCandidates(rawCandidates),
+        ),
+        db: db,
+        dest: dest,
       ),
-      db: db,
-      dest: dest,
     );
     int finalWalkMinutes(RouteOption r) {
       if (r.legs.isEmpty || r.legs.last.mode != TransportMode.walk) return 0;
@@ -3967,6 +3965,42 @@ class RoutePlanner {
     }
 
     return penaltyMin;
+  }
+
+  /// A2: Short-trip filter. When a pure-walk option (`id == 'walk-direct'`)
+  /// exists with duration <= 10 min (already scaled by walk speed), drops
+  /// transit options unless `transitTotal <= pureWalkMin - 4` AND
+  /// `transitWalkMeters <= 0.6 * pureWalkMeters`. Keeps `walk-direct` present.
+  static List<RouteOption> filterShortTripTransitOptions(
+    List<RouteOption> options,
+  ) {
+    RouteOption? pureWalk;
+    for (final o in options) {
+      if (o.id == 'walk-direct' ||
+          o.legs.every((l) => l.mode == TransportMode.walk)) {
+        pureWalk = o;
+        break;
+      }
+    }
+    if (pureWalk == null) return options;
+    final pureMin = pureWalk.effectiveTotalTimeMin();
+    if (pureMin > 10) return options;
+    final pureWalkM = pureWalk.legs
+        .where((l) => l.mode == TransportMode.walk)
+        .fold<int>(0, (s, l) => s + (l.walkMeters ?? 0));
+
+    return options.where((o) {
+      if (identical(o, pureWalk) ||
+          o.id == 'walk-direct' ||
+          o.legs.every((l) => l.mode == TransportMode.walk)) {
+        return true;
+      }
+      final transitMin = o.effectiveTotalTimeMin();
+      final transitWalkM = o.legs
+          .where((l) => l.mode == TransportMode.walk)
+          .fold<int>(0, (s, l) => s + (l.walkMeters ?? 0));
+      return transitMin <= pureMin - 4 && transitWalkM <= pureWalkM * 0.6;
+    }).toList();
   }
 
   /// Merges/deduplicates planned [RouteOption]s that share the same transit leg

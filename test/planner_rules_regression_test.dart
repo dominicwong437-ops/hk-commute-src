@@ -132,4 +132,102 @@ void main() {
       expect(pen, greaterThanOrEqualTo(3.0));
     });
   });
+
+  group('A2 short-trip filter', () {
+    test('keeps pure-walk <=10m and drops transit not saving >=4m or walk >0.6x', () {
+      final pureWalk = RouteOption(
+        id: 'walk-direct',
+        title: '直接步行前往（免費）',
+        legs: [
+          RouteLeg(
+            mode: TransportMode.walk,
+            routeNo: '步行',
+            routeDisplay: '步行',
+            fromName: 'A',
+            toName: 'B',
+            stopsCount: 0,
+            durationMin: 9,
+            adultFare: 0,
+            note: '',
+            walkMin: 9,
+            walkMeters: 600,
+          ),
+        ],
+        totalTimeMin: 9,
+        originalAdultFare: 0,
+        discountedAdultFare: 0,
+      );
+      final slowTransit = RouteOption(
+        id: 'bus-slow',
+        title: '九巴 1',
+        legs: [
+          RouteLeg(
+            mode: TransportMode.walk,
+            routeNo: '步行',
+            routeDisplay: '步行',
+            fromName: 'A',
+            toName: 'S1',
+            stopsCount: 0,
+            durationMin: 3,
+            adultFare: 0,
+            note: '',
+            walkMin: 3,
+            walkMeters: 200,
+          ),
+          RouteLeg(
+            mode: TransportMode.kmb,
+            routeNo: '1',
+            routeDisplay: '1',
+            fromName: 'S1',
+            toName: 'S2',
+            stopsCount: 1,
+            durationMin: 5,
+            adultFare: 5.0,
+            note: '',
+          ),
+        ],
+        totalTimeMin: 8, // only 1m faster than 9m walk -> drop
+        originalAdultFare: 5.0,
+        discountedAdultFare: 5.0,
+      );
+      final fastLowWalkTransit = RouteOption(
+        id: 'bus-fast',
+        title: '專線小巴 2',
+        legs: [
+          RouteLeg(
+            mode: TransportMode.walk,
+            routeNo: '步行',
+            routeDisplay: '步行',
+            fromName: 'A',
+            toName: 'S1',
+            stopsCount: 0,
+            durationMin: 2,
+            adultFare: 0,
+            note: '',
+            walkMin: 2,
+            walkMeters: 150, // <= 0.6 * 600 = 360
+          ),
+          RouteLeg(
+            mode: TransportMode.gmb,
+            routeNo: '2',
+            routeDisplay: '2',
+            fromName: 'S1',
+            toName: 'S2',
+            stopsCount: 1,
+            durationMin: 3,
+            adultFare: 4.0,
+            note: '',
+          ),
+        ],
+        totalTimeMin: 5, // <= 9 - 4 = 5 -> keep
+        originalAdultFare: 4.0,
+        discountedAdultFare: 4.0,
+      );
+
+      final filtered = RoutePlanner.filterShortTripTransitOptions(
+        [pureWalk, slowTransit, fastLowWalkTransit],
+      );
+      expect(filtered.map((o) => o.id).toList(), ['walk-direct', 'bus-fast']);
+    });
+  });
 }
