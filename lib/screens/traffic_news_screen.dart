@@ -9,26 +9,30 @@ class TrafficNewsTab extends StatefulWidget {
 
   final bool isVisible;
   final VoidCallback? onFetchTriggered;
+  final ValueChanged<bool>? onLoadingChanged;
 
   const TrafficNewsTab({
     super.key,
     this.isVisible = true,
     this.onFetchTriggered,
+    this.onLoadingChanged,
   });
 
   @override
-  State<TrafficNewsTab> createState() => _TrafficNewsTabState();
+  State<TrafficNewsTab> createState() => TrafficNewsTabState();
 }
 
-class _TrafficNewsTabState extends State<TrafficNewsTab>
+class TrafficNewsTabState extends State<TrafficNewsTab>
     with WidgetsBindingObserver {
   TrafficNewsFetchResult? _result;
   bool _loading = false;
+  bool get isLoading => _loading;
   bool _isAppResumed = true;
-  bool _sortBySeverity = false;
   Timer? _autoRefreshTimer;
   final TextEditingController _filterCtrl = TextEditingController();
   final Set<String> _expandedNewsIds = {};
+
+  Future<void> refresh() => _fetchNews(forceRefresh: true);
 
   void _startAutoRefresh() {
     _autoRefreshTimer?.cancel();
@@ -92,6 +96,7 @@ class _TrafficNewsTabState extends State<TrafficNewsTab>
     if (_loading || !widget.isVisible || !_isAppResumed) return;
     widget.onFetchTriggered?.call();
     setState(() => _loading = true);
+    widget.onLoadingChanged?.call(true);
     final res = await TrafficNewsService.fetchSpecialTrafficNews(
       forceRefresh: forceRefresh,
     );
@@ -100,6 +105,7 @@ class _TrafficNewsTabState extends State<TrafficNewsTab>
       _result = res;
       _loading = false;
     });
+    widget.onLoadingChanged?.call(false);
   }
 
   (Color bg, Color fg) _statusColors(AppPaletteTokens t, String code) {
@@ -131,10 +137,6 @@ class _TrafficNewsTabState extends State<TrafficNewsTab>
                 item.engText.toLowerCase().contains(q))
             .toList();
 
-    if (_sortBySeverity) {
-      filtered.sort((a, b) => a.statusCode.compareTo(b.statusCode));
-    }
-
     final updatedLabel = _result != null
         ? '更新於 ${_result!.fetchedAtHk.hour.toString().padLeft(2, "0")}:${_result!.fetchedAtHk.minute.toString().padLeft(2, "0")}'
         : null;
@@ -143,57 +145,6 @@ class _TrafficNewsTabState extends State<TrafficNewsTab>
       color: t.canvas,
       child: Column(
         children: [
-          Container(
-            decoration: BoxDecoration(
-              color: t.surface,
-              border: Border(
-                bottom: BorderSide(color: t.border, width: 1),
-              ),
-            ),
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '消息',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      color: t.ink,
-                    ),
-                  ),
-                ),
-                InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: _loading ? null : () => _fetchNews(forceRefresh: true),
-                  child: Container(
-                    height: 40,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: t.surface,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: t.borderStrong, width: 1),
-                    ),
-                    alignment: Alignment.center,
-                    child: _loading
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(
-                            '更新',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: t.ink,
-                            ),
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () => _fetchNews(forceRefresh: true),
@@ -212,61 +163,13 @@ class _TrafficNewsTabState extends State<TrafficNewsTab>
                     onRefresh: () => _fetchNews(forceRefresh: true),
                   ),
                   const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '運輸署特別交通消息（${baseList.length} 則）',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: t.muted,
-                          ),
-                        ),
-                      ),
-                      PopupMenuButton<bool>(
-                        initialValue: _sortBySeverity,
-                        onSelected: (v) =>
-                            setState(() => _sortBySeverity = v),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem<bool>(
-                            value: false,
-                            child: Text('最近優先'),
-                          ),
-                          PopupMenuItem<bool>(
-                            value: true,
-                            child: Text('重要優先'),
-                          ),
-                        ],
-                        child: Container(
-                          height: 32,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: BoxDecoration(
-                            color: t.surface,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: t.borderStrong, width: 1),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _sortBySeverity ? '重要優先' : '最近優先',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: t.ink,
-                                ),
-                              ),
-                              const SizedBox(width: 2),
-                              Icon(
-                                Icons.expand_more,
-                                size: 16,
-                                color: t.ink,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                  Text(
+                    '運輸署特別交通消息（${baseList.length} 則）',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: t.muted,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   TextField(

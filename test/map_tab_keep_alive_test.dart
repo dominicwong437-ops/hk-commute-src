@@ -589,4 +589,21 @@ void main() {
     expect(find.textContaining('成人八達通拍卡後'), findsOneWidget);
     expect(find.textContaining('拍八達通即減車費 · 只適用於指定入閘站'), findsOneWidget);
   });
+
+  testWidgets('Item H2: TrafficNewsTab omits 消息 heading and sort dropdown while keeping count', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: TrafficNewsTab(isVisible: true),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('消息'), findsNothing);
+    expect(find.text('最近優先'), findsNothing);
+    expect(find.text('重要優先'), findsNothing);
+    expect(find.textContaining('運輸署特別交通消息（'), findsOneWidget);
+  });
 }

@@ -27,10 +27,13 @@ class _TransitHomePageState extends State<TransitHomePage>
   final PlannerController _ctrl = PlannerController();
   final ScrollController _plannerScrollCtrl = ScrollController();
   final GlobalKey _routeListKey = GlobalKey();
+  final GlobalKey<TrafficNewsTabState> _newsTabKey =
+      GlobalKey<TrafficNewsTabState>();
 
   int _currentTab = 0; // 0: 規劃, 1: 路線, 2: 地圖, 3: 消息
   int _mapInitialSubTab = 0; // 0: 附近車站, 1: 特惠站
   bool _showBackToTop = false;
+  bool _newsLoading = false;
   bool? _lastFocusedOrigin;
 
   @override
@@ -392,7 +395,15 @@ class _TransitHomePageState extends State<TransitHomePage>
               )
             : const SizedBox.shrink(),
         _newsTabMounted
-            ? TrafficNewsTab(isVisible: _currentTab == 3)
+            ? TrafficNewsTab(
+                key: _newsTabKey,
+                isVisible: _currentTab == 3,
+                onLoadingChanged: (v) {
+                  if (mounted && _newsLoading != v) {
+                    setState(() => _newsLoading = v);
+                  }
+                },
+              )
             : const SizedBox.shrink(),
       ],
     );
@@ -500,6 +511,20 @@ class _TransitHomePageState extends State<TransitHomePage>
             },
           ),
           const SizedBox(width: 2),
+          if (_currentTab == 3)
+            IconButton(
+              tooltip: '更新',
+              icon: _newsLoading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(Icons.refresh, size: 22, color: tokens.ink),
+              onPressed: _newsLoading
+                  ? null
+                  : () => _newsTabKey.currentState?.refresh(),
+            ),
           IconButton(
             tooltip: '顯示及設定（字體：${prefs.fontSize.label}）',
             icon: Icon(Icons.tune, size: 22, color: tokens.ink),
