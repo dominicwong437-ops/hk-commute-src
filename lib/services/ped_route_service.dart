@@ -11,37 +11,50 @@ import 'package:path_provider/path_provider.dart';
 /// Lazily fetches pedestrian street-network geometry from Lands Department
 /// PedRoute NAServer (`mapapi.hkmapservice.gov.hk/PedRoute/NAServer/route/solve`,
 /// travelMode 3, returnZ, outSR 4326) for displayed walk legs.
-/// Attribution: 地政總署 三維行人路網 (Lands Department).
+///
+/// Attribution & Terms: DATA.GOV.HK / Lands Department CSDI Open Data requires
+/// attribution (`地政總署 三維行人路網`, displayed in Settings -> 關於 / 資料來源
+/// and map attribution badge `© Map from Lands Department`). Specific PedRoute
+/// NAServer rate-limit / caching terms are not published in the repo; we keep
+/// requests lazy, serialized (1 at a time), bounded to 200 cached pairs, and
+/// negatively cache failures for 10 minutes.
 class PedRouteService {
   PedRouteService._();
   static final PedRouteService instance = PedRouteService._();
 
   static const int maxCacheEntries = 200;
   static const Duration requestTimeout = Duration(seconds: 3);
+  static const Duration negativeCacheTtl = Duration(minutes: 10);
   static const String _endpoint =
       'https://mapapi.hkmapservice.gov.hk/PedRoute/NAServer/route/solve';
 
   final LinkedHashMap<String, List<LatLng>> _memCache = LinkedHashMap();
+  final Map<String, DateTime> _negCache = {};
   Future<void> _serialQueue = Future<void>.value();
   http.Client? _injectedClient;
   Future<Directory> Function()? _dirProvider;
+  DateTime Function() _clock = DateTime.now;
   bool _diskLoaded = false;
 
   @visibleForTesting
   void setTestOverrides({
     http.Client? client,
     Future<Directory> Function()? dirProvider,
+    DateTime Function()? clock,
   }) {
     _injectedClient = client;
     _dirProvider = dirProvider;
+    if (clock != null) _clock = clock;
   }
 
   @visibleForTesting
   void resetForTesting() {
     _memCache.clear();
+    _negCache.clear();
     _serialQueue = Future<void>.value();
     _injectedClient = null;
     _dirProvider = null;
+    _clock = DateTime.now;
     _diskLoaded = false;
   }
 
@@ -69,6 +82,14 @@ class PedRouteService {
       return memHit;
     }
 
+    final negAt = _negCache[key];
+    if (negAt != null) {
+      if (_clock().difference(negAt) < negativeCacheTtl) {
+        return null;
+      }
+      _negCache.remove(key);
+    }
+
     await _ensureDiskLoaded();
     final diskHit = _memCache.remove(key);
     if (diskHit != null) {
@@ -88,11 +109,15 @@ class PedRouteService {
           shownMeters: shownMeters,
         );
         if (pts != null && pts.length >= 2) {
+          _negCache.remove(key);
           _putCache(key, pts);
           unawaited(_persistDiskCache());
+        } else {
+          _negCache[key] = _clock();
         }
         completer.complete(pts);
       } catch (_) {
+        _negCache[key] = _clock();
         completer.complete(null);
       }
     });

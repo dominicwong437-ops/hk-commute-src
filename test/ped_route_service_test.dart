@@ -130,4 +130,60 @@ void main() {
       }
     }
   });
+
+  test('negative cache skips retries within 10 min and retries after expiry',
+      () async {
+    final tmpDir = await Directory.systemTemp.createTemp('ped_route_neg_');
+    var now = DateTime(2026, 12, 6, 12, 0, 0);
+    int calls = 0;
+    try {
+      final client = MockClient((_) async {
+        calls++;
+        if (calls == 1) return http.Response('fail', 503);
+        return http.Response(_samplePedRouteJson, 200);
+      });
+
+      PedRouteService.instance.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+        clock: () => now,
+      );
+
+      final first = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+      );
+      expect(first, isNull);
+      expect(calls, 1);
+
+      // Within 10 min: returns null without hitting HTTP.
+      now = now.add(const Duration(minutes: 9));
+      final second = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+      );
+      expect(second, isNull);
+      expect(calls, 1);
+
+      // After 10 min: retries and succeeds.
+      now = now.add(const Duration(minutes: 2));
+      final third = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+      );
+      expect(third, isNotNull);
+      expect(calls, 2);
+    } finally {
+      PedRouteService.instance.resetForTesting();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    }
+  });
 }
