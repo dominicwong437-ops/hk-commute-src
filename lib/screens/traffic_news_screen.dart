@@ -53,7 +53,9 @@ class TrafficNewsTabState extends State<TrafficNewsTab>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (widget.isVisible && _isAppResumed) {
-      _fetchNews(forceRefresh: false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fetchNews(forceRefresh: false);
+      });
       _startAutoRefresh();
     }
   }
