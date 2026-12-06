@@ -950,7 +950,10 @@ class _RouteSearchTabState extends State<RouteSearchTab> {
       }
     }
     if (bestIdx == null || bestDist > 2000) return (null, null);
-    final walkMin = (bestDist / 75).clamp(1, 30).round();
+    final walkMin =
+        (bestDist / (75 * AppPrefs.instance.walkSpeedMultiplier))
+            .clamp(1, 30)
+            .round();
     return (bestIdx, walkMin);
   }
 

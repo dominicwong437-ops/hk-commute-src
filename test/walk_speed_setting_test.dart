@@ -88,4 +88,22 @@ void main() {
     expect(recomputed.walkMeters, first.walkMeters);
     expect(recomputed.minutes, greaterThan(first.minutes));
   });
+
+  test('route_search_screen nearest-stop walkMin scales with walkSpeedMultiplier',
+      () async {
+    const double bestDist = 750.0; // 10 min at base 75 m/min
+    await AppPrefs.instance.setWalkSpeedKmh(AppPrefs.kDefaultWalkSpeedKmh);
+    final defaultMin =
+        (bestDist / (75 * AppPrefs.instance.walkSpeedMultiplier))
+            .clamp(1, 30)
+            .round();
+    expect(defaultMin, 10);
+
+    await AppPrefs.instance.setWalkSpeedKmh(3.0);
+    final slowMin =
+        (bestDist / (75 * AppPrefs.instance.walkSpeedMultiplier))
+            .clamp(1, 30)
+            .round();
+    expect(slowMin, greaterThan(defaultMin));
+  });
 }

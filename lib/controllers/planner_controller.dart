@@ -50,8 +50,25 @@ class PlannerController extends ChangeNotifier {
 
   bool get useCurrentLocationFlag => _useCurrentLocationFlag;
 
+  double _lastWalkSpeedKmh = AppPrefs.instance.walkSpeedKmh;
+
   PlannerController() {
     _applyCachedSnapshot();
+    AppPrefs.instance.addListener(_onPrefsChanged);
+  }
+
+  void _onPrefsChanged() {
+    final current = AppPrefs.instance.walkSpeedKmh;
+    if ((current - _lastWalkSpeedKmh).abs() > 1e-6) {
+      _lastWalkSpeedKmh = current;
+      if (dbReady &&
+          !isPlanning &&
+          origin != null &&
+          dest != null &&
+          routes.isNotEmpty) {
+        planRoutes();
+      }
+    }
   }
 
   void _applyCachedSnapshot() {
@@ -126,6 +143,7 @@ class PlannerController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    AppPrefs.instance.removeListener(_onPrefsChanged);
     _initTimeoutTimer?.cancel();
     super.dispose();
   }
