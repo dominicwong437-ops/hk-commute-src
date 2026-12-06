@@ -541,5 +541,26 @@ void main() {
       inInclusiveRange((467.6 * 0.85).round(), (467.6 * 1.15).round()),
       reason: '20013027 -> cuhk:cc vs API 467.6m',
     );
+
+    final uniStop = TransitDatabase.instance.stops.firstWhere(
+      (x) => x.stopId == 'UNI',
+    );
+    final uniSt = TransitDatabase.distanceMeters(
+      uniStop.lat,
+      uniStop.lng,
+      uni.lat,
+      uni.lng,
+    );
+    final uniEst = MtrGuideData.estimateHkWalk(
+      fromLat: uniStop.lat,
+      fromLng: uniStop.lng,
+      toLat: uni.lat,
+      toLng: uni.lng,
+    );
+    expect(
+      uniEst.walkMeters,
+      lessThanOrEqualTo((uniSt * 1.8 + 100).round()),
+      reason: 'UNI -> cuhk_uni',
+    );
   });
 }

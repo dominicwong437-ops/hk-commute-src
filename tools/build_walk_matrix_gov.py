@@ -299,6 +299,8 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
                 continue
             if p.get("kind") == "cuhk" and road_m > bwm.CUHK_ORIGIN_MAX_ROAD_M:
                 continue
+            if p.get("kind") == "cuhk" and stops[s_idx].get("mtr_station") is not None and road_m > straight_m * 1.5 + 100.0:
+                continue
             kept.append([s_idx, max(1, int(round(road_m)))])
         if kept:
             places_out[p["id"]] = kept
