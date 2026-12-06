@@ -162,7 +162,7 @@ void main() {
 
     // <=600m does not trigger unverifiedWalkFactor
     final shortEst = MtrGuideData.estimateHkWalk(
-      fromLat: 22.4160,
+      fromLat: 22.4185,
       fromLng: 114.2050,
       toLat: cuhk.lat,
       toLng: cuhk.lng,
@@ -422,6 +422,40 @@ void main() {
       fetchLiveEta: false,
     );
     // ignore: avoid_print
-    print('LA_CRESTA_TOP3: ${lcOpts.take(3).map((o) => '${o.title}(${o.effectiveTotalTimeMin()}m, walk=${o.legs.where((l) => l.mode == TransportMode.walk).map((l) => l.durationMin).fold<int>(0, (a, b) => a + b)}m)').join(' | ')}');
+    print('LA_CRESTA_TOP3: ${lcOpts.take(3).map((o) => '${o.title}(${o.effectiveTotalTimeMin()}m, walks=${o.legs.where((l) => l.mode == TransportMode.walk).map((l) => '${l.walkMeters}m/${l.durationMin}m').join('+')})').join(' | ')}');
+    for (final o in lcOpts.take(3)) {
+      for (int i = 0; i + 1 < o.legs.length; i++) {
+        final l = o.legs[i];
+        final next = o.legs[i + 1];
+        if (l.mode == TransportMode.walk &&
+            next.mode != TransportMode.walk &&
+            l.fromLat != null &&
+            l.fromLng != null &&
+            l.toLat != null &&
+            l.toLng != null) {
+          final fromIn = ZoneService.instance.isInsideCuhkCampus(l.fromLat!, l.fromLng!);
+          final toIn = ZoneService.instance.isInsideCuhkCampus(l.toLat!, l.toLng!);
+          expect(fromIn == false && toIn == true, isFalse, reason: '${o.title} boards inside campus after outside walk');
+        }
+      }
+    }
+
+    // F2 polygon checks: 20013016 and its 2 nearest stops + FOT outside; 3 entrances + 72A stop inside.
+    for (final outId in ['20013016', '20013132', '20013017', 'FOT']) {
+      final st = TransitDatabase.instance.stops[TransitDatabase.instance.stopIdToIdx[outId]!];
+      expect(ZoneService.instance.isInsideCuhkCampus(st.lat, st.lng), isFalse, reason: '$outId must be outside');
+    }
+    final kmbCuhk = TransitDatabase.instance.stops[TransitDatabase.instance.stopIdToIdx['BA62013252AC96B5']!];
+    expect(ZoneService.instance.isInsideCuhkCampus(kmbCuhk.lat, kmbCuhk.lng), isTrue);
+
+    final lpToKmb = MtrGuideData.estimateHkWalk(
+      fromLat: 22.4162,
+      fromLng: 114.19966,
+      toLat: kmbCuhk.lat,
+      toLng: kmbCuhk.lng,
+    );
+    // ignore: avoid_print
+    print('LP_TO_72A_CUHK walkMeters=${lpToKmb.walkMeters} min=${lpToKmb.minutes}');
+    expect(lpToKmb.walkMeters, greaterThanOrEqualTo(2500));
   });
 }

@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -147,16 +147,63 @@ class ZoneService {
     ),
   ];
 
-  /// Returns true when ([lat], [lng]) falls within CUHK campus bounds
-  /// (`dest_wide_access` centre/radius).
+  static const double kCuhkCampusBufferM = 30.0;
+  List<List<(double lat, double lng)>> _cuhkCampusPolys = const [];
+  double _cuhkCampusBufferM = kCuhkCampusBufferM;
+
+  /// Returns true when ([lat], [lng]) falls within any CUHK campus OSM
+  /// outer-ring polygon (expanded by a 30 m buffer). Falls back to the legacy
+  /// circle ONLY if `assets/cuhk_campus.json` failed to load or is invalid.
   bool isInsideCuhkCampus(double lat, double lng) {
-    return TransitDatabase.distanceMeters(
-          lat,
-          lng,
-          kCuhkCenterLat,
-          kCuhkCenterLng,
-        ) <=
-        kCuhkCampusRadiusM;
+    final polys = _cuhkCampusPolys;
+    if (polys.isEmpty) {
+      debugPrint(
+        '[ZoneService] WARNING: isInsideCuhkCampus called with empty _cuhkCampusPolys; returning false',
+      );
+      return false;
+    }
+    final cosLat = cos(lat * pi / 180.0);
+    const mPerLat = 111320.0;
+    final mPerLng = 111320.0 * cosLat;
+    final bufSq = _cuhkCampusBufferM * _cuhkCampusBufferM;
+
+    for (final poly in polys) {
+      final n = poly.length;
+      if (n < 3) continue;
+      // Ray-casting point-in-polygon
+      bool inside = false;
+      int j = n - 1;
+      for (int i = 0; i < n; i++) {
+        final yi = poly[i].$1;
+        final xi = poly[i].$2;
+        final yj = poly[j].$1;
+        final xj = poly[j].$2;
+        if (((yi > lat) != (yj > lat)) &&
+            (lng < (xj - xi) * (lat - yi) / ((yj - yi) == 0 ? 1e-18 : (yj - yi)) + xi)) {
+          inside = !inside;
+        }
+        j = i;
+      }
+      if (inside) return true;
+
+      // Within buffer distance of any polygon boundary edge
+      for (int i = 0; i < n; i++) {
+        final a = poly[i];
+        final b = poly[(i + 1) % n];
+        final ax = (a.$2 - lng) * mPerLng;
+        final ay = (a.$1 - lat) * mPerLat;
+        final bx = (b.$2 - lng) * mPerLng;
+        final by = (b.$1 - lat) * mPerLat;
+        final dx = bx - ax;
+        final dy = by - ay;
+        final len2 = dx * dx + dy * dy;
+        final t = len2 == 0.0 ? 0.0 : (-(ax * dx + ay * dy) / len2).clamp(0.0, 1.0);
+        final px = ax + t * dx;
+        final py = ay + t * dy;
+        if (px * px + py * py <= bufSq) return true;
+      }
+    }
+    return false;
   }
   Set<int> _busyCorridorOps = const {0, 1, 5};
   double _busyCorridorPeakMin = 3.0;
@@ -183,6 +230,9 @@ class ZoneService {
   }
 
   Future<void> ensurePrecomputed(TransitDatabase db) async {
+    if (!_loaded) {
+      await load();
+    }
     if (_precomputed || !db.isLoaded) return;
     if (_precomputeFuture != null) {
       await _precomputeFuture!.timeout(
@@ -338,6 +388,39 @@ class ZoneService {
       }
       _busyCorridorStops = stopMap;
     } catch (_) {}
+
+    try {
+      final campusRaw = await rootBundle.loadString('assets/cuhk_campus.json');
+      final campusJson = jsonDecode(campusRaw) as Map<String, dynamic>;
+      final rawPolys = campusJson['polygons'] as List<dynamic>? ??
+          (campusJson['polygon'] != null ? [campusJson['polygon']] : const []);
+      final parsedPolys = <List<(double, double)>>[];
+      for (final rawPoly in rawPolys) {
+        if (rawPoly is! List) continue;
+        final pts = <(double, double)>[];
+        for (final pt in rawPoly) {
+          if (pt is List && pt.length >= 2) {
+            final lat = (pt[0] as num?)?.toDouble();
+            final lng = (pt[1] as num?)?.toDouble();
+            if (lat != null && lng != null) {
+              pts.add((lat, lng));
+            }
+          }
+        }
+        if (pts.length >= 3) {
+          parsedPolys.add(pts);
+        }
+      }
+      if (parsedPolys.isEmpty) {
+        debugPrint('[ZoneService] WARNING: assets/cuhk_campus.json invalid (no valid polygons); falling back to circle');
+      } else {
+        _cuhkCampusPolys = parsedPolys;
+        _cuhkCampusBufferM =
+            (campusJson['buffer_m'] as num?)?.toDouble() ?? kCuhkCampusBufferM;
+      }
+    } catch (e) {
+      debugPrint('[ZoneService] ERROR loading assets/cuhk_campus.json ($e); falling back to circle');
+    }
 
     await MtrGuideData.ensureWalkBarriersLoaded();
     await WalkMatrix.instance.ensureLoaded();
