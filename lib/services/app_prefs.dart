@@ -334,6 +334,16 @@ class AppPrefs extends ChangeNotifier {
   double get walkSpeedKmh => _walkSpeedKmh;
   double get walkSpeedMultiplier => _walkSpeedKmh / kDefaultWalkSpeedKmh;
 
+  /// Scales a base walking duration (minutes, calibrated at [kDefaultWalkSpeedKmh])
+  /// by the user's walking speed multiplier. Returns 0 if [baseMinutes] <= 0;
+  /// otherwise clamps to at least 1 minute. Wait times must NOT use this helper.
+  static int scaleWalkMinutes(int baseMinutes, {double? multiplier}) {
+    if (baseMinutes <= 0) return 0;
+    final m = multiplier ?? instance.walkSpeedMultiplier;
+    if ((m - 1.0).abs() < 1e-6) return baseMinutes;
+    return (baseMinutes / m).round().clamp(1, 999);
+  }
+
   TransitPlace? _homePlace;
   TransitPlace? get homePlace => _homePlace;
 

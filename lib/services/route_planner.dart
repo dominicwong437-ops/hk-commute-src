@@ -54,7 +54,8 @@ class RoutePlanner {
   /// Realistic Hong Kong walking minutes (crowded sidewalks + crossings + detour)
   static int _quickWalkMinutes(double straightMeters) {
     final streetM = straightMeters * 1.28;
-    return max(1, (streetM / 55.0 + (streetM >= 120 ? 1.0 : 0.4)).ceil());
+    final base = max(1, (streetM / 55.0 + (streetM >= 120 ? 1.0 : 0.4)).ceil());
+    return AppPrefs.scaleWalkMinutes(base);
   }
 
   static int _segmentRideMinutes(
@@ -810,12 +811,16 @@ class RoutePlanner {
             !edge.isWalkTransfer &&
             curLine != edge.line) {
           // Walk time between platforms + realistic ~3 min train wait penalty
-          transferPenalty =
-              MtrGuideData.lookupInterchange(stationCode, curLine, edge.line)
-                      .walkMinutes +
-                  3;
+          transferPenalty = AppPrefs.scaleWalkMinutes(
+                MtrGuideData.lookupInterchange(stationCode, curLine, edge.line)
+                    .walkMinutes,
+              ) +
+              3;
         }
-        final nextCost = cost + edge.costMin + transferPenalty;
+        final edgeCost = edge.isWalkTransfer
+            ? AppPrefs.scaleWalkMinutes(edge.costMin)
+            : edge.costMin;
+        final nextCost = cost + edgeCost + transferPenalty;
         final nextKey = '${edge.toIdx}|$nextLine';
 
         if (nextCost < (bestCost[nextKey] ?? (1 << 30)) && nextCost < goalBest) {
@@ -950,6 +955,7 @@ class RoutePlanner {
         final nextWaitMin = isBetweenTrains
             ? _estimateMtrWaitMinutes(refTime, line: rawSegments[sIdx + 1].line)
             : 0;
+        final walkMin = AppPrefs.scaleWalkMinutes(seg.durMin);
         const tunnelExtra = '港鐵站內長行人隧道，不另收費';
         legs.add(RouteLeg(
           mode: TransportMode.walk,
@@ -958,16 +964,16 @@ class RoutePlanner {
           fromName: '${fromS.nameZh}站',
           toName: '${toS.nameZh}站',
           stopsCount: 0,
-          durationMin: seg.durMin + nextWaitMin,
+          durationMin: walkMin + nextWaitMin,
           adultFare: 0.0,
           note: isBetweenTrains
               ? formatTransferNote(
-                  walkMin: seg.durMin,
+                  walkMin: walkMin,
                   walkDetailExtra: tunnelExtra,
                 )
-              : '港鐵站內長行人隧道（步行約 ${seg.durMin} 分鐘，不另收費）',
+              : '港鐵站內長行人隧道（步行約 $walkMin 分鐘，不另收費）',
           isTransferLeg: isBetweenTrains,
-          walkMin: seg.durMin,
+          walkMin: walkMin,
           walkDetailExtra: tunnelExtra,
           estimatedWaitMin: isBetweenTrains ? nextWaitMin : null,
           headwayHint: isBetweenTrains ? '港鐵班次' : null,
@@ -1028,6 +1034,7 @@ class RoutePlanner {
         final nextLine = rawSegments[sIdx + 1].line;
         final guide =
             MtrGuideData.lookupInterchange(toS.stopId, seg.line, nextLine);
+        final walkMin = AppPrefs.scaleWalkMinutes(guide.walkMinutes);
         final nextWaitMin = _estimateMtrWaitMinutes(refTime, line: nextLine);
         final xferExtra = guide.isCrossPlatform ? '同層對面月台' : '港鐵站內轉乘';
         legs.add(RouteLeg(
@@ -1038,14 +1045,14 @@ class RoutePlanner {
           toName:
               '${toS.nameZh}站（${TransitDatabase.mtrLineNames[nextLine] ?? nextLine}）',
           stopsCount: 0,
-          durationMin: guide.walkMinutes + nextWaitMin,
+          durationMin: walkMin + nextWaitMin,
           adultFare: 0.0,
           note: formatTransferNote(
-            walkMin: guide.walkMinutes,
+            walkMin: walkMin,
             walkDetailExtra: xferExtra,
           ),
           isTransferLeg: true,
-          walkMin: guide.walkMinutes,
+          walkMin: walkMin,
           walkDetailExtra: xferExtra,
           estimatedWaitMin: nextWaitMin,
           headwayHint: '港鐵班次',
