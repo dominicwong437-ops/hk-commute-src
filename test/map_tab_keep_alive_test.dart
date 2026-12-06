@@ -522,8 +522,8 @@ void main() {
     final handleFinder = find.byKey(const Key('map_panel_handle'));
     final gpsFinder = find.byIcon(Icons.my_location);
 
-    // Initial state: half (50% of 600 = 300).
-    expect(tester.getSize(panelFinder).height, closeTo(300.0, 2.0));
+    // Initial state: half (50% of screen height 600 = 300, ±1 px).
+    expect(tester.getSize(panelFinder).height, closeTo(0.5 * 600.0, 1.0));
     final gpsYHalf = tester.getCenter(gpsFinder).dy;
     final panelTopHalf = tester.getTopLeft(panelFinder).dy;
     expect(gpsYHalf, lessThan(panelTopHalf));

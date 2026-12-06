@@ -66,4 +66,26 @@ void main() {
     await AppPrefs.instance.ensureLoaded();
     expect(AppPrefs.instance.walkSpeedKmh, 5.2);
   });
+
+  test('changing walkSpeedKmh recomputes walk minutes immediately (no stale cache)',
+      () async {
+    await AppPrefs.instance.setWalkSpeedKmh(AppPrefs.kDefaultWalkSpeedKmh);
+    final first = MtrGuideData.estimateHkWalk(
+      fromLat: 22.3000,
+      fromLng: 114.1700,
+      toLat: 22.3060,
+      toLng: 114.1700,
+    );
+
+    await AppPrefs.instance.setWalkSpeedKmh(3.0);
+    final recomputed = MtrGuideData.estimateHkWalk(
+      fromLat: 22.3000,
+      fromLng: 114.1700,
+      toLat: 22.3060,
+      toLng: 114.1700,
+    );
+
+    expect(recomputed.walkMeters, first.walkMeters);
+    expect(recomputed.minutes, greaterThan(first.minutes));
+  });
 }
