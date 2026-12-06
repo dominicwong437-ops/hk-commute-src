@@ -459,7 +459,7 @@ void main() {
     );
     await tester.pump();
     final mapCtrl2 = tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
-    mapCtrl2.move(LatLng(multiStop.lat, multiStop.lng), 18.0);
+    mapCtrl2.move(LatLng(multiStop.lat - 0.0003, multiStop.lng), 18.0);
     await tester.pump(const Duration(milliseconds: 250));
 
     expect(
@@ -522,8 +522,8 @@ void main() {
     final handleFinder = find.byKey(const Key('map_panel_handle'));
     final gpsFinder = find.byIcon(Icons.my_location);
 
-    // Initial state: half (~45% of 600 = 270).
-    expect(tester.getSize(panelFinder).height, closeTo(270.0, 2.0));
+    // Initial state: half (50% of 600 = 300).
+    expect(tester.getSize(panelFinder).height, closeTo(300.0, 2.0));
     final gpsYHalf = tester.getCenter(gpsFinder).dy;
     final panelTopHalf = tester.getTopLeft(panelFinder).dy;
     expect(gpsYHalf, lessThan(panelTopHalf));
@@ -538,7 +538,7 @@ void main() {
     // Tap handle again: toggles collapsed -> half.
     await tester.tap(handleFinder);
     await tester.pumpAndSettle();
-    expect(tester.getSize(panelFinder).height, closeTo(270.0, 2.0));
+    expect(tester.getSize(panelFinder).height, closeTo(300.0, 2.0));
 
     // Drag handle up strongly -> snaps to full (~90% of 600 = 540).
     await tester.fling(handleFinder, const Offset(0, -300), 1200);
