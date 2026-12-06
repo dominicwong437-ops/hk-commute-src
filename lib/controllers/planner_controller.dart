@@ -201,8 +201,7 @@ class PlannerController extends ChangeNotifier {
 
   String formatDepartureLabel() {
     if (customDepartureHk == null) {
-      final now = TransitDatabase.nowHongKong();
-      return '現在出發 (${now.hour.toString().padLeft(2, "0")}:${now.minute.toString().padLeft(2, "0")})';
+      return '現在出發';
     }
     final dt = customDepartureHk!;
     const days = ['日', '一', '二', '三', '四', '五', '六', '日'];

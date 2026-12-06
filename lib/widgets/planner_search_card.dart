@@ -739,31 +739,6 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                   },
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _compactDropdownPill<PaymentMethod>(
-                  context,
-                  value: controller.paymentMethod,
-                  items: PaymentMethod.values
-                      .map((p) => DropdownMenuItem(
-                            value: p,
-                            child: Text(
-                              p.shortLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: tokens.ink,
-                              ),
-                            ),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) controller.setPaymentMethod(v);
-                  },
-                ),
-              ),
             ],
           ),
 
