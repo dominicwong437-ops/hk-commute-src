@@ -230,4 +230,110 @@ void main() {
       expect(filtered.map((o) => o.id).toList(), ['walk-direct', 'bus-fast']);
     });
   });
+
+  group('A3 minimum transfer buffer', () {
+    test('minTransferBufferMin clamps 0.15 * headway to [2, 5]', () {
+      expect(RoutePlanner.minTransferBufferMin(5), 2);
+      expect(RoutePlanner.minTransferBufferMin(20), 3);
+      expect(RoutePlanner.minTransferBufferMin(60), 5);
+      expect(
+        RoutePlanner.isTransferSlackFeasible(
+          slackMin: 4,
+          walkMin: 3,
+          nextHeadwayMin: 20, // needs 3 + 3 = 6
+        ),
+        isFalse,
+      );
+      expect(
+        RoutePlanner.isTransferSlackFeasible(
+          slackMin: 6,
+          walkMin: 3,
+          nextHeadwayMin: 20,
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('Real-query regressions', () {
+    test('5 real queries produce sane non-empty options without regressions',
+        () async {
+      final db = TransitDatabase.instance;
+      final dep = DateTime(2026, 12, 6, 8, 50);
+
+      // 1. 74A/73A 麗坪路 (Tai Po Market -> 麗坪路)
+      final tpo = db.getStopPlaceById('TAP')!;
+      const laiPing = TransitPlace(
+        id: 'lp_test',
+        nameZh: '麗坪路',
+        nameEn: 'Lai Ping Rd',
+        subtitle: '',
+        lat: 22.41045,
+        lng: 114.21007,
+        category: PlaceCategory.landmark,
+      );
+      final q1 = await RoutePlanner.planRoutes(tpo, laiPing, departureTimeHk: dep);
+      expect(q1, isNotEmpty);
+
+      // 2. 火炭站 -> 中大 (CUHK)
+      final fot = db.getStopPlaceById('FOT')!;
+      const cuhk = TransitPlace(
+        id: 'cuhk:uni',
+        nameZh: '香港中文大學 (大學站)',
+        nameEn: 'CUHK (University Station)',
+        subtitle: '',
+        lat: 22.4137,
+        lng: 114.2102,
+        category: PlaceCategory.landmark,
+      );
+      final q2 = await RoutePlanner.planRoutes(fot, cuhk, departureTimeHk: dep);
+      expect(q2, isNotEmpty);
+      expect(q2.first.legs.any((l) => l.mode == TransportMode.mtr), isTrue);
+
+      // 3. 屯門 -> 中環 (港鐵 only)
+      final tum = db.getStopPlaceById('TUM')!;
+      final cen = db.getStopPlaceById('CEN')!;
+      final q3 = await RoutePlanner.planRoutes(
+        tum,
+        cen,
+        departureTimeHk: dep,
+        enabledModes: const {TransportMode.mtr},
+      );
+      expect(q3, isNotEmpty);
+      expect(
+        q3.first.legs.every(
+            (l) => l.mode == TransportMode.mtr || l.mode == TransportMode.walk),
+        isTrue,
+      );
+
+      // 4. 葵芳 -> 觀塘
+      final kwf = db.getStopPlaceById('KWF')!;
+      final kwt = db.getStopPlaceById('KWT')!;
+      final q4 = await RoutePlanner.planRoutes(kwf, kwt, departureTimeHk: dep);
+      expect(q4, isNotEmpty);
+
+      // 5. 荃景花園二期 -> 穗禾苑商場
+      const tsuenKing = TransitPlace(
+        id: 'osm_way_176355915',
+        nameZh: '荃景花園',
+        nameEn: 'Tsuen King Garden',
+        subtitle: '',
+        lat: 22.3782,
+        lng: 114.10995,
+        category: PlaceCategory.landmark,
+      );
+      const suiWo = TransitPlace(
+        id: 'osm_way_290097243',
+        nameZh: '穗禾苑商場',
+        nameEn: 'Sui Wo Court Shopping Centre',
+        subtitle: '',
+        lat: 22.39208,
+        lng: 114.19423,
+        category: PlaceCategory.landmark,
+      );
+      final q5 =
+          await RoutePlanner.planRoutes(tsuenKing, suiWo, departureTimeHk: dep);
+      expect(q5, isNotEmpty);
+    });
+  });
 }

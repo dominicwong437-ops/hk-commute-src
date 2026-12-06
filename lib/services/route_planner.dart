@@ -259,6 +259,33 @@ class RoutePlanner {
     return halfHeadway.clamp(3, 12);
   }
 
+  /// A3: Minimum transfer buffer `clamp(0.15 * nextHeadway, 2, 5)` minutes.
+  static int minTransferBufferMin(int? nextHeadwayMin) {
+    final hw = nextHeadwayMin ?? 10;
+    return (0.15 * hw).round().clamp(2, 5);
+  }
+
+  /// A3: Transfer is feasible only if `slackMin >= walkMin + minTransferBufferMin(nextHeadwayMin)`.
+  static bool isTransferSlackFeasible({
+    required int slackMin,
+    required int walkMin,
+    int? nextHeadwayMin,
+  }) {
+    return slackMin >= walkMin + minTransferBufferMin(nextHeadwayMin);
+  }
+
+  static int? _nextHeadwayMinutes(
+    DbRoute r,
+    DateTime hkTime,
+    Set<String> holidays,
+  ) {
+    final realInterval = r.realHeadwayInterval(hkTime, holidays);
+    if (realInterval != null) return realInterval.headwayMin;
+    final headwayStr = r.estimatedHeadway(hkTime);
+    final m = RegExp(r'\d+').firstMatch(headwayStr);
+    return m != null ? int.tryParse(m.group(0)!) : null;
+  }
+
   /// Realistic MTR platform waiting time (line- and time-of-day-aware).
   static int _estimateMtrWaitMinutes(DateTime hkTime, {String? line}) {
     final code = line?.toUpperCase();
@@ -2658,13 +2685,23 @@ class RoutePlanner {
                   depTime.add(Duration(minutes: arriveBus2Elapsed));
               final explicitSecond =
                   r.hasExplicitDeparturesAt(arriveBus2Time, db.holidays);
-              final wait2Min = explicitSecond
-                  ? _explicitDepartureWaitMinutes(r, arriveBus2Time, db.holidays)
-                  : _estimateTransferWaitMinutes(
-                      r,
-                      arriveBus2Time,
-                      holidays: db.holidays,
-                    );
+              int? wait2Min;
+              if (explicitSecond) {
+                final buf = minTransferBufferMin(
+                  _nextHeadwayMinutes(r, arriveBus2Time, db.holidays),
+                );
+                final minCatchTime =
+                    arriveBus2Time.add(Duration(minutes: buf));
+                final w = _explicitDepartureWaitMinutes(
+                    r, minCatchTime, db.holidays);
+                if (w != null) wait2Min = w + buf;
+              } else {
+                wait2Min = _estimateTransferWaitMinutes(
+                  r,
+                  arriveBus2Time,
+                  holidays: db.holidays,
+                );
+              }
               if (wait2Min == null) continue;
               final headwayHint = _legHeadwayHint(r, arriveBus2Time, db.holidays);
               final bus2BoardTime =
@@ -3032,13 +3069,23 @@ class RoutePlanner {
                 depTime.add(Duration(minutes: arriveBus2Elapsed));
             final explicitSecond =
                 r2.hasExplicitDeparturesAt(arriveBus2Time, db.holidays);
-            final wait2Min = explicitSecond
-                ? _explicitDepartureWaitMinutes(r2, arriveBus2Time, db.holidays)
-                : _estimateTransferWaitMinutes(
-                    r2,
-                    arriveBus2Time,
-                    holidays: db.holidays,
-                  );
+            int? wait2Min;
+            if (explicitSecond) {
+              final buf = minTransferBufferMin(
+                _nextHeadwayMinutes(r2, arriveBus2Time, db.holidays),
+              );
+              final minCatchTime =
+                  arriveBus2Time.add(Duration(minutes: buf));
+              final w = _explicitDepartureWaitMinutes(
+                  r2, minCatchTime, db.holidays);
+              if (w != null) wait2Min = w + buf;
+            } else {
+              wait2Min = _estimateTransferWaitMinutes(
+                r2,
+                arriveBus2Time,
+                holidays: db.holidays,
+              );
+            }
             if (wait2Min == null) continue;
             final headwayHint2 = _legHeadwayHint(r2, arriveBus2Time, db.holidays);
             final bus2BoardTime =
