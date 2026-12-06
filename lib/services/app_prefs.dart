@@ -187,6 +187,7 @@ class AppPrefs extends ChangeNotifier {
     _ecoDataSaver = false;
     _avoidHighFareRoutes = true;
     _badWeatherMode = false;
+    _walkSpeedKmh = kDefaultWalkSpeedKmh;
     _homePlace = null;
     _workPlace = null;
     _favoritePlaces.clear();
@@ -266,6 +267,10 @@ class AppPrefs extends ChangeNotifier {
           _ecoDataSaver = (map['ecoDataSaver'] as bool?) ?? false;
           _avoidHighFareRoutes = (map['avoidHighFareRoutes'] as bool?) ?? true;
           _badWeatherMode = map['badWeatherMode'] == true;
+          final rawWalk = (map['walkSpeedKmh'] as num?)?.toDouble();
+          if (rawWalk != null) {
+            _walkSpeedKmh = rawWalk.clamp(kMinWalkSpeedKmh, kMaxWalkSpeedKmh);
+          }
 
           final homeRaw = map['homePlace'];
           if (homeRaw is Map<String, dynamic>) {
@@ -322,6 +327,13 @@ class AppPrefs extends ChangeNotifier {
   bool _badWeatherMode = false;
   bool get badWeatherMode => _badWeatherMode;
 
+  static const double kDefaultWalkSpeedKmh = 4.1;
+  static const double kMinWalkSpeedKmh = 3.0;
+  static const double kMaxWalkSpeedKmh = 6.0;
+  double _walkSpeedKmh = kDefaultWalkSpeedKmh;
+  double get walkSpeedKmh => _walkSpeedKmh;
+  double get walkSpeedMultiplier => _walkSpeedKmh / kDefaultWalkSpeedKmh;
+
   TransitPlace? _homePlace;
   TransitPlace? get homePlace => _homePlace;
 
@@ -362,6 +374,7 @@ class AppPrefs extends ChangeNotifier {
         'ecoDataSaver': _ecoDataSaver,
         'avoidHighFareRoutes': _avoidHighFareRoutes,
         'badWeatherMode': _badWeatherMode,
+        'walkSpeedKmh': _walkSpeedKmh,
         if (_homePlace != null) 'homePlace': placeToJson(_homePlace!),
         if (_workPlace != null) 'workPlace': placeToJson(_workPlace!),
         'favPlaces': _favoritePlaces.map(placeToJson).toList(),
@@ -405,6 +418,14 @@ class AppPrefs extends ChangeNotifier {
   Future<void> setBadWeatherMode(bool enabled) async {
     if (_badWeatherMode == enabled) return;
     _badWeatherMode = enabled;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setWalkSpeedKmh(double kmh) async {
+    final clamped = (kmh.clamp(kMinWalkSpeedKmh, kMaxWalkSpeedKmh) * 10).round() / 10.0;
+    if (_walkSpeedKmh == clamped) return;
+    _walkSpeedKmh = clamped;
     notifyListeners();
     await _persist();
   }

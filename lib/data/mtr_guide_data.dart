@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/services.dart';
 import '../models/transit_models.dart';
+import '../services/app_prefs.dart';
 import '../services/hot_update_service.dart';
 import '../services/elevation_service.dart';
 import '../services/transit_database.dart';
@@ -459,6 +460,7 @@ class MtrGuideData {
     String? mtrStationCode,
     bool badWeatherMode = false,
     double unverifiedWalkFactor = 1.0,
+    double? walkSpeedMultiplier,
   }) {
     final straightM = overrideStraightMeters ??
         TransitDatabase.distanceMeters(fromLat, fromLng, toLat, toLng);
@@ -526,7 +528,8 @@ class MtrGuideData {
     }
 
     // Realistic HK pedestrian speed in m/min
-    final speedMPerMin = crowded ? 60.0 : 68.0;
+    final multiplier = walkSpeedMultiplier ?? AppPrefs.instance.walkSpeedMultiplier;
+    final speedMPerMin = (crowded ? 60.0 : 68.0) * multiplier;
 
     // Terrain: elevation change drives (a) a Tobler speed factor on DISPLAY time
     // and (b) ranking-only climb penalty + hard-slope flag (not in minutes).

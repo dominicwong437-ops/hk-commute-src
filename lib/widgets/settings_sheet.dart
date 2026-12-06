@@ -574,6 +574,19 @@ void showAppSettingsSheet(
                                   thickness: 1,
                                   color: t.divider,
                                 ),
+                                _WalkSpeedSettingRow(
+                                  tokens: t,
+                                  speedKmh: AppPrefs.instance.walkSpeedKmh,
+                                  onChanged: (v) {
+                                    AppPrefs.instance.setWalkSpeedKmh(v);
+                                    setSheetState(() {});
+                                  },
+                                ),
+                                Divider(
+                                  height: 1,
+                                  thickness: 1,
+                                  color: t.divider,
+                                ),
                                 _ActionSettingRow(
                                   tokens: t,
                                   title: '關於 / 資料來源',
@@ -1121,6 +1134,97 @@ class _DiagStatusTag extends StatelessWidget {
           fontWeight: FontWeight.w700,
           color: fg,
         ),
+      ),
+    );
+  }
+}
+
+class _WalkSpeedSettingRow extends StatelessWidget {
+  const _WalkSpeedSettingRow({
+    required this.tokens,
+    required this.speedKmh,
+    required this.onChanged,
+  });
+
+  final AppPaletteTokens tokens;
+  final double speedKmh;
+  final ValueChanged<double> onChanged;
+
+  static const _presets = <(String, double)>[
+    ('慢', 3.3),
+    ('標準', AppPrefs.kDefaultWalkSpeedKmh),
+    ('快', 5.0),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tokens;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '步行速度',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: t.ink,
+                ),
+              ),
+              Text(
+                '${speedKmh.toStringAsFixed(1)} km/h',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: t.brand,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (int i = 0; i < _presets.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: ChoiceChip(
+                    label: Center(child: Text(_presets[i].$1)),
+                    selected: (speedKmh - _presets[i].$2).abs() < 0.05,
+                    onSelected: (_) => onChanged(_presets[i].$2),
+                    selectedColor: t.brand.withValues(alpha: 0.18),
+                    labelStyle: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: (speedKmh - _presets[i].$2).abs() < 0.05
+                          ? t.brand
+                          : t.ink,
+                    ),
+                    side: BorderSide(
+                      color: (speedKmh - _presets[i].$2).abs() < 0.05
+                          ? t.brand
+                          : t.divider,
+                    ),
+                    showCheckmark: false,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          Slider(
+            value: speedKmh.clamp(
+                AppPrefs.kMinWalkSpeedKmh, AppPrefs.kMaxWalkSpeedKmh),
+            min: AppPrefs.kMinWalkSpeedKmh,
+            max: AppPrefs.kMaxWalkSpeedKmh,
+            divisions: 30,
+            activeColor: t.brand,
+            inactiveColor: t.divider,
+            onChanged: onChanged,
+          ),
+        ],
       ),
     );
   }
