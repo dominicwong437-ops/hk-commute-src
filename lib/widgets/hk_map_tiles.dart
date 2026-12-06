@@ -1,6 +1,12 @@
+import 'dart:collection';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 /// Free, API-key-free Hong Kong Lands Department (CSDI) map tile layers
 /// (WGS84 basemap + Traditional Chinese / English label overlay), styled via
@@ -124,6 +130,7 @@ class HkMapTiles {
     final basemapLayer = TileLayer(
       urlTemplate: customTileUrl ?? tileUrlTemplate,
       userAgentPackageName: 'com.hktransit.hk_transit_app',
+      tileProvider: _sharedTileProvider,
       maxZoom: 20,
       maxNativeZoom: 18,
       keepBuffer: keepBuf,
@@ -134,6 +141,7 @@ class HkMapTiles {
     final labelLayer = TileLayer(
       urlTemplate: labelUrl,
       userAgentPackageName: 'com.hktransit.hk_transit_app',
+      tileProvider: _sharedTileProvider,
       maxZoom: 20,
       maxNativeZoom: 18,
       keepBuffer: keepBuf,
@@ -194,4 +202,119 @@ class HkMapTiles {
       ),
     );
   }
+}
+
+final TileProvider _sharedTileProvider = _CachedNetworkTileProvider();
+
+class _CachedNetworkTileProvider extends TileProvider {
+  static const int _maxMemTiles = 256;
+  final LinkedHashMap<String, Uint8List> _mem = LinkedHashMap();
+  Directory? _cacheDir;
+
+  @override
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
+    final url = getTileUrl(coordinates, options);
+    return _CachedTileImageProvider(url, this);
+  }
+
+  Future<Directory?> _dir() async {
+    if (_cacheDir != null) return _cacheDir;
+    try {
+      final tmp = await getTemporaryDirectory();
+      final d = Directory('${tmp.path}/map_tiles_v1');
+      if (!await d.exists()) await d.create(recursive: true);
+      _cacheDir = d;
+      return d;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _fileKey(String url) =>
+      url.hashCode.toUnsigned(32).toRadixString(16);
+
+  Future<Uint8List?> fetchBytes(String url) async {
+    final memHit = _mem.remove(url);
+    if (memHit != null) {
+      _mem[url] = memHit;
+      return memHit;
+    }
+
+    final d = await _dir();
+    if (d != null) {
+      final f = File('${d.path}/${_fileKey(url)}.png');
+      if (await f.exists()) {
+        try {
+          final bytes = await f.readAsBytes();
+          if (bytes.isNotEmpty) {
+            _putMem(url, bytes);
+            return bytes;
+          }
+        } catch (_) {}
+      }
+    }
+
+    try {
+      final resp =
+          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+        _putMem(url, resp.bodyBytes);
+        if (d != null) {
+          final f = File('${d.path}/${_fileKey(url)}.png');
+          f.writeAsBytes(resp.bodyBytes).ignore();
+        }
+        return resp.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  void _putMem(String url, Uint8List bytes) {
+    _mem.remove(url);
+    _mem[url] = bytes;
+    while (_mem.length > _maxMemTiles) {
+      _mem.remove(_mem.keys.first);
+    }
+  }
+}
+
+class _CachedTileImageProvider
+    extends ImageProvider<_CachedTileImageProvider> {
+  final String url;
+  final _CachedNetworkTileProvider provider;
+
+  const _CachedTileImageProvider(this.url, this.provider);
+
+  @override
+  Future<_CachedTileImageProvider> obtainKey(
+          ImageConfiguration configuration) =>
+      SynchronousFuture<_CachedTileImageProvider>(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _CachedTileImageProvider key,
+    ImageDecoderCallback decode,
+  ) {
+    return MultiFrameImageStreamCompleter(
+      codec: _loadAsync(decode),
+      scale: 1.0,
+    );
+  }
+
+  Future<ui.Codec> _loadAsync(ImageDecoderCallback decode) async {
+    final bytes = await provider.fetchBytes(url);
+    if (bytes == null || bytes.isEmpty) {
+      throw StateError('Failed to load tile: $url');
+    }
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    return decode(buffer);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is _CachedTileImageProvider && other.url == url);
+
+  @override
+  int get hashCode => url.hashCode;
 }
