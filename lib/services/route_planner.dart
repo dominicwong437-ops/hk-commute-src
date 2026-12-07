@@ -3286,6 +3286,8 @@ class RoutePlanner {
       filterPassThroughAndDominated(
         pruneRedundantTransfers(
           excludeSteepWalkCandidates(radiusFiltered),
+          db: db,
+          dest: dest,
         ),
         db: db,
         dest: dest,
@@ -4249,8 +4251,10 @@ class RoutePlanner {
   /// 3. Non-MTR transfers strictly Pareto-dominated by an existing direct
   ///    non-MTR route (not cheaper, not faster, and not saving >= 100m walk).
   static List<RouteOption> pruneRedundantTransfers(
-    List<RouteOption> candidates,
-  ) {
+    List<RouteOption> candidates, {
+    TransitDatabase? db,
+    TransitPlace? dest,
+  }) {
     if (candidates.isEmpty) return candidates;
 
     final directOptions = <RouteOption>[];
@@ -4327,6 +4331,74 @@ class RoutePlanner {
         }
       }
       if (dominatedByOwnDirectLeg) continue;
+
+      // 2b. If a 1-transfer route's first leg R1 continues to a later stop B
+      // whose real walk to dest (or R2's alight stop) <= 300 m and total time
+      // with R1 only (+walk) <= transfer route time + 3 min, drop it.
+      if (db != null &&
+          dest != null &&
+          opt.transfers == 1 &&
+          transitLegs.length == 2) {
+        final r1 = transitLegs[0];
+        final r2 = transitLegs[1];
+        if (r1.gtfsId != null && r1.toLat != null && r1.toLng != null) {
+          final route = db.routes
+              .where((rt) => rt.gtfsId == r1.gtfsId)
+              .firstOrNull;
+          if (route != null && route.stopIndices.isNotEmpty) {
+            final stops = route.stopIndices;
+            int? alightPos;
+            for (int i = 0; i < stops.length; i++) {
+              final s = db.stops[stops[i]];
+              if ((s.lat - r1.toLat!).abs() < 1e-4 &&
+                  (s.lng - r1.toLng!).abs() < 1e-4) {
+                alightPos = i;
+                break;
+              }
+            }
+            if (alightPos != null) {
+              final optEff = opt.effectiveTotalTimeMin();
+              final transferWalkMin = opt.legs
+                  .where((l) => l.mode == TransportMode.walk && l.isTransferLeg)
+                  .fold<int>(0, (s, l) => s + l.durationMin);
+              final finalWalkMin = opt.legs.last.mode == TransportMode.walk
+                  ? opt.legs.last.durationMin
+                  : 0;
+              bool r1ReachesNearDest = false;
+              for (int j = alightPos + 1; j < stops.length; j++) {
+                final b = db.stops[stops[j]];
+                if (TransitDatabase.distanceMeters(
+                        b.lat, b.lng, dest.lat, dest.lng) >
+                    350) {
+                  continue;
+                }
+                final est = MtrGuideData.estimateHkWalk(
+                  fromLat: b.lat,
+                  fromLng: b.lng,
+                  toLat: dest.lat,
+                  toLng: dest.lng,
+                );
+                if (est.walkMeters <= 300) {
+                  final extraStops = j - alightPos;
+                  final extraRideMin = (extraStops * 1.5).round();
+                  final r1OnlyMin = optEff -
+                      r2.durationMin -
+                      (r2.estimatedWaitMin ?? 0) -
+                      transferWalkMin -
+                      finalWalkMin +
+                      extraRideMin +
+                      est.minutes;
+                  if (r1OnlyMin <= optEff + 3) {
+                    r1ReachesNearDest = true;
+                    break;
+                  }
+                }
+              }
+              if (r1ReachesNearDest) continue;
+            }
+          }
+        }
+      }
 
       // 3. Prune non-MTR transfers strictly Pareto-dominated by any direct non-MTR route.
       final isNonMtrTransfer =

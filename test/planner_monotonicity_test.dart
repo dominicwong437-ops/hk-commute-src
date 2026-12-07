@@ -70,9 +70,24 @@ void main() {
       ('LAK->WHA', db.getStopPlaceById('LAK')!, db.getStopPlaceById('WHA')!),
       ('TSY->KOB', db.getStopPlaceById('TSY')!, db.getStopPlaceById('KOB')!),
       ('UNI->SHT', db.getStopPlaceById('UNI')!, db.getStopPlaceById('SHT')!),
+      (
+        'TaiHing->Allway',
+        const TransitPlace(id: 'tm_th', nameZh: '大興花園', nameEn: 'Tai Hing Gardens', subtitle: '', lat: 22.4034, lng: 113.9722, category: PlaceCategory.landmark),
+        const TransitPlace(id: 'tw_aw', nameZh: '荃威花園', nameEn: 'Allway Gardens', subtitle: '', lat: 22.3792, lng: 114.1072, category: PlaceCategory.landmark),
+      ),
+      (
+        'TaiHing->TK',
+        const TransitPlace(id: 'tm_th2', nameZh: '大興花園', nameEn: 'Tai Hing Gardens', subtitle: '', lat: 22.4034, lng: 113.9722, category: PlaceCategory.landmark),
+        tsuenKing,
+      ),
+      (
+        'TUM->TK',
+        const TransitPlace(id: 'tm_tum', nameZh: '屯門站', nameEn: 'Tuen Mun Station', subtitle: '', lat: 22.3951, lng: 113.9731, category: PlaceCategory.mtr),
+        tsuenKing,
+      ),
     ];
 
-    const radii = [300.0, 400.0, 600.0, 800.0, 1000.0];
+    const radii = [300.0, 400.0, 500.0, 600.0, 800.0, 1000.0];
     int violations = 0;
 
     for (final q in queries) {
