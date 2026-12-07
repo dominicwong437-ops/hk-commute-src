@@ -458,6 +458,10 @@ class MtrGuideData {
     return max(15, (straightM * detourFactor).round());
   }
 
+  static final Map<String, RealisticWalkEstimate> _walkEstimateMemo = {};
+
+  static void clearWalkEstimateMemo() => _walkEstimateMemo.clear();
+
   static RealisticWalkEstimate estimateHkWalk({
     required double fromLat,
     required double fromLng,
@@ -469,6 +473,17 @@ class MtrGuideData {
     double unverifiedWalkFactor = 1.0,
     double? walkSpeedMultiplier,
   }) {
+    final multiplier = walkSpeedMultiplier ?? AppPrefs.instance.walkSpeedMultiplier;
+    final memoKey = overrideStraightMeters == null && mtrStationCode == null
+        ? '${fromLat.toStringAsFixed(5)},${fromLng.toStringAsFixed(5)}'
+            '->${toLat.toStringAsFixed(5)},${toLng.toStringAsFixed(5)}'
+            '|${badWeatherMode ? 1 : 0}|${unverifiedWalkFactor.toStringAsFixed(2)}'
+            '|${multiplier.toStringAsFixed(3)}'
+        : null;
+    if (memoKey != null) {
+      final cached = _walkEstimateMemo[memoKey];
+      if (cached != null) return cached;
+    }
     final straightM = overrideStraightMeters ??
         TransitDatabase.distanceMeters(fromLat, fromLng, toLat, toLng);
     final midLat = (fromLat + toLat) / 2;
@@ -535,7 +550,6 @@ class MtrGuideData {
     }
 
     // Realistic HK pedestrian speed in m/min
-    final multiplier = walkSpeedMultiplier ?? AppPrefs.instance.walkSpeedMultiplier;
     final speedMPerMin = (crowded ? 60.0 : 68.0) * multiplier;
 
     // Terrain: elevation change drives (a) a Tobler speed factor on DISPLAY time
@@ -605,7 +619,7 @@ class MtrGuideData {
     final tagSummary = tags.join('、');
     final tagStr = tags.isNotEmpty ? '（${tags.join(" · ")}）' : '';
 
-    return RealisticWalkEstimate(
+    final result = RealisticWalkEstimate(
       walkMeters: streetMeters,
       minutes: totalMin,
       hasSlope: slope || hasBarrier || unverifiedWalk,
@@ -617,5 +631,12 @@ class MtrGuideData {
       gradient: gradient,
       hardSlope: hardSlope,
     );
+    if (memoKey != null) {
+      if (_walkEstimateMemo.length >= 10000) {
+        _walkEstimateMemo.clear();
+      }
+      _walkEstimateMemo[memoKey] = result;
+    }
+    return result;
   }
 }
