@@ -475,17 +475,15 @@ class MtrGuideData {
   }) {
     final multiplier = walkSpeedMultiplier ?? AppPrefs.instance.walkSpeedMultiplier;
     final wm = WalkMatrix.instance;
-    final memoKey = overrideStraightMeters == null && mtrStationCode == null
-        ? '${fromLat.toStringAsFixed(5)},${fromLng.toStringAsFixed(5)}'
-            '->${toLat.toStringAsFixed(5)},${toLng.toStringAsFixed(5)}'
-            '|${badWeatherMode ? 1 : 0}|${unverifiedWalkFactor.toStringAsFixed(2)}'
-            '|${multiplier.toStringAsFixed(3)}'
-            '|wm:${identityHashCode(wm)}:${wm.generation}'
-        : null;
-    if (memoKey != null) {
-      final cached = _walkEstimateMemo[memoKey];
-      if (cached != null) return cached;
-    }
+    final memoKey = '${fromLat.toStringAsFixed(5)},${fromLng.toStringAsFixed(5)}'
+        '->${toLat.toStringAsFixed(5)},${toLng.toStringAsFixed(5)}'
+        '|ov:${overrideStraightMeters?.toStringAsFixed(1) ?? ''}'
+        '|sta:${mtrStationCode ?? ''}'
+        '|${badWeatherMode ? 1 : 0}|${unverifiedWalkFactor.toStringAsFixed(2)}'
+        '|${multiplier.toStringAsFixed(3)}'
+        '|wm:${identityHashCode(wm)}:${wm.generation}';
+    final cached = _walkEstimateMemo[memoKey];
+    if (cached != null) return cached;
     final straightM = overrideStraightMeters ??
         TransitDatabase.distanceMeters(fromLat, fromLng, toLat, toLng);
     final midLat = (fromLat + toLat) / 2;
@@ -633,12 +631,10 @@ class MtrGuideData {
       gradient: gradient,
       hardSlope: hardSlope,
     );
-    if (memoKey != null) {
-      if (_walkEstimateMemo.length >= 10000) {
-        _walkEstimateMemo.clear();
-      }
-      _walkEstimateMemo[memoKey] = result;
+    if (_walkEstimateMemo.length >= 10000) {
+      _walkEstimateMemo.clear();
     }
+    _walkEstimateMemo[memoKey] = result;
     return result;
   }
 }
