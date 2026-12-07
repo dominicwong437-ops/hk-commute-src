@@ -193,6 +193,7 @@ class WalkMatrix {
         exitCoords: exitCoords,
       );
       _loaded = true;
+      _generation++;
     } catch (e) {
       debugPrint('[WalkMatrix] load skipped: $e');
     }
@@ -428,11 +429,16 @@ class WalkMatrix {
       exitCoords: const {},
     );
     _loaded = true;
+    _generation++;
   }
+
+  int _generation = 0;
+  int get generation => _generation;
 
   @visibleForTesting
   void resetForTest() {
     _loaded = false;
+    _generation++;
     _loadFuture = null;
     _stops = const [];
     _placeLat = Float64List(0);

@@ -474,11 +474,13 @@ class MtrGuideData {
     double? walkSpeedMultiplier,
   }) {
     final multiplier = walkSpeedMultiplier ?? AppPrefs.instance.walkSpeedMultiplier;
+    final wm = WalkMatrix.instance;
     final memoKey = overrideStraightMeters == null && mtrStationCode == null
         ? '${fromLat.toStringAsFixed(5)},${fromLng.toStringAsFixed(5)}'
             '->${toLat.toStringAsFixed(5)},${toLng.toStringAsFixed(5)}'
             '|${badWeatherMode ? 1 : 0}|${unverifiedWalkFactor.toStringAsFixed(2)}'
             '|${multiplier.toStringAsFixed(3)}'
+            '|wm:${identityHashCode(wm)}:${wm.generation}'
         : null;
     if (memoKey != null) {
       final cached = _walkEstimateMemo[memoKey];
