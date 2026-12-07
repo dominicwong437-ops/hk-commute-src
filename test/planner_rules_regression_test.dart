@@ -555,9 +555,11 @@ void main() {
         category: PlaceCategory.landmark,
       );
 
+      final dep = DateTime(2026, 12, 6, 8, 50);
       final resA = await RoutePlanner.planRoutes(
         taiHing,
         tk,
+        departureTimeHk: dep,
         searchRadiusMeters: 1000,
       );
       expect(resA, isNotEmpty);
@@ -567,6 +569,7 @@ void main() {
       final resB = await RoutePlanner.planRoutes(
         tum,
         tk,
+        departureTimeHk: dep,
         searchRadiusMeters: 1000,
       );
       expect(resB, isNotEmpty);

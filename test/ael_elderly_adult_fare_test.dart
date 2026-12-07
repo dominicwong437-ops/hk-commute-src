@@ -30,6 +30,7 @@ void main() {
     final results = await RoutePlanner.planRoutes(
       hok,
       air,
+      departureTimeHk: DateTime(2026, 12, 6, 8, 50),
       fetchLiveEta: false,
     );
     expect(results, isNotEmpty);
