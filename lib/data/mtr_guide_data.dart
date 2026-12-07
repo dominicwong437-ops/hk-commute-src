@@ -451,8 +451,13 @@ class MtrGuideData {
     if (ElevationService.instance.isLoaded) {
       final z0 = ElevationService.instance.elevationAt(fromLat, fromLng);
       final z1 = ElevationService.instance.elevationAt(toLat, toLng);
-      if (z0 != null && z1 != null && (z1 - z0).abs() > 20.0) {
-        detourFactor = max(detourFactor, 4.7);
+      if (z0 != null && z1 != null) {
+        final dz = (z1 - z0).abs();
+        if (dz > 20.0) {
+          final hillFactor =
+              (dz <= 40.0 ? 1.69 : (dz <= 80.0 ? 1.65 : 4.7)).clamp(1.3, 5.5);
+          detourFactor = max(detourFactor, hillFactor);
+        }
       }
     }
     return max(15, (straightM * detourFactor).round());
