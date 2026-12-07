@@ -3642,6 +3642,10 @@ class RoutePlanner {
           (l) => l.mode == TransportMode.mtr || l.mode == TransportMode.walk,
         );
 
+    int walkM(RouteOption o) => o.legs
+        .where((l) => l.mode == TransportMode.walk)
+        .fold<int>(0, (s, l) => s + (l.walkMeters ?? 0));
+
     final kept = <RouteOption>[];
     for (final opt in options) {
       if (opt.transfers == 0 ||
@@ -3650,6 +3654,19 @@ class RoutePlanner {
           opt.effectiveTotalTimeMin() <=
               bestDirectMin - kDominatedTransferMinSavings ||
           perceivedCost(opt) <= bestDirectPc) {
+        kept.add(opt);
+        continue;
+      }
+      final optFare = opt.discountedAdultFare;
+      final optWalk = walkM(opt);
+      final optEff = opt.effectiveTotalTimeMin();
+      final optPc = perceivedCost(opt);
+      final hasSuperiorDirect = directNonFerry.any((d) =>
+          d.discountedAdultFare <= optFare + 0.001 &&
+          walkM(d) <= optWalk &&
+          optEff > d.effectiveTotalTimeMin() - kDominatedTransferMinSavings &&
+          optPc > perceivedCost(d));
+      if (!hasSuperiorDirect) {
         kept.add(opt);
         continue;
       }
