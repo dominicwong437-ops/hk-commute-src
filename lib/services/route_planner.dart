@@ -2904,18 +2904,44 @@ class RoutePlanner {
             // stops at Kwai Fong Estate near Metroplaza.
             bool r2AlreadyNearOrigin = false;
             for (int j = 0; j < m.$2; j++) {
-              if (origDistMap.containsKey(r2.stopIndices[j])) {
-                r2AlreadyNearOrigin = true;
-                break;
+              final sIdx = r2.stopIndices[j];
+              final d = origDistMap[sIdx];
+              if (d != null) {
+                final st = db.stops[sIdx];
+                final realM = MtrGuideData.estimateHkWalk(
+                  fromLat: origin.lat,
+                  fromLng: origin.lng,
+                  toLat: st.lat,
+                  toLng: st.lng,
+                  overrideStraightMeters: d,
+                ).walkMeters;
+                if (realM <= radius * 1.3) {
+                  r2AlreadyNearOrigin = true;
+                  break;
+                }
               }
             }
             if (r2AlreadyNearOrigin) continue;
 
             bool r1AlreadyNearDest = false;
             for (int j = board1 + 1; j < r1.stopIndices.length; j++) {
-              if (destDistMap.containsKey(r1.stopIndices[j])) {
-                r1AlreadyNearDest = true;
-                break;
+              final sIdx = r1.stopIndices[j];
+              final d = destDistMap[sIdx];
+              if (d != null) {
+                final st = db.stops[sIdx];
+                final realM = MtrGuideData.estimateHkWalk(
+                  fromLat: st.lat,
+                  fromLng: st.lng,
+                  toLat: dest.lat,
+                  toLng: dest.lng,
+                  overrideStraightMeters: d,
+                  unverifiedWalkFactor:
+                      (st.mask & 4) == 0 ? destUnverifiedWalkFactor : 1.0,
+                ).walkMeters;
+                if (realM <= radius * 1.3) {
+                  r1AlreadyNearDest = true;
+                  break;
+                }
               }
             }
             if (r1AlreadyNearDest) continue;
@@ -3249,20 +3275,21 @@ class RoutePlanner {
       return bt > 0 ? opt.copyWith(backtrackPenaltyMin: bt) : opt;
     }).toList();
 
+    final radiusFiltered = filterByRealWalkRadius(
+      rawCandidates,
+      radiusMeters: radius,
+      departureTimeHk: depTime,
+      holidays: db.holidays,
+    );
+
     final filteredCandidates = filterShortTripTransitOptions(
       filterPassThroughAndDominated(
         pruneRedundantTransfers(
-          excludeSteepWalkCandidates(rawCandidates),
+          excludeSteepWalkCandidates(radiusFiltered),
         ),
         db: db,
         dest: dest,
       ),
-    );
-    final radiusFiltered = filterByRealWalkRadius(
-      filteredCandidates,
-      radiusMeters: radius,
-      departureTimeHk: depTime,
-      holidays: db.holidays,
     );
     int finalWalkMinutes(RouteOption r) {
       if (r.legs.isEmpty || r.legs.last.mode != TransportMode.walk) return 0;
@@ -3270,7 +3297,7 @@ class RoutePlanner {
     }
 
     final modesWithShortFinalWalk = <TransportMode>{};
-    for (final c in radiusFiltered) {
+    for (final c in filteredCandidates) {
       if (finalWalkMinutes(c) <= 25) {
         for (final l in c.legs) {
           if (l.mode != TransportMode.walk) {
@@ -3280,7 +3307,7 @@ class RoutePlanner {
       }
     }
     candidates.addAll(
-      radiusFiltered.where((c) {
+      filteredCandidates.where((c) {
         if (finalWalkMinutes(c) <= 25) return true;
         final transitModes = c.legs
             .where((l) => l.mode != TransportMode.walk)
@@ -3291,7 +3318,7 @@ class RoutePlanner {
       }),
     );
     if (candidates.isEmpty) {
-      candidates.addAll(radiusFiltered);
+      candidates.addAll(filteredCandidates);
     }
     if (candidates.isEmpty) return [];
 
@@ -3587,6 +3614,9 @@ class RoutePlanner {
 
     final bestDirectMin =
         directNonFerry.map((d) => d.effectiveTotalTimeMin()).reduce(min);
+    final bestDirectPc = directNonFerry
+        .map((d) => perceivedCost(d))
+        .reduce(min);
 
     final activeFilterModes =
         (enabledModes != null && enabledModes.isNotEmpty)
@@ -3609,7 +3639,8 @@ class RoutePlanner {
       if (opt.transfers == 0 ||
           isFerryRoute(opt) ||
           opt.effectiveTotalTimeMin() <=
-              bestDirectMin - kDominatedTransferMinSavings) {
+              bestDirectMin - kDominatedTransferMinSavings ||
+          perceivedCost(opt) <= bestDirectPc) {
         kept.add(opt);
         continue;
       }
