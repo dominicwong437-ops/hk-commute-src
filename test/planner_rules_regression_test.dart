@@ -471,5 +471,113 @@ void main() {
       expect(fb.map((o) => o.id).toList(), ['opt1', 'opt2', 'opt3']);
       expect(fb.every((o) => o.isWalkRadiusFallback), isTrue);
     });
+
+    test('Case C: keep up to 2 similar direct alternatives within +5m and +20% pc', () {
+      RouteOption makeDirect(String id, int totalMin, int walkM, double fare) =>
+          RouteOption(
+            id: id,
+            title: id,
+            legs: [
+              RouteLeg(
+                mode: TransportMode.kmb,
+                routeNo: id,
+                routeDisplay: id,
+                fromName: 'A',
+                toName: 'B',
+                stopsCount: 5,
+                durationMin: totalMin - (walkM / 75).round(),
+                adultFare: fare,
+                note: '',
+              ),
+              RouteLeg(
+                mode: TransportMode.walk,
+                routeNo: '步行',
+                routeDisplay: '步行',
+                fromName: 'B',
+                toName: 'C',
+                stopsCount: 0,
+                durationMin: (walkM / 75).round(),
+                adultFare: 0.0,
+                note: '',
+                walkMin: (walkM / 75).round(),
+                walkMeters: walkM,
+              ),
+            ],
+            totalTimeMin: totalMin,
+            originalAdultFare: fare,
+            discountedAdultFare: fare,
+          );
+      final best = makeDirect('66M', 40, 200, 9.6);
+      final sim1 = makeDirect('60M', 42, 250, 9.6); // +2m, +50m walk (dominated, within +5m & +20% pc)
+      final sim2 = makeDirect('58M', 44, 300, 9.6); // +4m, +100m walk (dominated, within +5m & +20% pc)
+      final sim3 = makeDirect('67M', 45, 350, 9.6); // +5m, 3rd similar -> capped at 2
+      final tooSlow = makeDirect('99M', 50, 300, 9.6); // +10m -> dropped
+
+      final kept = RoutePlanner.filterPassThroughAndDominated(
+        [best, sim1, sim2, sim3, tooSlow],
+        db: TransitDatabase.instance,
+        dest: const TransitPlace(
+          id: 'test_c',
+          nameZh: 'C',
+          nameEn: 'C',
+          subtitle: '',
+          lat: 22.37,
+          lng: 114.11,
+          category: PlaceCategory.landmark,
+        ),
+      );
+      final ids = kept.map((o) => o.id).toList();
+      expect(ids, containsAll(['66M', '60M', '58M']));
+      expect(ids, isNot(contains('67M')));
+      expect(ids, isNot(contains('99M')));
+    });
+
+    test('Case C: 大興花園 -> 荃景花園 and 屯門站 -> 荃景花園 at r=1000', () async {
+      final db = TransitDatabase.instance;
+      await db.ensureLoaded();
+      const taiHing = TransitPlace(
+        id: 'case_c_tai_hing',
+        nameZh: '大興花園',
+        nameEn: 'Tai Hing Gardens',
+        subtitle: '',
+        lat: 22.4034,
+        lng: 113.9722,
+        category: PlaceCategory.landmark,
+      );
+      const tum = TransitPlace(
+        id: 'case_c_tum',
+        nameZh: '屯門站',
+        nameEn: 'Tuen Mun Station',
+        subtitle: '',
+        lat: 22.3951,
+        lng: 113.9731,
+        category: PlaceCategory.mtr,
+      );
+      const tk = TransitPlace(
+        id: 'osm_way_176355915',
+        nameZh: '荃景花園',
+        nameEn: 'Tsuen King Garden',
+        subtitle: '',
+        lat: 22.3782,
+        lng: 114.10995,
+        category: PlaceCategory.landmark,
+      );
+
+      final resA = await RoutePlanner.planRoutes(
+        taiHing,
+        tk,
+        searchRadiusMeters: 1000,
+      );
+      expect(resA, isNotEmpty);
+      expect(resA.any((o) => o.legs.any((l) => l.routeNo == '66M')), isTrue);
+
+      final resB = await RoutePlanner.planRoutes(
+        tum,
+        tk,
+        searchRadiusMeters: 1000,
+      );
+      expect(resB, isNotEmpty);
+      expect(resB.any((o) => o.legs.any((l) => l.routeNo == '60M')), isTrue);
+    });
   });
 }

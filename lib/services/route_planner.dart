@@ -3746,13 +3746,33 @@ class RoutePlanner {
     }
 
     final out = <RouteOption>[];
+    final similarDirectDropped = <RouteOption>[];
     for (final x in list) {
       final protectedMode = isFerry(x) ||
           modesOf(x).any((m) => (modeCount[m] ?? 0) <= 1);
-      if (!protectedMode && list.any((y) => !identical(y, x) && dominates(y, x))) {
+      final dominators = protectedMode
+          ? const <RouteOption>[]
+          : list.where((y) => !identical(y, x) && dominates(y, x)).toList();
+      if (dominators.isNotEmpty) {
+        if (x.transfers == 0) {
+          final xMin = x.effectiveTotalTimeMin();
+          final xPc = perceivedCost(x);
+          final withinThreshold = dominators.any((y) =>
+              y.transfers == 0 &&
+              xMin <= y.effectiveTotalTimeMin() + 5 &&
+              xPc <= perceivedCost(y) * 1.2);
+          if (withinThreshold) {
+            similarDirectDropped.add(x);
+          }
+        }
         continue;
       }
       out.add(x);
+    }
+    if (similarDirectDropped.isNotEmpty) {
+      similarDirectDropped
+          .sort((a, b) => perceivedCost(a).compareTo(perceivedCost(b)));
+      out.addAll(similarDirectDropped.take(2));
     }
     return out;
   }
