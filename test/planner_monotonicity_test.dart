@@ -144,7 +144,15 @@ void main() {
               if (oEff > pEff || oFare > pFare + 0.001 || oWalk > pWalk) return false;
               return oEff < pEff || oFare < pFare - 0.001 || oWalk < pWalk;
             });
-            if (sup) {
+            final directReplaced = po.transfers >= 1 &&
+                opts.any((o) =>
+                    (o.transfers == 0 &&
+                        o.effectiveTotalTimeMin() <= pEff &&
+                        o.discountedAdultFare <= pFare + 0.001) ||
+                    (o.transfers <= po.transfers &&
+                        RoutePlanner.perceivedCost(o, departureTimeHk: dep) <=
+                            pPc));
+            if (sup || directReplaced) {
               classA++;
             } else if (opts.length >= 10 && pPc >= lastPc - 0.05) {
               classTruncated++;
@@ -162,5 +170,6 @@ void main() {
     // ignore: avoid_print
     print('MONOTONICITY_AUDIT: bestViolations=$violations classA=$classA truncated=$classTruncated classB=$classB');
     expect(violations, 0);
+    expect(classB, 0);
   });
 }
