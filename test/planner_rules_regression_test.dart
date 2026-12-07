@@ -536,23 +536,15 @@ void main() {
       final db = TransitDatabase.instance;
       await db.ensureLoaded();
       const taiHing = TransitPlace(
-        id: 'case_c_tai_hing',
-        nameZh: '大興花園',
-        nameEn: 'Tai Hing Gardens',
+        id: 'osm_way_220339640',
+        nameZh: '大興花園第一期',
+        nameEn: 'Tai Hing Garden Phase 1',
         subtitle: '',
-        lat: 22.4034,
-        lng: 113.9722,
+        lat: 22.40006,
+        lng: 113.97263,
         category: PlaceCategory.landmark,
       );
-      const tum = TransitPlace(
-        id: 'case_c_tum',
-        nameZh: '屯門站',
-        nameEn: 'Tuen Mun Station',
-        subtitle: '',
-        lat: 22.3951,
-        lng: 113.9731,
-        category: PlaceCategory.mtr,
-      );
+      final tum = db.getStopPlaceById('TUM')!;
       const tk = TransitPlace(
         id: 'osm_way_176355915',
         nameZh: '荃景花園',
@@ -570,6 +562,7 @@ void main() {
       );
       expect(resA, isNotEmpty);
       expect(resA.any((o) => o.legs.any((l) => l.routeNo == '66M')), isTrue);
+      expect(resA.any((o) => o.legs.any((l) => l.mode == TransportMode.mtr)), isTrue);
 
       final resB = await RoutePlanner.planRoutes(
         tum,
@@ -578,6 +571,7 @@ void main() {
       );
       expect(resB, isNotEmpty);
       expect(resB.any((o) => o.legs.any((l) => l.routeNo == '60M')), isTrue);
+      expect(resB.any((o) => o.legs.any((l) => l.mode == TransportMode.mtr)), isTrue);
     });
   });
 }

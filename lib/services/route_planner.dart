@@ -3636,10 +3636,17 @@ class RoutePlanner {
       }
     }
 
+    bool isPureMtr(RouteOption r) =>
+        r.legs.any((l) => l.mode == TransportMode.mtr) &&
+        r.legs.every(
+          (l) => l.mode == TransportMode.mtr || l.mode == TransportMode.walk,
+        );
+
     final kept = <RouteOption>[];
     for (final opt in options) {
       if (opt.transfers == 0 ||
           isFerryRoute(opt) ||
+          isPureMtr(opt) ||
           opt.effectiveTotalTimeMin() <=
               bestDirectMin - kDominatedTransferMinSavings ||
           perceivedCost(opt) <= bestDirectPc) {
@@ -3731,9 +3738,16 @@ class RoutePlanner {
     final modeCount = <TransportMode, int>{};
     final bestPerMode = <TransportMode, RouteOption>{};
     final bestPcPerMode = <TransportMode, double>{};
+    RouteOption? bestPureMtr;
+    double bestPureMtrPc = double.infinity;
     for (final o in list) {
       final pc = perceivedCost(o);
-      for (final m in modesOf(o)) {
+      final ms = modesOf(o);
+      if (ms.length == 1 && ms.first == TransportMode.mtr && pc < bestPureMtrPc) {
+        bestPureMtrPc = pc;
+        bestPureMtr = o;
+      }
+      for (final m in ms) {
         modeCount[m] = (modeCount[m] ?? 0) + 1;
         if (!bestPcPerMode.containsKey(m) || pc < bestPcPerMode[m]!) {
           bestPcPerMode[m] = pc;
@@ -3758,6 +3772,7 @@ class RoutePlanner {
     final similarDirectDropped = <RouteOption>[];
     for (final x in list) {
       final protectedMode = isFerry(x) ||
+          identical(bestPureMtr, x) ||
           modesOf(x).any((m) =>
               (modeCount[m] ?? 0) <= 1 || identical(bestPerMode[m], x));
       final dominators = protectedMode

@@ -72,17 +72,17 @@ void main() {
       ('UNI->SHT', db.getStopPlaceById('UNI')!, db.getStopPlaceById('SHT')!),
       (
         'TaiHing->Allway',
-        const TransitPlace(id: 'tm_th', nameZh: '大興花園', nameEn: 'Tai Hing Gardens', subtitle: '', lat: 22.4034, lng: 113.9722, category: PlaceCategory.landmark),
-        const TransitPlace(id: 'tw_aw', nameZh: '荃威花園', nameEn: 'Allway Gardens', subtitle: '', lat: 22.3792, lng: 114.1072, category: PlaceCategory.landmark),
+        const TransitPlace(id: 'osm_way_220339640', nameZh: '大興花園第一期', nameEn: 'Tai Hing Garden Phase 1', subtitle: '', lat: 22.40006, lng: 113.97263, category: PlaceCategory.landmark),
+        const TransitPlace(id: 'osm_relation_10958787', nameZh: '荃威花園', nameEn: 'Allway Gardens', subtitle: '', lat: 22.37823, lng: 114.10381, category: PlaceCategory.landmark),
       ),
       (
         'TaiHing->TK',
-        const TransitPlace(id: 'tm_th2', nameZh: '大興花園', nameEn: 'Tai Hing Gardens', subtitle: '', lat: 22.4034, lng: 113.9722, category: PlaceCategory.landmark),
+        const TransitPlace(id: 'osm_way_220339640', nameZh: '大興花園第一期', nameEn: 'Tai Hing Garden Phase 1', subtitle: '', lat: 22.40006, lng: 113.97263, category: PlaceCategory.landmark),
         tsuenKing,
       ),
       (
         'TUM->TK',
-        const TransitPlace(id: 'tm_tum', nameZh: '屯門站', nameEn: 'Tuen Mun Station', subtitle: '', lat: 22.3951, lng: 113.9731, category: PlaceCategory.mtr),
+        db.getStopPlaceById('TUM')!,
         tsuenKing,
       ),
     ];
