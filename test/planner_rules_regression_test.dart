@@ -381,6 +381,47 @@ void main() {
         expect(opts, isNotEmpty);
         expect(opts.first.backtrackPenaltyMin, lessThan(10.0));
       }
+
+      // 8. 沙田站 -> 穗禾苑商場 (bus only, radius 500): no option with final walk > 650m
+      // unless fallback, and 182 (富豪花園) must not appear.
+      final sht = db.getStopPlaceById('SHT')!;
+      final busOnly = {
+        TransportMode.kmb,
+        TransportMode.ctb,
+        TransportMode.lwb,
+        TransportMode.kmbCtb,
+        TransportMode.nlb,
+        TransportMode.mtrBus,
+      };
+      final shtBusOpts = await RoutePlanner.planRoutes(
+        sht,
+        suiWo,
+        departureTimeHk: dep,
+        enabledModes: busOnly,
+        searchRadiusMeters: 500.0,
+      );
+      expect(shtBusOpts, isNotEmpty);
+      expect(
+        shtBusOpts.any((o) => o.legs.any((l) => l.routeNo == '182')),
+        isFalse,
+      );
+      for (final o in shtBusOpts) {
+        if (!o.isWalkRadiusFallback && o.legs.last.mode == TransportMode.walk) {
+          expect(o.legs.last.walkMeters ?? 0, lessThanOrEqualTo(650));
+        }
+      }
+      // Also at radius 900 with 182's 富豪花園 (walk=4124m > 1170m), 182 is dropped.
+      final shtBus900 = await RoutePlanner.planRoutes(
+        sht,
+        suiWo,
+        departureTimeHk: dep,
+        enabledModes: busOnly,
+        searchRadiusMeters: 900.0,
+      );
+      expect(
+        shtBus900.any((o) => o.legs.any((l) => l.routeNo == '182')),
+        isFalse,
+      );
     });
   });
 }

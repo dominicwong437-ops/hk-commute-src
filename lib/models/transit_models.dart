@@ -1563,6 +1563,7 @@ class RouteOption {
   final String? discountDescription;
   final bool hasLiveEta;
   final bool isHigherFareFallback;
+  final bool isWalkRadiusFallback;
   final double backtrackPenaltyMin;
 
   const RouteOption({
@@ -1575,10 +1576,15 @@ class RouteOption {
     this.discountDescription,
     this.hasLiveEta = false,
     this.isHigherFareFallback = false,
+    this.isWalkRadiusFallback = false,
     this.backtrackPenaltyMin = 0.0,
   });
 
-  RouteOption copyWith({double? backtrackPenaltyMin}) => RouteOption(
+  RouteOption copyWith({
+    double? backtrackPenaltyMin,
+    bool? isWalkRadiusFallback,
+  }) =>
+      RouteOption(
         id: id,
         title: title,
         legs: legs,
@@ -1588,6 +1594,7 @@ class RouteOption {
         discountDescription: discountDescription,
         hasLiveEta: hasLiveEta,
         isHigherFareFallback: isHigherFareFallback,
+        isWalkRadiusFallback: isWalkRadiusFallback ?? this.isWalkRadiusFallback,
         backtrackPenaltyMin: backtrackPenaltyMin ?? this.backtrackPenaltyMin,
       );
 

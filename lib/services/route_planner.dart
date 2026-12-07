@@ -675,6 +675,7 @@ class RoutePlanner {
       discountDescription: opt.discountDescription,
       hasLiveEta: anyLive,
       isHigherFareFallback: opt.isHigherFareFallback,
+      isWalkRadiusFallback: opt.isWalkRadiusFallback,
       backtrackPenaltyMin: opt.backtrackPenaltyMin,
     );
   }
@@ -3257,13 +3258,19 @@ class RoutePlanner {
         dest: dest,
       ),
     );
+    final radiusFiltered = filterByRealWalkRadius(
+      filteredCandidates,
+      radiusMeters: radius,
+      departureTimeHk: depTime,
+      holidays: db.holidays,
+    );
     int finalWalkMinutes(RouteOption r) {
       if (r.legs.isEmpty || r.legs.last.mode != TransportMode.walk) return 0;
       return r.legs.last.walkMin ?? r.legs.last.durationMin;
     }
 
     final modesWithShortFinalWalk = <TransportMode>{};
-    for (final c in filteredCandidates) {
+    for (final c in radiusFiltered) {
       if (finalWalkMinutes(c) <= 25) {
         for (final l in c.legs) {
           if (l.mode != TransportMode.walk) {
@@ -3273,7 +3280,7 @@ class RoutePlanner {
       }
     }
     candidates.addAll(
-      filteredCandidates.where((c) {
+      radiusFiltered.where((c) {
         if (finalWalkMinutes(c) <= 25) return true;
         final transitModes = c.legs
             .where((l) => l.mode != TransportMode.walk)
@@ -3284,7 +3291,7 @@ class RoutePlanner {
       }),
     );
     if (candidates.isEmpty) {
-      candidates.addAll(filteredCandidates);
+      candidates.addAll(radiusFiltered);
     }
     if (candidates.isEmpty) return [];
 
@@ -4074,6 +4081,69 @@ class RoutePlanner {
           .fold<int>(0, (s, l) => s + (l.walkMeters ?? 0));
       return transitMin <= pureMin - 4 && transitWalkM <= pureWalkM * 0.6;
     }).toList();
+  }
+
+  /// Drops transit options whose origin-walk, destination-walk, or transfer-walk
+  /// real distance ([RouteLeg.walkMeters]) exceeds `radiusMeters * 1.3` (or
+  /// `transferMaxMeters` for transfer walk legs). If no transit option survives,
+  /// falls back to keeping up to the best 3 sorted by [perceivedCost] with
+  /// [RouteOption.isWalkRadiusFallback] = `true`.
+  @visibleForTesting
+  static List<RouteOption> filterByRealWalkRadius(
+    List<RouteOption> options, {
+    required double radiusMeters,
+    double transferMaxMeters = 650.0,
+    DateTime? departureTimeHk,
+    Set<String>? holidays,
+  }) {
+    if (options.isEmpty) return options;
+    final maxEndpointM = radiusMeters * 1.3;
+    final pureWalks = <RouteOption>[];
+    final transitOpts = <RouteOption>[];
+    for (final o in options) {
+      if (o.id == 'walk-direct' ||
+          o.legs.every((l) => l.mode == TransportMode.walk)) {
+        pureWalks.add(o);
+      } else {
+        transitOpts.add(o);
+      }
+    }
+    if (transitOpts.isEmpty) return options;
+
+    bool exceedsWalkLimit(RouteOption o) {
+      for (int i = 0; i < o.legs.length; i++) {
+        final l = o.legs[i];
+        if (l.mode != TransportMode.walk) continue;
+        final m = l.walkMeters ?? 0;
+        if (m <= 0) continue;
+        if (l.isTransferLeg) {
+          if (m > transferMaxMeters) return true;
+        } else if (i == 0 || i == o.legs.length - 1) {
+          if (m > maxEndpointM) return true;
+        }
+      }
+      return false;
+    }
+
+    final keptTransit = transitOpts.where((o) => !exceedsWalkLimit(o)).toList();
+    if (keptTransit.isNotEmpty) {
+      return [...pureWalks, ...keptTransit];
+    }
+
+    // Fallback: no transit option within real walk radius -> keep best 3 and flag.
+    final ranked = [...transitOpts]..sort((a, b) => perceivedCost(
+          a,
+          departureTimeHk: departureTimeHk,
+          holidays: holidays,
+        ).compareTo(perceivedCost(
+          b,
+          departureTimeHk: departureTimeHk,
+          holidays: holidays,
+        )));
+    return [
+      ...pureWalks,
+      for (final o in ranked.take(3)) o.copyWith(isWalkRadiusFallback: true),
+    ];
   }
 
   /// Merges/deduplicates planned [RouteOption]s that share the same transit leg
