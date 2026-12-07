@@ -3757,7 +3757,7 @@ class RoutePlanner {
         if (x.transfers == 0) {
           final xMin = x.effectiveTotalTimeMin();
           final xPc = perceivedCost(x);
-          final withinThreshold = dominators.any((y) =>
+          final withinThreshold = dominators.every((y) =>
               y.transfers == 0 &&
               xMin <= y.effectiveTotalTimeMin() + 5 &&
               xPc <= perceivedCost(y) * 1.2);
