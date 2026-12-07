@@ -3727,9 +3727,16 @@ class RoutePlanner {
         .map((l) => l.mode)
         .toSet();
     final modeCount = <TransportMode, int>{};
+    final bestPerMode = <TransportMode, RouteOption>{};
+    final bestPcPerMode = <TransportMode, double>{};
     for (final o in list) {
+      final pc = perceivedCost(o);
       for (final m in modesOf(o)) {
         modeCount[m] = (modeCount[m] ?? 0) + 1;
+        if (!bestPcPerMode.containsKey(m) || pc < bestPcPerMode[m]!) {
+          bestPcPerMode[m] = pc;
+          bestPerMode[m] = o;
+        }
       }
     }
     bool dominates(RouteOption y, RouteOption x) {
@@ -3749,7 +3756,8 @@ class RoutePlanner {
     final similarDirectDropped = <RouteOption>[];
     for (final x in list) {
       final protectedMode = isFerry(x) ||
-          modesOf(x).any((m) => (modeCount[m] ?? 0) <= 1);
+          modesOf(x).any((m) =>
+              (modeCount[m] ?? 0) <= 1 || identical(bestPerMode[m], x));
       final dominators = protectedMode
           ? const <RouteOption>[]
           : list.where((y) => !identical(y, x) && dominates(y, x)).toList();
