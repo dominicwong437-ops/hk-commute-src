@@ -83,6 +83,7 @@ void main() {
       expect(remaining.length, 1);
 
       // Advance clock past 7-day TTL -> disk entry expires and re-fetches.
+      (remaining.first as File).setLastModifiedSync(now);
       debugSharedTileProvider.clearMemoryForTesting();
       now = now.add(const Duration(days: 8));
       await debugSharedTileProvider.fetchBytes(url2);
