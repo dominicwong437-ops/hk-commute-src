@@ -4347,8 +4347,11 @@ class RoutePlanner {
         continue;
       }
 
-      // 2. Prune transfers whose leg is already a direct route unless cheaper or faster.
+      // 2. Prune transfers whose leg is already a direct route unless cheaper, faster, or less walking.
       bool dominatedByOwnDirectLeg = false;
+      int optWalkM(RouteOption o) => o.legs
+          .where((l) => l.mode == TransportMode.walk)
+          .fold<int>(0, (s, l) => s + (l.walkMeters ?? 0));
       for (final leg in transitLegs) {
         final direct = directByRouteKey[_transferLegRouteKey(leg)];
         if (direct != null) {
@@ -4356,7 +4359,8 @@ class RoutePlanner {
               opt.discountedAdultFare < direct.discountedAdultFare - 0.10;
           final isMeaningfullyFaster =
               opt.totalTimeMin <= direct.totalTimeMin - 5;
-          if (!isStrictlyCheaper && !isMeaningfullyFaster) {
+          final savesWalk = optWalkM(opt) < optWalkM(direct);
+          if (!isStrictlyCheaper && !isMeaningfullyFaster && !savesWalk) {
             dominatedByOwnDirectLeg = true;
             break;
           }

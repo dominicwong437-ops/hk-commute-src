@@ -89,6 +89,17 @@ void main() {
 
     const radii = [300.0, 400.0, 500.0, 600.0, 800.0, 1000.0];
     int violations = 0;
+    int classA = 0;
+    int classTruncated = 0;
+    int classB = 0;
+
+    String routeSeq(RouteOption o) => o.legs
+        .where((l) => l.mode != TransportMode.walk)
+        .map((l) => '${l.mode.name}:${l.routeNo}')
+        .join('->');
+    int walkMeters(RouteOption o) => o.legs
+        .where((l) => l.mode == TransportMode.walk)
+        .fold<int>(0, (s, l) => s + (l.walkMeters ?? 0));
 
     for (final q in queries) {
       List<RouteOption>? prevOpts;
@@ -116,11 +127,40 @@ void main() {
               'newBest=${opts.isEmpty ? "EMPTY" : "${opts.first.title}(pc=${RoutePlanner.perceivedCost(opts.first, departureTimeHk: dep).toStringAsFixed(1)})"}',
             );
           }
+          final lastPc = opts.length >= 10
+              ? RoutePlanner.perceivedCost(opts.last, departureTimeHk: dep)
+              : double.infinity;
+          for (final po in prevOpts) {
+            final pSeq = routeSeq(po);
+            if (opts.any((o) => routeSeq(o) == pSeq)) continue;
+            final pEff = po.effectiveTotalTimeMin();
+            final pFare = po.discountedAdultFare;
+            final pWalk = walkMeters(po);
+            final pPc = RoutePlanner.perceivedCost(po, departureTimeHk: dep);
+            final sup = opts.any((o) {
+              final oEff = o.effectiveTotalTimeMin();
+              final oFare = o.discountedAdultFare;
+              final oWalk = walkMeters(o);
+              if (oEff > pEff || oFare > pFare + 0.001 || oWalk > pWalk) return false;
+              return oEff < pEff || oFare < pFare - 0.001 || oWalk < pWalk;
+            });
+            if (sup) {
+              classA++;
+            } else if (opts.length >= 10 && pPc >= lastPc - 0.05) {
+              classTruncated++;
+            } else {
+              classB++;
+              // ignore: avoid_print
+              print('CLASS_B ${q.$1} $prevRad->$r: $pSeq(eff=$pEff,fare=$pFare,w=$pWalk,pc=${pPc.toStringAsFixed(1)})');
+            }
+          }
         }
         prevOpts = opts;
         prevRad = r;
       }
     }
+    // ignore: avoid_print
+    print('MONOTONICITY_AUDIT: bestViolations=$violations classA=$classA truncated=$classTruncated classB=$classB');
     expect(violations, 0);
   });
 }
