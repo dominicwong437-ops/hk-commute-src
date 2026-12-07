@@ -2929,7 +2929,7 @@ class RoutePlanner {
               final d = destDistMap[sIdx];
               if (d != null) {
                 final st = db.stops[sIdx];
-                final realM = MtrGuideData.estimateHkWalk(
+                final est = MtrGuideData.estimateHkWalk(
                   fromLat: st.lat,
                   fromLng: st.lng,
                   toLat: dest.lat,
@@ -2937,8 +2937,10 @@ class RoutePlanner {
                   overrideStraightMeters: d,
                   unverifiedWalkFactor:
                       (st.mask & 4) == 0 ? destUnverifiedWalkFactor : 1.0,
-                ).walkMeters;
-                if (realM <= radius * 1.3) {
+                );
+                if (est.walkMeters <= radius * 1.3 &&
+                    !est.hardSlope &&
+                    est.climbPenaltyMin < kSteepEndClimbPenaltyMin) {
                   r1AlreadyNearDest = true;
                   break;
                 }
