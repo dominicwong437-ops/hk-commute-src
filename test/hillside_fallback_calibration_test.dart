@@ -10,6 +10,7 @@ void main() {
   test('Hillside fallback calibration across 6 sampled pairs + Lek Ping Rd anchor', () async {
     await TransitDatabase.instance.ensureLoaded();
     await ElevationService.instance.ensureLoaded();
+    await MtrGuideData.ensureWalkBarriersLoaded();
     WalkMatrix.instance.resetForTest();
     MtrGuideData.clearWalkEstimateMemo();
 

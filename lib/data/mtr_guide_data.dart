@@ -455,7 +455,7 @@ class MtrGuideData {
         final dz = (z1 - z0).abs();
         if (dz > 20.0) {
           final hillFactor =
-              (dz <= 40.0 ? 1.69 : (dz <= 80.0 ? 1.65 : 4.7)).clamp(1.3, 5.5);
+              (dz <= 40.0 ? 1.58 : (dz <= 80.0 ? 1.64 : 2.47)).clamp(1.3, 5.5);
           detourFactor = max(detourFactor, hillFactor);
         }
       }

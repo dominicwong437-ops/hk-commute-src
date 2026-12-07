@@ -34,6 +34,18 @@
       "factor": 1.0,
       "min_m": 2900,
       "note": "Lai Ping Rd -> CUHK Four Pillars (OSRM campus footway shortcut 1015m vs ~42min real)"
+    },
+    {
+      "zhStop": "麗坪路, 近尚珩 -> 赤泥坪 (20013029 -> DF3F6652DC307265)",
+      "lat": 22.41342,
+      "lng": 114.20201,
+      "radiusM": 50,
+      "destLat": 22.4183,
+      "destLng": 114.2018,
+      "destRadiusM": 50,
+      "factor": 1.0,
+      "min_m": 2793,
+      "note": "LandsD PedRoute API 2793.5m (|dz|=93m, straight=543m, steep hillside detour)"
     }
   ]
 }
