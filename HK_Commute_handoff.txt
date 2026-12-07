@@ -1,0 +1,43 @@
+HK Commute — Handoff Summary (2026-12-06)
+==========================================
+
+Completed
+---------
+- F/F2: CUHK campus MultiPolygon boundary + gate model
+- R1: Merged gov (LandsD 3D Pedestrian Network) + OSRM walk matrix
+- C1 / v6-v8: Snap fixes and short-pair guard (straight <= 150 m && road > 2*straight + 150)
+- Stop->stop hillside fallback: |dz| > 20 m -> factor 4.7 (provisional)
+- S1: User-adjustable walk speed (central AppPrefs.scaleWalkMinutes, incl. MTR interchange & tunnel)
+- M1: Map bottom panel half-snap sized to 50% of screen height (clamped to keep >=25% map visible)
+- P1: Lazy LandsD PedRoute geometry in WalkLegMapScreen (200-entry LRU, 3 s timeout, 10-min negative cache)
+- F1: Tile cache in HkMapTiles (256-tile memory LRU, 100 MB disk cap, 7-day TTL)
+- A1: Backtracking penalty (300 s + 0.5 s/m for d(B,D) > d(A,D) + 150 m; +3 min over-ride-then-walk-back)
+- A2: Short-trip filter (pure walk <= 10 min: keep transit only if <= pureWalk - 4 min and walk <= 0.6x)
+- A3: Minimum transfer buffer (clamp(0.15 * nextHeadway, 2, 5) min for explicit-departure transfers)
+- <=2-stop reversal: +10 min penalty when first transit leg <= 2 stops and second leg reverses (cos < -0.5)
+- Real walk radius filter: 1.3x cap on origin/dest walkMeters, 650 m on transfer walkMeters (top-3 fallback flagged)
+- Monotonicity fix: hard constraints (filterByRealWalkRadius) before dominance/prune; r1AlreadyNearDest/r2AlreadyNearOrigin use real walk distance; pruneSlowTransferRoutes preserves lower perceivedCost transfers; planner_monotonicity_test (15 queries x 5 radii, 0 violations)
+
+Constants
+---------
+- walk_matrix.bin bundled version: 8 (remote per-file version must be >= 9)
+- Real walk radius cap: 1.3x (origin/dest), transfer max: 650 m
+- Backtrack penalty: 300 s + 0.5 s/m; <=2-stop reversal: +10 min
+- Tile cache: 100 MB disk cap, 7-day TTL
+- PedRoute negative cache: 10 min
+
+Lessons
+-------
+- Run tests in a clean worktree before push (missed pubspec/mtr_guide_data once)
+- Never push with assertions weakened
+- Agent guesses causes — demand stage traces
+- Use nohup + polling for builds > 10 min
+
+Open / Todo
+-----------
+- G3: >=2-transfer routes not generated (accepted limitation)
+- Planner performance profiling/optimization
+- Transfer-edge generation rules (3D <= 500 m, detour <= 2.5, dz <= 25 m)
+- Redundant-rule cleanup
+- Walk geometry for RouteDetailScreen
+- Hill fallback factor calibration (4.7x provisional)
