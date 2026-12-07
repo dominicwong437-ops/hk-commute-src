@@ -41,3 +41,23 @@ Open / Todo
 - Redundant-rule cleanup
 - Walk geometry for RouteDetailScreen
 - Hill fallback factor calibration (4.7x provisional)
+
+--- Update (2026-12-07, after c014191) ---
+Completed since c014191:
+- Pure-MTR protection: preserved bestPureMtr in filterPassThroughAndDominated and exempted isPureMtr in pruneSlowTransferRoutes.
+- pickTop ignoreCap fix: honor ignoreCap:true so mode representatives (pureMTR and per-mode) are never evicted by poolLimit=15.
+- estimateHkWalk memoization: included WalkMatrix.generation, overrideStraightMeters, and mtrStationCode in memoKey (1000 m median 1747 ms -> 806 ms, 92.9% hit rate).
+- Case C similar-direct-alternatives: keep up to 2 dominated direct alternatives within +5 min and +20% perceivedCost of every dominator.
+- Redundant-transfer rule 2b: prune 1-transfer routes when R1 continues to a later stop within 300 m real walk of dest and R1-only time <= transfer time + 3 min.
+- pruneSlowTransferRoutes & dominatedByOwnDirectLeg: preserve transfer options that have lower fare or lower walk than direct routes.
+- r1AlreadyNearDest steep-walk guard: only skip 1-transfer generation when the direct alighting also passes steep-walk hard constraints.
+- Hillside fallback calibration: replaced 4.7x constant with |dz| band medians 1.58/1.64/2.47 (fitted on 81 LandsD PedRoute pairs, p90 ~40%) + documented walk_barriers.json entry for 20013029 -> DF3F6652DC307265 (2793 m).
+- Monotonicity test: 18 queries x 6 radii [300,400,500,600,800,1000], reclassified classB == 0.
+
+Lessons:
+- Tests calling RoutePlanner.planRoutes must pass a fixed departureTimeHk (e.g. Sunday 08:50 HK) to avoid pre-first-train CI flakiness.
+
+Todo:
+- Stop->stop pairs in walk_matrix.bin
+- Route-detail walk geometry
+- Redundant-rule cleanup
