@@ -3982,6 +3982,29 @@ class RoutePlanner {
       }
     }
 
+    // Reversal transfer: first transit leg <= 2 stops and second leg returns
+    // past first boarding point.
+    if (transitIndices.length >= 2) {
+      final leg1 = r.legs[transitIndices[0]];
+      if (leg1.stopsCount <= 2) {
+        final a1 = boardCoords(transitIndices[0]);
+        final b1 = alightCoords(transitIndices[0]);
+        final b2 = alightCoords(transitIndices[1]);
+        if (a1 != null && b1 != null && b2 != null) {
+          final cosLat = cos(a1.$1 * pi / 180.0);
+          final v1x = (b1.$2 - a1.$2) * cosLat;
+          final v1y = b1.$1 - a1.$1;
+          final v2x = (b2.$2 - b1.$2) * cosLat;
+          final v2y = b2.$1 - b1.$1;
+          final dot = v1x * v2x + v1y * v2y;
+          final d1Sq = v1x * v1x + v1y * v1y;
+          if (dot < -d1Sq) {
+            penaltyMin += 10.0;
+          }
+        }
+      }
+    }
+
     // Over-ride-then-walk-back on last transit leg + trailing walk leg.
     final lastTransitIdx = transitIndices.last;
     if (lastTransitIdx + 1 < r.legs.length &&
