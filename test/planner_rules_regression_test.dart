@@ -422,6 +422,54 @@ void main() {
         shtBus900.any((o) => o.legs.any((l) => l.routeNo == '182')),
         isFalse,
       );
+
+      // 9. filterByRealWalkRadius fallback: when all transit options exceed cap,
+      // keeps top 3 by perceivedCost with isWalkRadiusFallback = true.
+      RouteOption makeLongWalkOpt(String id, int totalMin, int walkM) =>
+          RouteOption(
+            id: id,
+            title: id,
+            legs: [
+              RouteLeg(
+                mode: TransportMode.kmb,
+                routeNo: '1',
+                routeDisplay: '1',
+                fromName: 'A',
+                toName: 'B',
+                stopsCount: 1,
+                durationMin: totalMin - 10,
+                adultFare: 5.0,
+                note: '',
+              ),
+              RouteLeg(
+                mode: TransportMode.walk,
+                routeNo: '步行',
+                routeDisplay: '步行',
+                fromName: 'B',
+                toName: 'C',
+                stopsCount: 0,
+                durationMin: 10,
+                adultFare: 0.0,
+                note: '',
+                walkMin: 10,
+                walkMeters: walkM,
+              ),
+            ],
+            totalTimeMin: totalMin,
+            originalAdultFare: 5.0,
+            discountedAdultFare: 5.0,
+          );
+      final fb = RoutePlanner.filterByRealWalkRadius(
+        [
+          makeLongWalkOpt('opt4', 40, 900),
+          makeLongWalkOpt('opt1', 20, 900),
+          makeLongWalkOpt('opt3', 30, 900),
+          makeLongWalkOpt('opt2', 25, 900),
+        ],
+        radiusMeters: 400.0, // cap = 520m, all 4 exceed
+      );
+      expect(fb.map((o) => o.id).toList(), ['opt1', 'opt2', 'opt3']);
+      expect(fb.every((o) => o.isWalkRadiusFallback), isTrue);
     });
   });
 }
