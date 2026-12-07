@@ -3334,7 +3334,7 @@ class RoutePlanner {
 
     void pickTop(List<RouteOption> list, int count, {bool ignoreCap = false}) {
       for (final opt in list) {
-        if (selected.length >= poolLimit) return;
+        if (!ignoreCap && selected.length >= poolLimit) return;
         if (pickedIds.add(opt.id)) {
           selected.add(opt);
           count--;
