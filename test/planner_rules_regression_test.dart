@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/data/mtr_guide_data.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
 import 'package:hk_transit_app/services/route_planner.dart';
@@ -334,6 +335,52 @@ void main() {
       final q5 =
           await RoutePlanner.planRoutes(tsuenKing, suiWo, departureTimeHk: dep);
       expect(q5, isNotEmpty);
+
+      // 6. 麗坪路近尚珩 (20013029) -> 香港中文大學 (Mon 08:20): no 74A->72A reversal,
+      // and walk 20013029 -> DF3F6652DC307265 (赤泥坪) >= 2500 m.
+      final s20013029 = db.stops.firstWhere((s) => s.stopId == '20013029');
+      final sCnp = db.stops.firstWhere((s) => s.stopId == 'DF3F6652DC307265');
+      final lpToCuhk = await RoutePlanner.planRoutes(
+        TransitPlace.fromDbStop(s20013029),
+        cuhk,
+        departureTimeHk: DateTime(2026, 12, 7, 8, 20),
+      );
+      expect(lpToCuhk, isNotEmpty);
+      for (final o in lpToCuhk) {
+        final tLegs =
+            o.legs.where((l) => l.mode != TransportMode.walk).toList();
+        for (int i = 0; i < tLegs.length - 1; i++) {
+          expect(
+            tLegs[i].routeNo == '74A' && tLegs[i + 1].routeNo == '72A',
+            isFalse,
+            reason: '74A->72A reversal must not appear for 20013029->CUHK',
+          );
+        }
+      }
+      final estCnp = MtrGuideData.estimateHkWalk(
+        fromLat: s20013029.lat,
+        fromLng: s20013029.lng,
+        toLat: sCnp.lat,
+        toLng: sCnp.lng,
+      );
+      expect(estCnp.walkMeters, greaterThanOrEqualTo(2500));
+
+      // 7. 5 normal short transfers must not receive +10m reversal penalty.
+      for (final pair in [
+        ('KWF', 'KWT'),
+        ('SHT', 'MOK'),
+        ('TAW', 'HOK'),
+        ('KOT', 'TST'),
+        ('LAK', 'WHA'),
+      ]) {
+        final opts = await RoutePlanner.planRoutes(
+          db.getStopPlaceById(pair.$1)!,
+          db.getStopPlaceById(pair.$2)!,
+          departureTimeHk: dep,
+        );
+        expect(opts, isNotEmpty);
+        expect(opts.first.backtrackPenaltyMin, lessThan(10.0));
+      }
     });
   });
 }

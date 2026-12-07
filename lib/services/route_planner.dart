@@ -3998,7 +3998,10 @@ class RoutePlanner {
           final v2y = b2.$1 - b1.$1;
           final dot = v1x * v2x + v1y * v2y;
           final d1Sq = v1x * v1x + v1y * v1y;
-          if (dot < -d1Sq) {
+          final d2Sq = v2x * v2x + v2y * v2y;
+          if (d1Sq > 1e-12 &&
+              d2Sq > 1e-12 &&
+              dot < -0.5 * sqrt(d1Sq * d2Sq)) {
             penaltyMin += 10.0;
           }
         }

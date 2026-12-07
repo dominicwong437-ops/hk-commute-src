@@ -443,11 +443,18 @@ class MtrGuideData {
     } else if (matrixMeters != null) {
       return max(15, matrixMeters);
     }
-    final detourFactor = stationGap
+    double detourFactor = stationGap
         ? max(kStationGapDetourFactor, unverifiedWalk ? unverifiedWalkFactor : 0.0)
         : unverifiedWalk
             ? unverifiedWalkFactor
             : (straightM < 50 ? 1.05 : (crowded ? 1.24 : 1.18));
+    if (ElevationService.instance.isLoaded) {
+      final z0 = ElevationService.instance.elevationAt(fromLat, fromLng);
+      final z1 = ElevationService.instance.elevationAt(toLat, toLng);
+      if (z0 != null && z1 != null && (z1 - z0).abs() > 20.0) {
+        detourFactor = max(detourFactor, 4.7);
+      }
+    }
     return max(15, (straightM * detourFactor).round());
   }
 
