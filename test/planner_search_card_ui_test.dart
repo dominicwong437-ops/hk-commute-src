@@ -98,7 +98,6 @@ void main() {
       }
 
       // Tap top, bottom, and corners of the 44x44 button (+/-20 px from center)
-      final center = swapRect.center;
       int expectedSwaps = 0;
       for (final offset in const [
         Offset(0, -20),
@@ -106,6 +105,7 @@ void main() {
         Offset(-20, -20),
         Offset(20, 20),
       ]) {
+        final center = tester.getRect(swapFinder).center;
         await tester.tapAt(center + offset);
         await tester.pump(const Duration(milliseconds: 350));
         expectedSwaps++;
@@ -284,6 +284,89 @@ void main() {
       expect(planBtnRect.bottom, lessThanOrEqualTo(viewportH));
       expect(remainingForFavs, greaterThanOrEqualTo(78.0));
       await tester.pump(const Duration(milliseconds: 350));
+    }
+  });
+
+  testWidgets('ISSUE 1: origin address wraps to 2 lines without ellipsis or overlap across 280..412 and 1.0..2.5', (tester) async {
+    for (final width in [280.0, 320.0, 360.0, 412.0]) {
+      for (final scale in [1.0, 1.3, 1.6, 2.0, 2.5]) {
+        final controller = PlannerController();
+        addTearDown(controller.dispose);
+        controller.setOrigin(TransitPlace(
+          id: 'gps_cur',
+          nameZh: '目前位置（近 河旺街, 大興花園第1期外）',
+          nameEn: 'Current Location',
+          subtitle: '',
+          category: PlaceCategory.landmark,
+          lat: 22.4000,
+          lng: 113.9700,
+          isGps: true,
+        ));
+        controller.setDest(TransitPlace(
+          id: 'dest_sht',
+          nameZh: '沙田市中心',
+          nameEn: 'Sha Tin Central',
+          subtitle: '',
+          category: PlaceCategory.landmark,
+          lat: 22.3820,
+          lng: 114.1880,
+        ));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: Size(width, 800),
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  child: SizedBox(
+                    width: width,
+                    child: PlannerSearchCard(
+                      controller: controller,
+                      onUseGps: () {},
+                      onPickDepartureTime: () {},
+                      onPlanRoutes: () {},
+                      onToggleMode: (_, _) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final originFinder = find.text('目前位置（近 河旺街, 大興花園第1期外）');
+        expect(originFinder, findsOneWidget);
+        final renderObj = tester.renderObject(originFinder);
+        // Find RenderParagraph inside RichText/Text
+        final richFinder = find.descendant(
+          of: originFinder,
+          matching: find.byType(RichText),
+        );
+        final rp = (richFinder.evaluate().isNotEmpty
+            ? tester.renderObject(richFinder.first)
+            : renderObj);
+        final didExceed = (rp as dynamic).didExceedMaxLines as bool;
+        final textWidget = tester.widget<Text>(originFinder);
+        final originRect = tester.getRect(originFinder);
+        final swapRect = tester.getRect(find.byTooltip('互換起點與目的地'));
+        final locateRect = tester.getRect(find.byIcon(Icons.my_location));
+        debugPrint('ISSUE1 w=$width s=$scale maxLines=${textWidget.maxLines} didExceed=$didExceed originRect=$originRect swapRect=$swapRect');
+        expect(textWidget.maxLines, 2, reason: 'w=$width s=$scale');
+        if (scale == 1.0 && width >= 320.0) {
+          expect(didExceed, isFalse, reason: 'w=$width s=$scale didExceedMaxLines');
+        } else {
+          // Wrapped to at least 2 lines (never truncated on 1 line)
+          expect(originRect.height, greaterThan(20.0 * scale * 1.4),
+              reason: 'w=$width s=$scale should wrap to 2 lines');
+        }
+        expect(originRect.overlaps(swapRect), isFalse, reason: 'w=$width s=$scale swap overlap');
+        expect(originRect.overlaps(locateRect), isFalse, reason: 'w=$width s=$scale locate overlap');
+        await tester.pump(const Duration(milliseconds: 350));
+      }
     }
   });
 }

@@ -721,7 +721,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
           if (_activeField != _ActiveSearchField.none)
             _buildInlineSuggestionsList(context, colorScheme),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
 
           // Three equal-width dropdown pills (time · passenger · payment)
           Row(
@@ -769,6 +769,8 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
               Expanded(
                 child: Text(
                   '交通工具',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -776,33 +778,41 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                   ),
                 ),
               ),
-              TextButton(
-                onPressed: () =>
-                    setState(() => _showRadiusSlider = !_showRadiusSlider),
-                style: TextButton.styleFrom(
-                  foregroundColor: tokens.brand,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  minimumSize: const Size(44, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '半徑 ${controller.searchRadiusMeters.round()}m',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
+              Flexible(
+                child: TextButton(
+                  onPressed: () =>
+                      setState(() => _showRadiusSlider = !_showRadiusSlider),
+                  style: TextButton.styleFrom(
+                    foregroundColor: tokens.brand,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: const Size(44, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '半徑 ${controller.searchRadiusMeters.round()}m',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.brand,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        _showRadiusSlider
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                        size: 16,
                         color: tokens.brand,
                       ),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(
-                      _showRadiusSlider ? Icons.expand_less : Icons.expand_more,
-                      size: 16,
-                      color: tokens.brand,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -827,7 +837,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                 ],
               ),
             ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -909,7 +919,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
             ],
           ),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
@@ -1388,7 +1398,7 @@ class PlannerPlaceTile extends StatelessWidget {
                 color: tokens.ink,
                 height: 1.25,
               ),
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
           ],
