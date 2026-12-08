@@ -117,7 +117,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   bool _majorHubsOnly = true;
   bool _showMapLegend = false;
   StopCluster? _selectedCluster;
-  bool _selectedClusterExpanded = false;
   final Set<String> _expandedStopClusterKeys = {};
   final Set<String> _expandedVariantKeys = {};
   final Map<String, List<EtaEntry>> _clusterRouteEtas = {};
@@ -345,7 +344,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
       _bottomTab = nextTab;
       if (nextTab == 1) {
         _selectedCluster = null;
-        _selectedClusterExpanded = false;
       } else {
         _selectedFareSaverId = null;
       }
@@ -417,7 +415,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
       setState(() {
         _searchCenter = pt;
         _selectedCluster = null;
-        _selectedClusterExpanded = false;
         if (_bottomTab == 1) {
           _fsSortByNearest = true;
           _fsSelectedRegion = '全部';
@@ -585,25 +582,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
     return names;
   }
 
-  String _routePreview3PlusForCluster(
-    StopCluster cluster,
-    TransitDatabase db,
-  ) {
-    return NearbyMapTab.formatRoutePreview3Plus(
-      _distinctRouteLabelsForCluster(cluster, db),
-    );
-  }
-
-  String _routePreviewForCluster(
-    StopCluster cluster,
-    TransitDatabase db, {
-    int maxRoutes = 8,
-  }) {
-    return _distinctRouteLabelsForCluster(cluster, db)
-        .take(maxRoutes)
-        .join('、');
-  }
-
   Marker _buildStopMarker(MapMarkerItem item, TransitDatabase db) {
     final rep = item.cluster.representativeStop;
     final isSelected = _selectedCluster?.representativeStop.idx == rep.idx;
@@ -632,10 +610,16 @@ class _NearbyMapTabState extends State<NearbyMapTab>
       alignment: Alignment.center,
       child: GestureDetector(
         onTap: () {
+          final cKey = _clusterKey(item.cluster);
           setState(() {
             _selectedCluster = item.cluster;
-            _selectedClusterExpanded = false;
+            _bottomTab = 0;
+            _expandedStopClusterKeys
+              ..clear()
+              ..add(cKey);
           });
+          _fetchClusterEtas(item.cluster, db);
+          _scrollToStopCluster(cKey, _memoAllClusters);
         },
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -902,7 +886,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
       _lastSearchZoom = _currentZoom;
       _showSearchThisArea = false;
       _selectedCluster = null;
-      _selectedClusterExpanded = false;
     });
   }
 
@@ -1022,7 +1005,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                           final cKey = _clusterKey(c);
                           setState(() {
                             _selectedCluster = c;
-                            _selectedClusterExpanded = false;
                             _bottomTab = 0;
                             _expandedStopClusterKeys
                               ..clear()
@@ -1160,12 +1142,8 @@ class _NearbyMapTabState extends State<NearbyMapTab>
             ? Duration.zero
             : const Duration(milliseconds: 220);
         final showBottomControls = currentPanelH < availHeight - 150;
-        final hasPopup = !isFareSaverMode && _selectedCluster != null;
-        final actionButtonsBottom =
-            currentPanelH + (hasPopup ? 156.0 : 26.0);
-        final attributionBottom =
-            currentPanelH + (hasPopup ? 132.0 : 4.0);
-        final popupBottom = currentPanelH + 8.0;
+        final actionButtonsBottom = currentPanelH + 26.0;
+        final attributionBottom = currentPanelH + 4.0;
 
         return Stack(
           children: [
@@ -1203,7 +1181,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                     if (_selectedCluster != null) {
                       setState(() {
                         _selectedCluster = null;
-                        _selectedClusterExpanded = false;
                       });
                     }
                   },
@@ -1745,173 +1722,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   bottom: attributionBottom,
                   child: HkMapTiles.attributionBadge(),
                 ),
-
-              // Selected Stop / Cluster Card
-              if (!isFareSaverMode && _selectedCluster != null && showBottomControls)
-                Builder(builder: (context) {
-                  final t = AppTokens.of(context);
-                  final cluster = _selectedCluster!;
-                  final rep = cluster.representativeStop;
-                  final cKey = _clusterKey(cluster);
-                  final isLoadingEta = _loadingClusterKeys.contains(cKey);
-                  final clusterRoutes = _routeEntriesForCluster(cluster, db);
-                  final routeSummary = _routePreview3PlusForCluster(cluster, db);
-                  final place = TransitPlace.fromDbStop(
-                    rep,
-                    routePreview: _routePreviewForCluster(cluster, db),
-                  );
-                  final isFav = prefs.isPlaceFavorite(place.id);
-
-                  return AnimatedPositioned(
-                    duration: animDuration,
-                    curve: Curves.easeOutCubic,
-                    left: 10,
-                    right: 10,
-                    bottom: popupBottom,
-                    child: Card(
-                      elevation: 4,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    rep.nameZh,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: isFav ? '取消收藏車站' : '收藏此車站',
-                                  visualDensity: VisualDensity.compact,
-                                  icon: Icon(
-                                    isFav ? Icons.star : Icons.star_border,
-                                    size: 19,
-                                    color: isFav ? Colors.amber.shade700 : Colors.grey,
-                                  ),
-                                  onPressed: () async {
-                                    final messenger = ScaffoldMessenger.of(context);
-                                    final added = await prefs.toggleFavoritePlace(place);
-                                    if (!mounted) return;
-                                    setState(() {});
-                                    messenger.showSnackBar(
-                                      SnackBar(
-                                        content: Text(added
-                                            ? '已收藏「${rep.nameZh}」'
-                                            : '已取消收藏「${rep.nameZh}」'),
-                                        duration: const Duration(seconds: 1),
-                                      ),
-                                    );
-                                  },
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.close, size: 18),
-                                  onPressed: () => setState(() {
-                                    _selectedCluster = null;
-                                    _selectedClusterExpanded = false;
-                                  }),
-                                ),
-                              ],
-                            ),
-                            if (routeSummary.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 4),
-                                child: Text(
-                                  routeSummary,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: t.muted,
-                                  ),
-                                ),
-                              ),
-                            const SizedBox(height: 4),
-                            Wrap(
-                              spacing: 4,
-                              runSpacing: 4,
-                              children: [
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    widget.onPickPlaceForPlanner(place, true);
-                                  },
-                                  icon: const Icon(Icons.trip_origin, size: 13),
-                                  label: const Text('設為起點', style: TextStyle(fontSize: 11)),
-                                  style: OutlinedButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                    minimumSize: const Size(0, 28),
-                                  ),
-                                ),
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    widget.onPickPlaceForPlanner(place, false);
-                                  },
-                                  icon: const Icon(Icons.flag, size: 13),
-                                  label: const Text('設為目的地', style: TextStyle(fontSize: 11)),
-                                  style: OutlinedButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                    minimumSize: const Size(0, 28),
-                                  ),
-                                ),
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    final cKey = _clusterKey(cluster);
-                                    setState(() {
-                                      _selectedClusterExpanded = false;
-                                      _bottomTab = 0;
-                                      if (_panelSnap == _MapPanelSnap.collapsed) {
-                                        _panelSnap = _MapPanelSnap.half;
-                                      }
-                                      _expandedStopClusterKeys
-                                        ..clear()
-                                        ..add(cKey);
-                                    });
-                                    _fetchClusterEtas(cluster, db);
-                                    _scrollToStopCluster(cKey, mergedStopClusters);
-                                  },
-                                  icon: const Icon(
-                                    Icons.directions_bus_outlined,
-                                    size: 13,
-                                  ),
-                                  label: Text(
-                                    '路線及到站 (${clusterRoutes.length})',
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                    minimumSize: const Size(0, 28),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (_selectedClusterExpanded) ...[
-                              const Divider(height: 10),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxHeight: 150),
-                                child: _buildClusterRoutesWidget(
-                                  cluster,
-                                  clusterRoutes,
-                                  db,
-                                  isLoadingEta: isLoadingEta,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                }),
             ],
           ),
         ),
@@ -2405,7 +2215,6 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                                         onTap: () {
                                           setState(() {
                                             _selectedCluster = cluster;
-                                            _selectedClusterExpanded = false;
                                             if (isExpanded) {
                                               _expandedStopClusterKeys.remove(cKey);
                                             } else {
@@ -2773,6 +2582,40 @@ class _NearbyMapTabState extends State<NearbyMapTab>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => widget.onPickPlaceForPlanner(
+                      TransitPlace.fromDbStop(cluster.representativeStop),
+                      true,
+                    ),
+                    icon: const Icon(Icons.trip_origin, size: 14),
+                    label: const Text('設為起點', style: TextStyle(fontSize: 12)),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => widget.onPickPlaceForPlanner(
+                      TransitPlace.fromDbStop(cluster.representativeStop),
+                      false,
+                    ),
+                    icon: const Icon(Icons.flag_outlined, size: 14),
+                    label: const Text('設為目的地', style: TextStyle(fontSize: 12)),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           Row(
             children: [
               Text(

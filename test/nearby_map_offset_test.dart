@@ -93,4 +93,79 @@ void main() {
     final expandedHeight = tester.getSize(panelFinder).height;
     expect(expandedHeight, greaterThan(halfHeight));
   });
+
+  testWidgets('tapping stop marker does not show popup card and list tile exposes planner actions', (tester) async {
+    await tester.runAsync(() async {
+      await AppPrefs.instance.ensureLoaded();
+      await TransitDatabase.instance.ensureLoaded();
+    });
+
+    tester.view.physicalSize = const Size(390, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    Object? pickedPlace;
+    bool? pickedIsOrigin;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 390,
+            height: 800,
+            child: NearbyMapTab(
+              initialCenter: const LatLng(22.3260, 114.1700),
+              userGpsLocation: null,
+              searchRadiusMeters: 500.0,
+              initialBottomTab: 0,
+              isVisible: true,
+              onRadiusChanged: (_) {},
+              onUserGpsUpdated: (_) {},
+              onPickPlaceForPlanner: (place, isOrigin) {
+                pickedPlace = place;
+                pickedIsOrigin = isOrigin;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // No popup card ActionChip on map overlay
+    expect(find.byType(ActionChip), findsNothing);
+
+    // Bottom list tile expands on tap and exposes 設為起點 / 設為目的地
+    final firstTile = find.descendant(
+      of: find.byKey(const Key('nearby_map_bottom_panel')),
+      matching: find.byIcon(Icons.expand_more),
+    ).first;
+    await tester.tap(firstTile);
+    await tester.pump();
+
+    expect(find.byType(ActionChip), findsNothing);
+    final originBtn = find.descendant(
+      of: find.byKey(const Key('nearby_map_bottom_panel')),
+      matching: find.text('設為起點'),
+    );
+    final destBtn = find.descendant(
+      of: find.byKey(const Key('nearby_map_bottom_panel')),
+      matching: find.text('設為目的地'),
+    );
+    expect(originBtn, findsWidgets);
+    expect(destBtn, findsWidgets);
+
+    await tester.tap(originBtn.first);
+    await tester.pump();
+    expect(pickedPlace, isNotNull);
+    expect(pickedIsOrigin, isTrue);
+
+    await tester.tap(destBtn.first);
+    await tester.pump();
+    expect(pickedIsOrigin, isFalse);
+  });
 }
