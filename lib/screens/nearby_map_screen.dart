@@ -159,15 +159,28 @@ class _NearbyMapTabState extends State<NearbyMapTab>
     );
     _cameraAnimCtrl = ctrl;
     final curve = CurvedAnimation(parent: ctrl, curve: Curves.easeOutCubic);
+    LatLng expectedCenter = startCenter;
+    double expectedZoom = startZoom;
     ctrl.addListener(() {
       if (!mounted) return;
+      try {
+        final cur = _mapController.camera;
+        if ((cur.center.latitude - expectedCenter.latitude).abs() > 1e-7 ||
+            (cur.center.longitude - expectedCenter.longitude).abs() > 1e-7 ||
+            (cur.zoom - expectedZoom).abs() > 1e-4) {
+          ctrl.stop();
+          return;
+        }
+      } catch (_) {}
       final t = curve.value;
       final lat = startCenter.latitude +
           (destCenter.latitude - startCenter.latitude) * t;
       final lng = startCenter.longitude +
           (destCenter.longitude - startCenter.longitude) * t;
       final z = startZoom + (zoom - startZoom) * t;
-      _mapController.move(LatLng(lat, lng), z);
+      expectedCenter = LatLng(lat, lng);
+      expectedZoom = z;
+      _mapController.move(expectedCenter, expectedZoom);
     });
     ctrl.forward();
   }
