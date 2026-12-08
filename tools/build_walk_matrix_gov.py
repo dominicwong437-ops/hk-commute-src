@@ -379,14 +379,30 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
                     stop_pairs_out.append([i, j, max(1, int(round(road_m)))])
     print(f"Stop->stop pairs done in {time.time()-t_ss:.1f}s: kept={len(stop_pairs_out)} / {len(raw_ss_pairs)}")
 
+    import gzip, struct
+
     payload = {
         "v": 1,
         "osm": "2026-11-04-landsd-3d",
         "stops": stops_out,
         "places": places_out,
-        "stopPairs": stop_pairs_out,
     }
-    out_bytes = bwm.encode_walk_matrix_bytes(payload)
+    json_bytes = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    packed_pairs = sorted(
+        (((min(a, b) << 15) | max(a, b)), min(65535, max(0, m)))
+        for a, b, m in stop_pairs_out
+    )
+    keys_arr = np.array([k for k, _ in packed_pairs], dtype="<i4")
+    meters_arr = np.array([m for _, m in packed_pairs], dtype="<u2")
+    raw_bytes = (
+        b"WMB2"
+        + struct.pack("<I", len(json_bytes))
+        + json_bytes
+        + struct.pack("<I", len(packed_pairs))
+        + keys_arr.tobytes()
+        + meters_arr.tobytes()
+    )
+    out_bytes = gzip.compress(raw_bytes, compresslevel=9)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(out_bytes)
     print(f"Wrote {out_path} ({len(out_bytes)} bytes / {len(out_bytes)/1024:.1f} KB)")
