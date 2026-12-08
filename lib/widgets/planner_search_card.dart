@@ -515,9 +515,12 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: tokens.borderStrong, width: 1),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                    child: Stack(
+                      alignment: Alignment.center,
                       children: [
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                         // Origin row
                         Padding(
                           padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
@@ -602,58 +605,12 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                         ),
                         SizedBox(
                           height: 18,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            alignment: Alignment.center,
-                            children: [
-                              Divider(
-                                height: 1,
-                                thickness: 1,
-                                color: tokens.divider,
-                              ),
-                              if (_activeField == _ActiveSearchField.none)
-                                Positioned(
-                                  top: -13,
-                                  child: SizedBox(
-                                    width: 44,
-                                    height: 44,
-                                    child: Semantics(
-                                      label: '互換起點與目的地',
-                                      button: true,
-                                      child: Tooltip(
-                                        message: '互換起點與目的地',
-                                        child: Center(
-                                          child: Material(
-                                            color: tokens.surface,
-                                            shape: CircleBorder(
-                                              side: BorderSide(
-                                                color: tokens.borderStrong,
-                                                width: 1,
-                                              ),
-                                            ),
-                                            child: InkWell(
-                                              customBorder: const CircleBorder(),
-                                              onTap: widget.onSwapPlaces ??
-                                                  controller.swapPlaces,
-                                              child: SizedBox(
-                                                width: 32,
-                                                height: 32,
-                                                child: Center(
-                                                  child: Icon(
-                                                    Icons.swap_vert,
-                                                    size: 18,
-                                                    color: tokens.ink,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
+                          child: Center(
+                            child: Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: tokens.divider,
+                            ),
                           ),
                         ),
                         // Destination row
@@ -706,6 +663,47 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                             ],
                           ),
                         ),
+                          ],
+                        ),
+                        if (_activeField == _ActiveSearchField.none)
+                          SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Semantics(
+                              label: '互換起點與目的地',
+                              button: true,
+                              child: Tooltip(
+                                message: '互換起點與目的地',
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(22),
+                                    onTap: widget.onSwapPlaces ??
+                                        controller.swapPlaces,
+                                    child: Center(
+                                      child: Container(
+                                        width: 32,
+                                        height: 32,
+                                        decoration: BoxDecoration(
+                                          color: tokens.surface,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: tokens.borderStrong,
+                                            width: 1,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.swap_vert,
+                                          size: 18,
+                                          color: tokens.ink,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),

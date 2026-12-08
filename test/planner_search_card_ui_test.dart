@@ -97,11 +97,37 @@ void main() {
         expect(swapRect.overlaps(locateRect), isFalse);
       }
 
-      // Tap swap and verify origin/dest swapped
-      await tester.tap(swapFinder);
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(controller.origin?.id, 'dest_test');
-      expect(controller.dest?.id, 'gps_test');
+      // Tap top, bottom, and corners of the 44x44 button (+/-20 px from center)
+      final center = swapRect.center;
+      int expectedSwaps = 0;
+      for (final offset in const [
+        Offset(0, -20),
+        Offset(0, 20),
+        Offset(-20, -20),
+        Offset(20, 20),
+      ]) {
+        await tester.tapAt(center + offset);
+        await tester.pump(const Duration(milliseconds: 350));
+        expectedSwaps++;
+        final swappedToDest = expectedSwaps.isOdd;
+        expect(controller.origin?.id, swappedToDest ? 'dest_test' : 'gps_test');
+        expect(controller.dest?.id, swappedToDest ? 'gps_test' : 'dest_test');
+      }
+
+      // Origin and destination text remain tappable outside the swap button rect
+      await tester.tap(originTextFinder);
+      await tester.pump();
+
+      // (Item 7) Selecting each passenger type via PopupMenuButton updates the pill label
+      for (final pt in PassengerType.values) {
+        final currentLabel = controller.passengerType.label;
+        await tester.tap(find.text(currentLabel));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(pt.label).last);
+        await tester.pumpAndSettle();
+        expect(controller.passengerType, pt);
+        expect(find.text(pt.label), findsOneWidget);
+      }
     });
   }
 }
