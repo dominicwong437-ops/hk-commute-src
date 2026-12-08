@@ -327,5 +327,14 @@ void main() {
     final s2 = db.stops[db.stopIdToIdx['003337']!];
     expect(WalkMatrix.instance.realWalkMeters(adm.lat, adm.lng, s1.lat, s1.lng), 371);
     expect(WalkMatrix.instance.realWalkMeters(adm.lat, adm.lng, s2.lat, s2.lng), 367);
+
+    final cen = db.stops[db.stopIdToIdx['CEN']!];
+    final aus = db.stops[db.stopIdToIdx['AUS']!];
+    final jor = db.stops[db.stopIdToIdx['JOR']!];
+    final cab = db.stops[db.stopIdToIdx['CAB']!];
+    final tih = db.stops[db.stopIdToIdx['TIH']!];
+    expect(WalkMatrix.instance.realWalkMeters(adm.lat, adm.lng, cen.lat, cen.lng), 968);
+    expect(WalkMatrix.instance.realWalkMeters(aus.lat, aus.lng, jor.lat, jor.lng), 753);
+    expect(WalkMatrix.instance.realWalkMeters(cab.lat, cab.lng, tih.lat, tih.lng), 954);
   });
 }
