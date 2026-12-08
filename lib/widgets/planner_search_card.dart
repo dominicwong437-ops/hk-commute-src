@@ -1276,11 +1276,11 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: value,
-          isExpanded: true,
+          isExpanded: false,
           isDense: true,
           icon: Icon(
-            Icons.arrow_drop_down,
-            size: 18,
+            Icons.expand_more,
+            size: 16,
             color: tokens.ink,
           ),
           items: items,
