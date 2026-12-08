@@ -130,3 +130,6 @@ Todo:
 - Item 9 & 10 additions:
   - Verified all 16 added KMB/CTB routes (none use Route 6 corridor) and 6 GMB Route 6 corridor routes (`1` x4, `101M` x2: `bundled_stops == api_stops`).
   - Added MTR rail line/station check (`lines=10`, `stations=97`, `missing=[]`) to `tools/compare_data.py`; `actionlint` passed on `.github/workflows/compare_data.yml` with 0 errors.
+- Item 4 Option A (`a61e7ae`):
+  - Switched `PedRouteService._fetchFromApi` to `PedRouteService.travelModeShortestPath` (`'1'`, Shortest Path) instead of `'3'` (Recommended Path), because `tm=1` uses the same footbridge/shortest-path network as `walk_matrix.bin` (`implausible(<straight)=0`).
+  - Validation: 60-leg (`n=53`) `tm=3` `1.19x/2.06x` (`>1.5x=13`) -> `tm=1` `1.11x/2.00x` (`>1.5x=8`); 30-leg hold-out (`n=30`) `tm=3` `1.47x/3.99x` (`>1.5x=13`) -> `tm=1` `1.08x/3.99x` (`>1.5x=8`).
