@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -101,7 +102,9 @@ class WalkMatrix {
   bool _hasStationOrigins = false;
   List<List<(int stopRef, int meters)>> _placePairs = const [];
   Map<int, List<int>> _placeGrid = const {};
-  Map<int, Map<int, int>> _stopPairMap = const {};
+  Int32List _stopPairKeys = Int32List(0);
+  Uint16List _stopPairMeters = Uint16List(0);
+  Uint8List _stopHasPair = Uint8List(0);
   Map<int, List<int>>? _stopGrid;
   Map<String, (double lat, double lng)> _exitCoords = const {};
   Map<String, (double lat, double lng)>? _stopOverrideForTest;
@@ -254,15 +257,26 @@ class WalkMatrix {
       (grid[_cellKey(gx, gy)] ??= []).add(idx);
     }
 
-    final stopMap = <int, Map<int, int>>{};
+    final validPairs = <({int key, int meters})>[];
+    final hasPair = Uint8List(stops.length);
     for (final sp in stopPairs) {
       if (sp.length < 3) continue;
-      final s1 = sp[0], s2 = sp[1], m = sp[2];
-      if (s1 < 0 || s2 < 0 || s1 >= stops.length || s2 >= stops.length || s1 == s2) {
+      final a = sp[0], b = sp[1], m = sp[2];
+      if (a < 0 || b < 0 || a >= stops.length || b >= stops.length || a == b) {
         continue;
       }
-      (stopMap[s1] ??= {})[s2] = m;
-      (stopMap[s2] ??= {})[s1] = m;
+      final lo = a < b ? a : b;
+      final hi = a < b ? b : a;
+      validPairs.add((key: (lo << 15) | hi, meters: m.clamp(0, 65535)));
+      hasPair[lo] = 1;
+      hasPair[hi] = 1;
+    }
+    validPairs.sort((x, y) => x.key.compareTo(y.key));
+    final pairKeys = Int32List(validPairs.length);
+    final pairMeters = Uint16List(validPairs.length);
+    for (int i = 0; i < validPairs.length; i++) {
+      pairKeys[i] = validPairs[i].key;
+      pairMeters[i] = validPairs[i].meters;
     }
 
     _stops = stops;
@@ -272,7 +286,9 @@ class WalkMatrix {
     _hasStationOrigins = stationFlags.contains(true);
     _placePairs = pairsList;
     _placeGrid = grid;
-    _stopPairMap = stopMap;
+    _stopPairKeys = pairKeys;
+    _stopPairMeters = pairMeters;
+    _stopHasPair = hasPair;
     _stopGrid = null;
     _exitCoords = exitCoords;
   }
@@ -357,7 +373,7 @@ class WalkMatrix {
     double toLng, {
     double maxSnapMeters = defaultSnapMeters,
   }) {
-    if (!_loaded || (_placePairs.isEmpty && _stopPairMap.isEmpty)) return null;
+    if (!_loaded || (_placePairs.isEmpty && _stopPairKeys.isEmpty)) return null;
     final forward = _lookupDirectional(
       fromLat,
       fromLng,
@@ -402,7 +418,7 @@ class WalkMatrix {
     if (existing != null && existing.isNotEmpty) return existing;
     final grid = <int, List<int>>{};
     for (int i = 0; i < _stops.length; i++) {
-      if (!_stopPairMap.containsKey(i)) continue;
+      if (i >= _stopHasPair.length || _stopHasPair[i] == 0) continue;
       final c = _stopLatLng(_stops[i]);
       if (c == null) continue;
       final gx = (c.$1 / _cellSizeDeg).floor();
@@ -448,14 +464,30 @@ class WalkMatrix {
     double toLng, {
     double maxStopSnapMeters = defaultStopSnapMeters,
   }) {
-    if (_stopPairMap.isEmpty) return null;
+    if (_stopPairKeys.isEmpty) return null;
     final grid = _getOrBuildStopGrid();
     if (grid.isEmpty) return null;
     final s1 = _nearestStopIdx(fromLat, fromLng, maxStopSnapMeters, grid);
     if (s1 == null) return null;
     final s2 = _nearestStopIdx(toLat, toLng, maxStopSnapMeters, grid);
     if (s2 == null || s1 == s2) return null;
-    return _stopPairMap[s1]?[s2];
+    final lo = s1 < s2 ? s1 : s2;
+    final hi = s1 < s2 ? s2 : s1;
+    final target = (lo << 15) | hi;
+    int low = 0;
+    int high = _stopPairKeys.length - 1;
+    while (low <= high) {
+      final mid = (low + high) >>> 1;
+      final k = _stopPairKeys[mid];
+      if (k < target) {
+        low = mid + 1;
+      } else if (k > target) {
+        high = mid - 1;
+      } else {
+        return _stopPairMeters[mid];
+      }
+    }
+    return null;
   }
 
   bool _nearStationOrigin(double lat, double lng, double snapMeters) {
@@ -552,7 +584,9 @@ class WalkMatrix {
     _hasStationOrigins = false;
     _placePairs = const [];
     _placeGrid = const {};
-    _stopPairMap = const {};
+    _stopPairKeys = Int32List(0);
+    _stopPairMeters = Uint16List(0);
+    _stopHasPair = Uint8List(0);
     _stopGrid = null;
     _exitCoords = const {};
     _stopOverrideForTest = null;
