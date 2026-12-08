@@ -346,15 +346,40 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
             encoding="utf-8",
         )
 
-    # Apply straight*1.3 fallback for guarded mtr/exit/cuhk pairs not filled by valid old_d
+    # Apply fallback for guarded mtr/exit/cuhk pairs not filled by valid old_d:
+    # - For mtr:<STA> -> stop: nearest official exit -> stop + 90 m (fitted on 33 PedRoute pairs: median 43.6%->14.9%)
+    # - For non-MTR (exit:/cuhk:): 1.3 * straight
+    exits_by_sta: dict[str, list[dict]] = {}
+    for p in places:
+        if p["id"].startswith("exit:MTR_EXIT_"):
+            parts = p["id"].split("_")
+            if len(parts) >= 4:
+                exits_by_sta.setdefault(parts[2], []).append(p)
+
     gf_applied = 0
     for (pid, s_idx), st_m in guarded_fallback.items():
         existing = {si: d for si, d in places_out.get(pid, [])}
         if s_idx not in existing:
-            existing[s_idx] = max(1, int(round(st_m * 1.3)))
+            est_m = st_m * 1.3
+            if pid.startswith("mtr:"):
+                sta = pid[4:]
+                ex_list = exits_by_sta.get(sta)
+                if ex_list:
+                    slat, slng = stops[s_idx]["lat"], stops[s_idx]["lng"]
+                    best_ex = min(
+                        ex_list,
+                        key=lambda e: math.hypot((e["lat"] - slat) * m_per_lat, (e["lng"] - slng) * m_per_lng),
+                    )
+                    ex_pairs = dict(places_out.get(best_ex["id"], []))
+                    if s_idx in ex_pairs:
+                        est_m = ex_pairs[s_idx] + 90.0
+                    else:
+                        ex_st = math.hypot((best_ex["lat"] - slat) * m_per_lat, (best_ex["lng"] - slng) * m_per_lng)
+                        est_m = ex_st * 1.3 + 90.0
+            existing[s_idx] = max(1, int(round(est_m)))
             places_out[pid] = sorted([[si, d] for si, d in existing.items()])
             gf_applied += 1
-    print(f"Guarded fallback (1.3*straight) applied: {gf_applied}")
+    print(f"Guarded fallback applied: {gf_applied}")
 
     # Stop->stop pairs (straight <= 800 m, |dz| > 20 m or gov/straight > 1.5)
     t_ss = time.time()
