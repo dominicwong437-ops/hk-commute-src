@@ -238,5 +238,17 @@ void main() {
     expect(ctrl.camera.center.longitude, closeTo(beforeDragCenter.longitude, 1e-7));
     await gesture.up();
     await tester.pumpAndSettle();
+
+    // Target zoom differs from current zoom (14.0 -> 16.5)
+    const target2 = LatLng(22.3305, 114.1755);
+    ctrl.move(target, 14.0);
+    await tester.pump();
+    expect(ctrl.camera.zoom, closeTo(14.0, 0.01));
+    final panelHAfter = tester.getSize(panelFinder).height;
+    ctrl.move(offsetCenterForBottomPanel(target2, 16.5, panelHAfter), 16.5);
+    await tester.pump();
+    final ptDiffZoom = ctrl.camera.latLngToScreenOffset(target2);
+    expect(ptDiffZoom.dx, closeTo(195.0, 2.0));
+    expect(ptDiffZoom.dy, closeTo((800.0 - panelHAfter) / 2.0, 2.0));
   });
 }
