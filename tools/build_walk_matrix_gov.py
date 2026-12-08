@@ -364,7 +364,24 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
             if pid.startswith("mtr:"):
                 sta = pid[4:]
                 ex_list = exits_by_sta.get(sta)
-                if ex_list:
+                sid_target = stops_out[s_idx]
+                if ex_list and len(sid_target) == 3 and sid_target.isalpha() and sid_target.isupper() and sid_target in exits_by_sta:
+                    ex2_list = exits_by_sta[sid_target]
+                    best_e1, best_e2, best_d = min(
+                        (
+                            (e1, e2, math.hypot((e1["lat"] - e2["lat"]) * m_per_lat, (e1["lng"] - e2["lng"]) * m_per_lng))
+                            for e1 in ex_list
+                            for e2 in ex2_list
+                        ),
+                        key=lambda x: x[2],
+                    )
+                    e2_stop_idx = next((idx for idx, s in enumerate(stops_out) if s == best_e2["id"][5:]), None)
+                    e1_pairs = dict(places_out.get(best_e1["id"], []))
+                    if e2_stop_idx is not None and e2_stop_idx in e1_pairs:
+                        est_m = e1_pairs[e2_stop_idx] + 180.0
+                    else:
+                        est_m = best_d * 1.3 + 180.0
+                elif ex_list:
                     slat, slng = stops[s_idx]["lat"], stops[s_idx]["lng"]
                     best_ex = min(
                         ex_list,
