@@ -61,3 +61,10 @@ Todo:
 - Stop->stop pairs in walk_matrix.bin
 - Route-detail walk geometry
 - Redundant-rule cleanup
+
+--- Update (2026-12-08, stop->stop walk matrix & direct-route scoring) ---
+- WalkMatrix v9 (assets/walk_matrix.bin, bundled version 9; remote updates must be >=10):
+  - Added symmetric `stopPairs` section (392,929 pairs with straight <= 800 m and gov/straight > 1.5; 4,369,391 bytes / 4.17 MB) with 15 m stop-coordinate snap (`defaultStopSnapMeters = 15.0`).
+  - `WalkMatrix.realWalkMeters` now falls back to `_lookupStopPair` when `_placePairs` is empty or has no place hit, and `RoutePlanner` generation-keyed memoization automatically invalidates on matrix updates.
+- Direct-route stop-pair scoring (9c8c037):
+  - `RoutePlanner.planRoutes` now scores direct-route `(board, alight)` stop pairs using real walk meters (`MtrGuideData.estimateHkWalk`) instead of straight-line distance, with a `1e6` penalty when either endpoint exceeds `radius * 1.3`, preserving radius monotonicity (`bestViolations=0`, `classB=0`).
