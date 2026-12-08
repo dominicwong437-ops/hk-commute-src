@@ -359,7 +359,7 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
     gf_applied = 0
     for (pid, s_idx), st_m in guarded_fallback.items():
         existing = {si: d for si, d in places_out.get(pid, [])}
-        if s_idx not in existing:
+        if s_idx not in existing or pid.startswith("mtr:"):
             est_m = st_m * 1.3
             if pid.startswith("mtr:"):
                 sta = pid[4:]
