@@ -1901,9 +1901,54 @@ class RoutePlanner {
     }
 
     // B. DIRECT OPERATING BUS / GMB ROUTES
+    final maxEndpointRealWalk = radius * 1.3;
+    final origRealWalkMap = <int, double>{
+      for (final e in origDistMap.entries)
+        e.key: e.value <= 45
+            ? e.value
+            : MtrGuideData.estimateHkWalk(
+                fromLat: origin.lat,
+                fromLng: origin.lng,
+                toLat: db.stops[e.key].lat,
+                toLng: db.stops[e.key].lng,
+                overrideStraightMeters: e.value,
+              ).walkMeters.toDouble(),
+    };
+    final destRealWalkPlainMap = <int, double>{
+      for (final e in destDistMap.entries)
+        e.key: e.value <= 45
+            ? e.value
+            : MtrGuideData.estimateHkWalk(
+                fromLat: db.stops[e.key].lat,
+                fromLng: db.stops[e.key].lng,
+                toLat: dest.lat,
+                toLng: dest.lng,
+                overrideStraightMeters: e.value,
+              ).walkMeters.toDouble(),
+    };
+    final destRealWalkBusMap = destUnverifiedWalkFactor == 1.0
+        ? destRealWalkPlainMap
+        : <int, double>{
+            for (final e in destDistMap.entries)
+              e.key: e.value <= 45
+                  ? e.value
+                  : MtrGuideData.estimateHkWalk(
+                      fromLat: db.stops[e.key].lat,
+                      fromLng: db.stops[e.key].lng,
+                      toLat: dest.lat,
+                      toLng: dest.lng,
+                      overrideStraightMeters: e.value,
+                      unverifiedWalkFactor: (db.stops[e.key].mask & 4) == 0
+                          ? destUnverifiedWalkFactor
+                          : 1.0,
+                    ).walkMeters.toDouble(),
+          };
+
     final directRouteIndices = origRouteIndices.intersection(destRouteIndices);
     for (final rIdx in directRouteIndices) {
       final r = db.routes[rIdx];
+      final destRealMap =
+          _isBusOrGmbMode(r.mode) ? destRealWalkBusMap : destRealWalkPlainMap;
 
       int bestI = -1;
       int bestJ = -1;
@@ -1912,13 +1957,17 @@ class RoutePlanner {
       for (int i = 0; i < r.stopIndices.length; i++) {
         final sIdx = r.stopIndices[i];
         if (db.stops[sIdx].nameZh.contains('落客站')) continue;
-        final dOrig = origDistMap[sIdx];
-        if (dOrig == null) continue;
+        final wOrig = origRealWalkMap[sIdx];
+        if (wOrig == null) continue;
         for (int j = i + 1; j < r.stopIndices.length; j++) {
-          final dDest = destDistMap[r.stopIndices[j]];
-          if (dDest == null) continue;
+          final wDest = destRealMap[r.stopIndices[j]];
+          if (wDest == null) continue;
           final ride = _segmentRideMinutes(db, r, i, j);
-          final score = (dOrig + dDest) * 4.5 / 55.0 + ride;
+          final outOfRadiusPenalty =
+              (wOrig > maxEndpointRealWalk || wDest > maxEndpointRealWalk)
+                  ? 1e6
+                  : 0.0;
+          final score = (wOrig + wDest) * 4.5 / 55.0 + ride + outOfRadiusPenalty;
           if (score < bestScore) {
             bestScore = score;
             bestI = i;
