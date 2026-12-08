@@ -51,7 +51,7 @@ def load_pools(matrix_path: pathlib.Path, db_path: pathlib.Path) -> dict[str, li
     pos = 8 + hl
     pc = struct.unpack_from("<I", raw, pos)[0]
     pos += 4
-    # WMB2 stopPairs key encoding: (a << 14) | b
+    # WMB2 stopPairs key encoding: (lo << 15) | hi (walk_matrix.dart:574)
     sp = dict(struct.unpack_from("<IH", raw, pos + i * 6) for i in range(pc))
     db = json.loads(gzip.open(db_path, "rb").read().decode("utf-8"))
     sc = {s[0]: (s[3], s[4]) for s in db["stops"]}
@@ -77,7 +77,7 @@ def load_pools(matrix_path: pathlib.Path, db_path: pathlib.Path) -> dict[str, li
                     mtr_stop.append(("mtr->stop", pk, sid, plat, plng, *sc[sid], st, m))
 
     for k, m in sorted(sp.items()):
-        a, b = k >> 14, k & 0x3FFF
+        a, b = k >> 15, k & 0x7FFF
         if a >= len(stops) or b >= len(stops):
             continue
         s1, s2 = stops[a], stops[b]
