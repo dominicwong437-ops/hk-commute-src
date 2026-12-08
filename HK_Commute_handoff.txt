@@ -122,3 +122,11 @@ Todo:
   - `SHW->FERRY_101339`: `matrix=1146 m`, `centroid_API=1826.1 m`, `best_exit=MTR_EXIT_SHW_E4 1255.8 m (+90=1345.8 m)`.
   - `ADM->FERRY_101358`: `matrix=1256 m`, `centroid_API=2587.5 m`, `best_exit=MTR_EXIT_ADM_C1 2431.3 m (+90=2521.3 m)`.
   - Conclusion: exit-based PedRoute API calls remain street-level (`1215–2431 m`) on `CEN`/`ADM` harbourfront legs; discrepancy vs 3D Pedestrian Network (`PedestrianRoute.geojson`) is upstream in LandsD `PedRoute`, so no code change was made.
+- Item 4 (`PedRoute` `travelMode=1` vs `3` & offline geojson evidence, awaiting display-policy decision):
+  - `PedRoute` metadata: `travelMode=1` (`Shortest Path`), `2` (`Barrier Free`), `3` (`Recommended Path`, currently hardcoded in `PedRouteService._fetchFromApi`).
+  - `CEN->FERRY_101339`: offline 3D network `763.2 m` (25 Footbridge + 1 Escalator + 2 Staircase), matrix `777 m`, `PedRoute tm=1` `822.1 m` (`CEN_E` `710.5 m`), `PedRoute tm=3` `1334.6 m`.
+  - `002629->51A9098F06B6C1DB`: offline `244.7 m`, `tm=1` & `tm=3` both `235.8 m`.
+  - `PedRouteService.parsePedRouteResponse` only logs when `|apiLen - shownMeters|/shownMeters > 0.35`; `WalkLegMapScreen` shows `"概略步行路線（直線示意）"` only when `_walkPolyline == null`.
+- Item 9 & 10 additions:
+  - Verified all 16 added KMB/CTB routes (none use Route 6 corridor) and 6 GMB Route 6 corridor routes (`1` x4, `101M` x2: `bundled_stops == api_stops`).
+  - Added MTR rail line/station check (`lines=10`, `stations=97`, `missing=[]`) to `tools/compare_data.py`; `actionlint` passed on `.github/workflows/compare_data.yml` with 0 errors.
