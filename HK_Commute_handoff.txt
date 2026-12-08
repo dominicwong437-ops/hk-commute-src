@@ -93,3 +93,6 @@ Todo:
   - `PlannerSearchCard` (`df1acee`): moved `44x44` swap `InkWell` to the outer `Stack` wrapping `[OriginRow, 18px Divider, DestRow]` so `Offset(0, +/-20)` & diagonal hits succeed without changing card height, and added `PopupMenuButton` passenger selection tests at `320/360/412 px`.
   - `NearbyMapTab` (`d3bf03e`): added widget drag/collapse/expand test in `test/nearby_map_offset_test.dart`.
   - 1 km perf A/B (`ca229ac` vs `ca2c3f7`, 7 alternating runs on idle VM): `862 ms` vs `877 ms` (`0.98x <= 1.3x`).
+- Audit & cleanup (`6b8cb0c`):
+  - Removed dead `MTR->MTR` `exit1->exit2+180` branch from `tools/build_walk_matrix_gov.py` (0 `mtr:STA1->STA2` pairs triggered `road > 2*straight+150` in `walk_matrix.bin`; `ADM->CEN=968`, `AUS->JOR=753`, `CAB->TIH=954` were unchanged from `b16edad`).
+  - Reconciled `Guarded fallback applied: 3785` vs `526` changed `mtr:/exit:` pairs: `3785` is total unmerged `mtr:/exit:/cuhk:` guarded pairs; `exit:` and `cuhk:` retained `1.3*straight` (unchanged from v10), while `526` `mtr:` pairs changed to `exit+90` (plus `1` `cuhk:uni->MTR_EXIT_UNI_B` `59->168` from `ca229ac` merge-old base).
