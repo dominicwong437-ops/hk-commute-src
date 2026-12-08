@@ -138,7 +138,39 @@ def check_bundled_fares(official_csv: pathlib.Path) -> dict[str, Any]:
     }
 
 
-def format_markdown(results: list[dict[str, Any]], fare_summary: dict[str, Any] | None = None) -> str:
+def check_mtr_stations(db_path: pathlib.Path, mtr_csv: pathlib.Path) -> dict[str, Any]:
+    if not mtr_csv.exists():
+        return {"status": "skipped", "missing_lines": [], "missing_stations": []}
+    import csv
+    db = json.loads(gzip.open(db_path, "rb").read().decode("utf-8"))
+    bundled_lines = {str(r[1]) for r in db.get("routes", []) if r[0] == 2}
+    bundled_stops = {str(s[0]) for s in db.get("stops", [])}
+    off_lines: set[str] = set()
+    off_stations: set[str] = set()
+    with open(mtr_csv, "r", encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            lc = str(row.get("Line Code", "")).strip()
+            sc = str(row.get("Station Code", "")).strip()
+            if lc:
+                off_lines.add(lc)
+            if sc:
+                off_stations.add(sc)
+    missing_lines = sorted(off_lines - bundled_lines)
+    missing_stations = sorted(off_stations - bundled_stops)
+    return {
+        "status": "diff" if (missing_lines or missing_stations) else "ok",
+        "official_lines": len(off_lines),
+        "official_stations": len(off_stations),
+        "missing_lines": missing_lines,
+        "missing_stations": missing_stations,
+    }
+
+
+def format_markdown(
+    results: list[dict[str, Any]],
+    fare_summary: dict[str, Any] | None = None,
+    mtr_summary: dict[str, Any] | None = None,
+) -> str:
     lines = ["# Weekly Transit Data Comparison Report", ""]
     lines.append("| Operator | Status | Bundled | API | Added | Allowlisted | Removed |")
     lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: |")
@@ -150,6 +182,12 @@ def format_markdown(results: list[dict[str, Any]], fare_summary: dict[str, Any] 
     if fare_summary is not None:
         lines.append("")
         lines.append(f"**Official CSV Fare Check**: status=`{fare_summary['status']}`, {fare_summary['summary']}")
+    if mtr_summary is not None:
+        lines.append(
+            f"**Official MTR Rail Check**: status=`{mtr_summary['status']}`, "
+            f"lines={mtr_summary.get('official_lines', 0)}, stations={mtr_summary.get('official_stations', 0)}, "
+            f"missing_lines={mtr_summary['missing_lines']}, missing_stations={mtr_summary['missing_stations']}"
+        )
     lines.append("")
     for r in results:
         if r["error"]:
@@ -194,13 +232,18 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(0.5)
 
     fare_summary = check_bundled_fares(TOOLS_DIR / "official" / "official_routes.csv")
-    md = format_markdown(results, fare_summary=fare_summary)
+    mtr_summary = check_mtr_stations(db_path, TOOLS_DIR / "official" / "mtr_rail_station_sequence.csv")
+    md = format_markdown(results, fare_summary=fare_summary, mtr_summary=mtr_summary)
     if args.out:
         out_path = pathlib.Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         if out_path.suffix == ".json":
             out_path.write_text(
-                json.dumps({"operators": results, "fares": fare_summary}, indent=2, ensure_ascii=False),
+                json.dumps(
+                    {"operators": results, "fares": fare_summary, "mtr": mtr_summary},
+                    indent=2,
+                    ensure_ascii=False,
+                ),
                 encoding="utf-8",
             )
         else:
@@ -209,7 +252,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run or not args.out:
         print(md)
 
-    has_issue = any(r["status"] in ("diff", "error") for r in results) or fare_summary["non_allowlisted"] > 0
+    has_issue = (
+        any(r["status"] in ("diff", "error") for r in results)
+        or fare_summary["non_allowlisted"] > 0
+        or mtr_summary["status"] == "diff"
+    )
     return 1 if has_issue else 0
 
 
