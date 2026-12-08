@@ -3406,20 +3406,10 @@ class RoutePlanner {
 
     // Filter out options with an excessive (>90 min) first-service / transfer wait
     // when at least one alternative without >90 min wait exists.
-    bool hasExcessiveWait(RouteOption r) => r.legs.any(
-          (l) =>
-              l.mode != TransportMode.walk &&
-              l.mode != TransportMode.ferry &&
-              l.mode != TransportMode.starFerry &&
-              (l.estimatedWaitMin ?? 0) > 90,
-        );
-    final timelyCandidates =
-        candidates.where((c) => !hasExcessiveWait(c)).toList();
-    if (timelyCandidates.isNotEmpty) {
-      candidates
-        ..clear()
-        ..addAll(timelyCandidates);
-    }
+    final timelyCandidates = filterExcessiveWaitCandidates(candidates);
+    candidates
+      ..clear()
+      ..addAll(timelyCandidates);
 
     // E. SELECT DIVERSE TOP ROUTES (pool of 15 when fetching live ETAs, else 10)
     const int etaCandidatePoolSize = 15;
@@ -3535,10 +3525,8 @@ class RoutePlanner {
             ),
           )
           .toList();
-      final timelyOffline =
-          offline.where((c) => !hasExcessiveWait(c)).toList();
       return pruneSlowTransferRoutes(
-        timelyOffline.isNotEmpty ? timelyOffline : offline,
+        filterExcessiveWaitCandidates(offline),
         enabledModes: enabledModes,
         isExempt: isExempt,
       );
@@ -3616,16 +3604,32 @@ class RoutePlanner {
       return effectiveTotalMin(a).compareTo(effectiveTotalMin(b));
     });
 
-    final timelyEnriched =
-        enriched.where((c) => !hasExcessiveWait(c)).toList();
-    final finalPool = timelyEnriched.isNotEmpty ? timelyEnriched : enriched;
-
-    final deduped = mergeDuplicateRouteOptions(finalPool);
+    final deduped = mergeDuplicateRouteOptions(
+      filterExcessiveWaitCandidates(enriched),
+    );
     return pruneSlowTransferRoutes(
       deduped,
       enabledModes: enabledModes,
       isExempt: isExempt,
     ).take(maxUiResults).toList();
+  }
+
+  /// Drops options where any non-ferry transit leg has `estimatedWaitMin > 90`
+  /// when at least one timely (`<= 90 min`) alternative exists.
+  @visibleForTesting
+  static List<RouteOption> filterExcessiveWaitCandidates(
+    List<RouteOption> options,
+  ) {
+    if (options.isEmpty) return options;
+    bool hasExcessiveWait(RouteOption r) => r.legs.any(
+          (l) =>
+              l.mode != TransportMode.walk &&
+              l.mode != TransportMode.ferry &&
+              l.mode != TransportMode.starFerry &&
+              (l.estimatedWaitMin ?? 0) > 90,
+        );
+    final timely = options.where((c) => !hasExcessiveWait(c)).toList();
+    return timely.isNotEmpty ? timely : options;
   }
 
   static const int kWalkThresholdMin = 10;
