@@ -299,7 +299,10 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
                 continue
             if p.get("kind") == "cuhk" and road_m > bwm.CUHK_ORIGIN_MAX_ROAD_M:
                 continue
-            if straight_m <= 150.0 and road_m > 2.0 * straight_m + 150.0:
+            is_exit_cuhk = p.get("kind") == "cuhk" and stops[s_idx]["id"].startswith("MTR_EXIT_")
+            if (straight_m <= 150.0 or is_exit_cuhk) and road_m > 2.0 * straight_m + 150.0:
+                if is_exit_cuhk:
+                    kept.append([s_idx, max(1, int(round(straight_m * 1.3)))])
                 continue
             kept.append([s_idx, max(1, int(round(road_m)))])
         if kept:
@@ -309,8 +312,13 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
     print(f"Dijkstra+filter done in {time.time()-t_q:.1f}s: places_out={len(places_out)} gov_pairs={total_pairs}")
     fallback_pairs = 0
     if merge_old_path is not None and merge_old_path.exists():
-        import gzip
-        old_m = json.loads(gzip.decompress(merge_old_path.read_bytes()).decode("utf-8"))
+        import gzip, struct
+        old_raw = gzip.decompress(merge_old_path.read_bytes())
+        if old_raw.startswith(b"WMB2"):
+            json_len = struct.unpack_from("<I", old_raw, 4)[0]
+            old_m = json.loads(old_raw[8 : 8 + json_len].decode("utf-8"))
+        else:
+            old_m = json.loads(old_raw.decode("utf-8"))
         old_stops = old_m["stops"]
         stop_id_to_idx = {sid: idx for idx, sid in enumerate(stops_out)}
         for pid, old_list in old_m["places"].items():
