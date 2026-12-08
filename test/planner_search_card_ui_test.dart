@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final width in [320.0, 360.0]) {
+  for (final width in [320.0, 360.0, 412.0]) {
     testWidgets('PlannerSearchCard centered passenger pill, divider swap, and long origin ellipsis at ${width.toInt()}px', (tester) async {
       SharedPreferences.setMockInitialValues({});
       await tester.runAsync(() async {
@@ -47,12 +47,15 @@ void main() {
             body: SizedBox(
               width: width,
               child: SingleChildScrollView(
-                child: PlannerSearchCard(
-                  controller: controller,
-                  onUseGps: () {},
-                  onPickDepartureTime: () {},
-                  onPlanRoutes: () {},
-                  onToggleMode: (_, __) {},
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (_, __) => PlannerSearchCard(
+                    controller: controller,
+                    onUseGps: () {},
+                    onPickDepartureTime: () {},
+                    onPlanRoutes: () {},
+                    onToggleMode: (_, __) {},
+                  ),
                 ),
               ),
             ),
@@ -61,14 +64,18 @@ void main() {
       );
       await tester.pump();
 
-      // (1) Passenger pill uses centered expand_more icon (no arrow_drop_down)
-      expect(find.byIcon(Icons.arrow_drop_down), findsNothing);
-      final dropdown = tester.widget<DropdownButton<PassengerType>>(
-        find.byType(DropdownButton<PassengerType>),
-      );
-      expect(dropdown.isExpanded, isFalse);
+      // (1) Passenger pill uses same _compactControlPill style as 現在出發 (fontSize 14, no FittedBox)
+      expect(find.byType(FittedBox), findsNothing);
+      final departText = tester.widget<Text>(find.text('現在出發'));
+      for (final pt in PassengerType.values) {
+        controller.setPassengerType(pt);
+        await tester.pump();
+        final pText = tester.widget<Text>(find.text(pt.label));
+        expect(pText.style?.fontSize, departText.style?.fontSize);
+        expect(pText.overflow, TextOverflow.ellipsis);
+      }
 
-      // (2) & (4) Swap button has >=44px hit target and swaps origin/destination
+      // (2) & (4) Swap button has >=44px hit target
       final swapFinder = find.byTooltip('互換起點與目的地');
       expect(swapFinder, findsOneWidget);
       final swapRect = tester.getRect(swapFinder);
@@ -82,6 +89,13 @@ void main() {
       expect(originTextWidget.overflow, TextOverflow.ellipsis);
       final originRect = tester.getRect(originTextFinder);
       expect(originRect.overlaps(swapRect), isFalse);
+
+      final locateFinder = find.byTooltip('使用現在位置');
+      if (locateFinder.evaluate().isNotEmpty) {
+        final locateRect = tester.getRect(locateFinder);
+        expect(originRect.overlaps(locateRect), isFalse);
+        expect(swapRect.overlaps(locateRect), isFalse);
+      }
 
       // Tap swap and verify origin/dest swapped
       await tester.tap(swapFinder);

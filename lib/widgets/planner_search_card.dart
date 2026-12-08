@@ -1233,7 +1233,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
   Widget _compactControlPill(
     BuildContext context, {
     required String label,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
   }) {
     final tokens = AppTokens.of(context);
     return Material(
@@ -1279,32 +1279,28 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     required List<DropdownMenuItem<T>> items,
     required ValueChanged<T?> onChanged,
   }) {
-    final tokens = AppTokens.of(context);
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: tokens.borderStrong, width: 1),
-      ),
-      alignment: Alignment.center,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<T>(
-            value: value,
-            isExpanded: false,
-            isDense: true,
-            icon: Icon(
-              Icons.expand_more,
-              size: 16,
-              color: tokens.ink,
+    final selected = items.firstWhere(
+      (e) => e.value == value,
+      orElse: () => items.first,
+    );
+    final selectedLabel = selected.child is Text
+        ? ((selected.child as Text).data ?? '')
+        : value.toString();
+    return PopupMenuButton<T>(
+      initialValue: value,
+      onSelected: onChanged,
+      itemBuilder: (_) => [
+        for (final item in items)
+          if (item.value != null)
+            PopupMenuItem<T>(
+              value: item.value as T,
+              child: item.child,
             ),
-            items: items,
-            onChanged: onChanged,
-          ),
-        ),
+      ],
+      child: _compactControlPill(
+        context,
+        label: selectedLabel,
+        onTap: null,
       ),
     );
   }
