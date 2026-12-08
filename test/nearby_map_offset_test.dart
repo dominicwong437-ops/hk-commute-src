@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/screens/nearby_map_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
@@ -167,5 +168,75 @@ void main() {
     await tester.tap(destBtn.first);
     await tester.pump();
     expect(pickedIsOrigin, isFalse);
+  });
+
+  testWidgets('NearbyMapTab initial camera places target at visible-area center and pure drag does not move camera', (tester) async {
+    await tester.runAsync(() async {
+      await AppPrefs.instance.ensureLoaded();
+      await TransitDatabase.instance.ensureLoaded();
+    });
+
+    tester.view.physicalSize = const Size(390, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const target = LatLng(22.3260, 114.1700);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 390,
+            height: 800,
+            child: NearbyMapTab(
+              initialCenter: target,
+              userGpsLocation: null,
+              searchRadiusMeters: 500.0,
+              initialBottomTab: 0,
+              isVisible: true,
+              onRadiusChanged: (_) {},
+              onUserGpsUpdated: (_) {},
+              onPickPlaceForPlanner: (_, __) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final mapWidget = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    final ctrl = mapWidget.mapController!;
+    final panelFinder = find.byKey(const Key('nearby_map_bottom_panel'));
+    final panelH = tester.getSize(panelFinder).height;
+    final expectedVisibleCenterY = (800.0 - panelH) / 2.0;
+
+    final sp = ctrl.camera.latLngToScreenOffset(target);
+    expect(sp.dx, closeTo(195.0, 2.0));
+    expect(sp.dy, closeTo(expectedVisibleCenterY, 2.0));
+
+    // Verify at zooms 13, 15, 17 with collapsed/half/full panel heights
+    for (final z in [13.0, 15.0, 17.0]) {
+      for (final ph in [120.0, 400.0, 680.0]) {
+        ctrl.move(offsetCenterForBottomPanel(target, z, ph), z);
+        await tester.pump();
+        final pt = ctrl.camera.latLngToScreenOffset(target);
+        expect(pt.dx, closeTo(195.0, 2.0), reason: 'z=$z ph=$ph');
+        expect(pt.dy, closeTo((800.0 - ph) / 2.0, 2.0), reason: 'z=$z ph=$ph');
+      }
+    }
+
+    // Pure drag of the panel does not move the camera
+    final beforeDragCenter = ctrl.camera.center;
+    final gesture = await tester.startGesture(
+      tester.getRect(panelFinder).topCenter + const Offset(0, 12),
+    );
+    await gesture.moveBy(const Offset(0, 120));
+    await tester.pump();
+    expect(ctrl.camera.center.latitude, closeTo(beforeDragCenter.latitude, 1e-7));
+    expect(ctrl.camera.center.longitude, closeTo(beforeDragCenter.longitude, 1e-7));
+    await gesture.up();
+    await tester.pumpAndSettle();
   });
 }
