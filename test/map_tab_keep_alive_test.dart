@@ -470,7 +470,7 @@ void main() {
       findsWidgets,
     );
 
-    // Tap marker label on map to open popup card and verify 3-routes +N under stop name.
+    // Tap marker label on map: no popup card appears, and bottom list tile expands.
     final markerLabel = find.descendant(
       of: find.byType(FlutterMap),
       matching: find.text(multiStop.nameZh),
@@ -479,12 +479,13 @@ void main() {
     await tester.tap(markerLabel);
     await tester.pump();
 
+    expect(find.byType(ActionChip), findsNothing);
     expect(
       find.descendant(
-        of: find.byType(Card),
-        matching: find.text(multiRouteSummary),
+        of: find.byKey(const PageStorageKey<String>('nearby_map_stop_list')),
+        matching: find.text('設為起點'),
       ),
-      findsOneWidget,
+      findsWidgets,
     );
   });
 
