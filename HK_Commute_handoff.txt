@@ -73,3 +73,10 @@ Todo:
 - WalkMatrix v10 (assets/walk_matrix.bin, bundled version 10; remote updates must be >=11):
   - Switched `stopPairs` to a raw `WMB2` binary section (`WMB2` + `uint32 jsonLen` + UTF-8 JSON + `uint32 pairCount` + sorted `Int32` keys + `Uint16` metres, gzipped; 3,907,088 bytes / 3.73 MB), while keeping old JSON `stopPairs` readable for backwards compatibility.
   - Cold load: 1539 ms, RSS delta: +43.14 MB (down from 3666 ms / +132.88 MB).
+
+--- Update (2026-12-08, items 1/2/3/5/7/8) ---
+- Item 1 (1 km perf): `b16edad` 5-run median at `r=1000m` is `596 ms` vs `ca229ac` `560 ms` (`1.06x <= 1.3x`).
+- Item 2 (first-service >90m wait filter): `RoutePlanner.planRoutes` filters options with any transit leg `estimatedWaitMin > 90` when timely (`<=90m`) alternatives exist (both offline and live-ETA paths); keeps them when no timely alternative exists (`test/first_service_wait_filter_test.dart`).
+- Item 3 (MTR->stop guard): `tools/build_walk_matrix_gov.py` uses `nearest official exit -> stop + 90 m` (fitted on 33 PedRoute API pairs: median `43.6% -> 14.9%`, p90 `87.4% -> 55.8%`) for guarded `mtr:STA -> stop` pairs; `1.3 * straight` retained for non-MTR.
+- Item 5 (nearby map visible center): `NearbyMapTab` offsets `_mapController.move` and `fitCamera` by `_currentPanelHeightPx / 2` via `offsetCenterForBottomPanel` (`test/nearby_map_offset_test.dart`).
+- Item 7 & 8 (`PlannerSearchCard`): centered passenger dropdown (`isExpanded: false`, `Icons.expand_more`) and moved `44x44` swap button onto the divider between origin and destination rows.
