@@ -515,12 +515,13 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: tokens.borderStrong, width: 1),
                     ),
-                    child: Stack(
-                      alignment: Alignment.center,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
                         // Origin row
                         Padding(
                           padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
@@ -664,6 +665,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                           ),
                         ),
                           ],
+                        ),
                         ),
                         if (_activeField == _ActiveSearchField.none)
                           SizedBox(
