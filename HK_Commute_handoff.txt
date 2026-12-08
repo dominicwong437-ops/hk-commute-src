@@ -100,3 +100,7 @@ Todo:
   - `tools/build_walk_matrix_gov.py` (`410199b`) now gives guarded `mtr:STA->stop` `exit+90` precedence over `merge-old`; rebuilt `assets/walk_matrix.bin` (bundled version `11`, remote must be `>=12`) from `b16edad` base.
   - Diff vs `b16edad`: `0` lost/added in `stops`/`places`/`stopPairs`, `773` `mtr:` pairs updated (`exit+90`), `0` `exit:`/`cuhk:`/`other` changed (`cuhk:uni->MTR_EXIT_UNI_B` restored to `59 m`).
   - `exit:` guarded pairs (`<=400 m`, `n=39/40` vs LandsD PedRoute): `1.3*straight` signed median `-38.1%` (p90 `+1.5%`), abs median `38.1%` (p90 `61.5%`).
+- Item 6 (`NearbyMapTab` popup card removal):
+  - Removed `_selectedCluster` map-overlay popup card, `_selectedClusterExpanded`, `hasPopup`/`popupBottom` offsets, and unused `_routePreview3PlusForCluster`/`_routePreviewForCluster` helpers from `lib/screens/nearby_map_screen.dart`.
+  - Marker tap now selects `_selectedCluster`, switches to `_bottomTab = 0`, expands the corresponding bottom list tile, fetches ETAs, and scrolls to it.
+  - Added `設為起點` / `設為目的地` `OutlinedButton.icon` actions to `_buildClusterRoutesWidget` in the expanded stop list tile; verified in `test/nearby_map_offset_test.dart`.
