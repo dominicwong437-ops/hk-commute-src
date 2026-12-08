@@ -317,4 +317,15 @@ void main() {
     expect(WalkMatrix.instance.realWalkMeters(22.3002, 114.1700, 22.3030, 114.1720), isNull); // > 15m
     WalkMatrix.instance.resetForTest();
   });
+
+  test('bundled walk_matrix.bin returns exit+90 values for guarded mtr:STA->stop pairs', () async {
+    await TransitDatabase.instance.ensureLoaded();
+    await WalkMatrix.instance.ensureLoaded();
+    final db = TransitDatabase.instance;
+    final adm = db.stops[db.stopIdToIdx['ADM']!];
+    final s1 = db.stops[db.stopIdToIdx['0B5173319F41B63C']!];
+    final s2 = db.stops[db.stopIdToIdx['003337']!];
+    expect(WalkMatrix.instance.realWalkMeters(adm.lat, adm.lng, s1.lat, s1.lng), 371);
+    expect(WalkMatrix.instance.realWalkMeters(adm.lat, adm.lng, s2.lat, s2.lng), 367);
+  });
 }
