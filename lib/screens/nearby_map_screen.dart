@@ -1,6 +1,7 @@
 import '../services/place_names.dart';
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -82,6 +83,24 @@ class NearbyMapTab extends StatefulWidget {
     return all.sublist(startIndex, end);
   }
 
+  /// Single source of truth for the map LatLng of [cluster]: returns the
+  /// drawn marker's [MapMarkerItem.point] when present in [markers], falling
+  /// back to [cluster.lat]/[cluster.lng].
+  @visibleForTesting
+  static LatLng clusterAnchor(
+    StopCluster cluster,
+    List<MapMarkerItem> markers,
+  ) {
+    final targetIdx = cluster.representativeStop.idx;
+    for (final item in markers) {
+      if (item.cluster.representativeStop.idx == targetIdx ||
+          item.memberClusters.any((m) => m.representativeStop.idx == targetIdx)) {
+        return item.point;
+      }
+    }
+    return LatLng(cluster.lat, cluster.lng);
+  }
+
   @override
   State<NearbyMapTab> createState() => _NearbyMapTabState();
 }
@@ -89,7 +108,7 @@ class NearbyMapTab extends StatefulWidget {
 enum _MapPanelSnap { collapsed, half, full }
 
 class _NearbyMapTabState extends State<NearbyMapTab>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   static const MapMarkerConfig _markerConfig = MapMarkerConfig();
 
   final MapController _mapController = MapController();
@@ -106,12 +125,51 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   _MapPanelSnap _panelSnap = _MapPanelSnap.half;
   double? _panelDragHeight;
   double _currentPanelHeightPx = 0.0;
+  AnimationController? _cameraAnimCtrl;
+  @visibleForTesting
+  int debugCameraMoveCount = 0;
 
-  void _moveMapToVisibleCenter(LatLng target, double zoom) {
-    _mapController.move(
-      offsetCenterForBottomPanel(target, zoom, _currentPanelHeightPx),
-      zoom,
+  void _moveMapToVisibleCenter(
+    LatLng target,
+    double zoom, {
+    bool animate = true,
+  }) {
+    debugCameraMoveCount++;
+    final destCenter =
+        offsetCenterForBottomPanel(target, zoom, _currentPanelHeightPx);
+    if (!animate) {
+      _cameraAnimCtrl?.stop();
+      _mapController.move(destCenter, zoom);
+      return;
+    }
+    LatLng startCenter;
+    double startZoom;
+    try {
+      startCenter = _mapController.camera.center;
+      startZoom = _mapController.camera.zoom;
+    } catch (_) {
+      _mapController.move(destCenter, zoom);
+      return;
+    }
+    _cameraAnimCtrl?.stop();
+    _cameraAnimCtrl?.dispose();
+    final ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
     );
+    _cameraAnimCtrl = ctrl;
+    final curve = CurvedAnimation(parent: ctrl, curve: Curves.easeOutCubic);
+    ctrl.addListener(() {
+      if (!mounted) return;
+      final t = curve.value;
+      final lat = startCenter.latitude +
+          (destCenter.latitude - startCenter.latitude) * t;
+      final lng = startCenter.longitude +
+          (destCenter.longitude - startCenter.longitude) * t;
+      final z = startZoom + (zoom - startZoom) * t;
+      _mapController.move(LatLng(lat, lng), z);
+    });
+    ctrl.forward();
   }
   bool _isDraggingPanel = false;
   bool _majorHubsOnly = true;
@@ -261,6 +319,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   @override
   void dispose() {
     _pauseTimers();
+    _cameraAnimCtrl?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _stopListScrollCtrl.dispose();
     _routeListScrollCtrl.dispose();
@@ -1013,7 +1072,10 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                           _fetchClusterEtas(c, db);
                           _scrollToStopCluster(cKey, _memoAllClusters);
                           try {
-                            _moveMapToVisibleCenter(LatLng(c.lat, c.lng), _currentZoom);
+                            _moveMapToVisibleCenter(
+                              NearbyMapTab.clusterAnchor(c, _memoMapMarkers),
+                              _currentZoom,
+                            );
                           } catch (_) {}
                         },
                       );
@@ -1295,7 +1357,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                     MarkerLayer(
                       markers: () {
                         final mKey =
-                            '${identityHashCode(mapMarkers)}|${mapMarkers.length}|${_searchCenter.latitude},${_searchCenter.longitude}|${gps?.latitude},${gps?.longitude}';
+                            '${identityHashCode(mapMarkers)}|${mapMarkers.length}|${_selectedCluster?.representativeStop.idx}|${_searchCenter.latitude},${_searchCenter.longitude}|${gps?.latitude},${gps?.longitude}';
                         if (_memoStopMarkerWidgets != null &&
                             _memoStopMarkerKey == mKey) {
                           return _memoStopMarkerWidgets!;
@@ -2228,9 +2290,30 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                                           if (!isExpanded) {
                                             _fetchClusterEtas(cluster, db);
                                           }
-                                          try {
-                                            _moveMapToVisibleCenter(LatLng(cluster.lat, cluster.lng), 16.5);
-                                          } catch (_) {}
+                                          WidgetsBinding.instance
+                                              .addPostFrameCallback((_) {
+                                            if (!mounted) return;
+                                            final anchor =
+                                                NearbyMapTab.clusterAnchor(
+                                              cluster,
+                                              _memoMapMarkers,
+                                            );
+                                            if (kDebugMode) {
+                                              debugPrint(
+                                                '[NearbyMapTab] tap cluster=$cKey '
+                                                'rep=(${rep.lat},${rep.lng}) '
+                                                'cluster=(${cluster.lat},${cluster.lng}) '
+                                                'anchor=(${anchor.latitude},${anchor.longitude}) '
+                                                'panelH=$_currentPanelHeightPx',
+                                              );
+                                            }
+                                            try {
+                                              _moveMapToVisibleCenter(
+                                                anchor,
+                                                16.5,
+                                              );
+                                            } catch (_) {}
+                                          });
                                         },
                                       ),
                                       if (isExpanded)

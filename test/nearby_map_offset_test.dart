@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/nearby_map_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/map_marker_clusterer.dart';
+import 'package:hk_transit_app/services/stop_merger.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -250,5 +253,177 @@ void main() {
     final ptDiffZoom = ctrl.camera.latLngToScreenOffset(target2);
     expect(ptDiffZoom.dx, closeTo(195.0, 2.0));
     expect(ptDiffZoom.dy, closeTo((800.0 - panelHAfter) / 2.0, 2.0));
+  });
+
+  testWidgets('ISSUE 4: tapping 沙田市中心 then 沙田站 centers drawn marker at visible-area center', (tester) async {
+    await tester.runAsync(() async {
+      await AppPrefs.instance.ensureLoaded();
+      await TransitDatabase.instance.ensureLoaded();
+    });
+
+    const vp = Size(360, 780); // 1080x2340 @ dpr=3
+    tester.view.physicalSize = vp;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: vp.width,
+            height: vp.height,
+            child: NearbyMapTab(
+              initialCenter: const LatLng(22.3820, 114.1880),
+              userGpsLocation: null,
+              searchRadiusMeters: 400.0,
+              initialBottomTab: 0,
+              isVisible: true,
+              onRadiusChanged: (_) {},
+              onUserGpsUpdated: (_) {},
+              onPickPlaceForPlanner: (_, __) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final mapWidget = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    final ctrl = mapWidget.mapController!;
+    final panelFinder = find.byKey(const Key('nearby_map_bottom_panel'));
+    final db = TransitDatabase.instance;
+
+    // Find 沙田市中心 and 沙田 (MTR) tiles in the list
+    final dynamic state = tester.state(find.byType(NearbyMapTab));
+    for (final label in ['沙田市中心', '沙田']) {
+      final tileFinder = find.text(label);
+      expect(tileFinder, findsWidgets, reason: 'Missing tile $label');
+      final movesBefore = state.debugCameraMoveCount as int;
+      final panelHBefore = tester.getSize(panelFinder).height;
+      await tester.ensureVisible(tileFinder.first);
+      await tester.tap(tileFinder.first);
+      await tester.pumpAndSettle();
+      final movesAfter = state.debugCameraMoveCount as int;
+      final panelHAfter = tester.getSize(panelFinder).height;
+      expect(movesAfter - movesBefore, 1, reason: '$label camera moves');
+
+      final markersLayer = tester.widget<MarkerLayer>(find.byType(MarkerLayer).last);
+      final visibleCenter = Offset(vp.width / 2.0, (vp.height - panelHAfter) / 2.0);
+      debugPrint('ISSUE4_TAP[$label] zoom=${ctrl.camera.zoom} camCenter=${ctrl.camera.center} panelH=$panelHBefore->$panelHAfter visibleCenter=$visibleCenter');
+
+      // Find the drawn marker nearest to visibleCenter
+      double bestDist = 1e9;
+      for (final m in markersLayer.markers) {
+        final scr = ctrl.camera.latLngToScreenOffset(m.point);
+        final d = (scr - visibleCenter).distance;
+        if (d < bestDist) bestDist = d;
+      }
+      expect(bestDist, lessThanOrEqualTo(2.0), reason: '$label drawn marker within 2px');
+    }
+  });
+
+  testWidgets('ISSUE 4: clusterAnchor centers multi-cluster MTR cell at zooms 15/16.5/17.5 and half/collapsed/full', (tester) async {
+    const bus = DbStop(idx: 1, stopId: 'BUS_1', nameZh: '巴士站', nameEn: 'Bus', lat: 22.3820, lng: 114.1880, mask: 1);
+    const mtr = DbStop(idx: 2, stopId: 'SHT', nameZh: '沙田', nameEn: 'Sha Tin', lat: 22.38218, lng: 114.18818, mask: 4);
+    final cBus = StopCluster(stops: const [bus], lat: bus.lat, lng: bus.lng, minDistM: 10);
+    final cMtr = StopCluster(stops: const [mtr], lat: mtr.lat, lng: mtr.lng, minDistM: 25);
+
+    const vp = Size(360, 780);
+    tester.view.physicalSize = vp;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final ctrl = MapController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: vp.width,
+            height: vp.height,
+            child: FlutterMap(
+              mapController: ctrl,
+              options: const MapOptions(
+                initialCenter: LatLng(22.3820, 114.1880),
+                initialZoom: 15.0,
+              ),
+              children: const [],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    for (final z in [15.0, 16.5, 17.5]) {
+      final cellCenter = LatLng((cBus.lat + cMtr.lat) / 2, (cBus.lng + cMtr.lng) / 2);
+      final item = MapMarkerItem(
+        cluster: cMtr,
+        memberClusters: [cMtr, cBus],
+        point: cellCenter,
+        bounds: LatLngBounds.fromPoints([LatLng(cBus.lat, cBus.lng), LatLng(cMtr.lat, cMtr.lng)]),
+        boardableRouteCount: 1,
+        importance: 100,
+        showLabel: false,
+      );
+      final anchor = NearbyMapTab.clusterAnchor(cMtr, [item]);
+      expect(anchor.latitude, closeTo(cellCenter.latitude, 1e-7));
+      expect(anchor.longitude, closeTo(cellCenter.longitude, 1e-7));
+
+      for (final panelH in [120.0, 390.0, 702.0]) {
+        ctrl.move(offsetCenterForBottomPanel(anchor, z, panelH), z);
+        await tester.pump();
+        final scr = ctrl.camera.latLngToScreenOffset(item.point);
+        expect(scr.dx, closeTo(vp.width / 2.0, 2.0), reason: 'z=$z panelH=$panelH');
+        expect(scr.dy, closeTo((vp.height - panelH) / 2.0, 2.0), reason: 'z=$z panelH=$panelH');
+      }
+    }
+  });
+
+  testWidgets('Panel height formula vs actual RenderBox across 360x640, 360x800, 412x915', (tester) async {
+    await tester.runAsync(() async {
+      await AppPrefs.instance.ensureLoaded();
+      await TransitDatabase.instance.ensureLoaded();
+    });
+
+    for (final vp in const [Size(360, 640), Size(360, 800), Size(412, 915)]) {
+      tester.view.physicalSize = vp;
+      tester.view.devicePixelRatio = 1.0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: vp.width,
+              height: vp.height,
+              child: NearbyMapTab(
+                initialCenter: const LatLng(22.3820, 114.1880),
+                userGpsLocation: null,
+                searchRadiusMeters: 400.0,
+                initialBottomTab: 0,
+                isVisible: true,
+                onRadiusChanged: (_) {},
+                onUserGpsUpdated: (_) {},
+                onPickPlaceForPlanner: (_, __) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final panelFinder = find.byKey(const Key('nearby_map_bottom_panel'));
+      final initialH = tester.getSize(panelFinder).height;
+      final collapsedFormula = (96.0).clamp(80.0, vp.height * 0.45);
+      final halfFormula = (vp.height * 0.50).clamp(collapsedFormula + 40.0, vp.height * 0.75);
+      final fullFormula = (vp.height * 0.90).clamp(halfFormula + 40.0, vp.height);
+      debugPrint('PANEL_H vp=${vp.width.toInt()}x${vp.height.toInt()} initial=$initialH collapsedFormula=$collapsedFormula halfFormula=$halfFormula fullFormula=$fullFormula');
+      expect(initialH, closeTo(halfFormula, 0.5));
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
   });
 }
