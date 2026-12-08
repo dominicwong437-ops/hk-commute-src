@@ -1,0 +1,93 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/controllers/planner_controller.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:hk_transit_app/widgets/planner_search_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final width in [320.0, 360.0]) {
+    testWidgets('PlannerSearchCard centered passenger pill, divider swap, and long origin ellipsis at ${width.toInt()}px', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.runAsync(() async {
+        await AppPrefs.instance.ensureLoaded();
+        await TransitDatabase.instance.ensureLoaded();
+      });
+
+      final controller = PlannerController();
+      const longOrigin = TransitPlace(
+        id: 'gps_test',
+        nameZh: '目前位置（近 河旺街, 大興花園第1期外）',
+        nameEn: 'Current Location',
+        subtitle: '',
+        lat: 22.40006,
+        lng: 113.97263,
+        category: PlaceCategory.landmark,
+      );
+      const destPlace = TransitPlace(
+        id: 'dest_test',
+        nameZh: '荃景花園',
+        nameEn: 'Tsuen King Garden',
+        subtitle: '',
+        lat: 22.3782,
+        lng: 114.10995,
+        category: PlaceCategory.landmark,
+      );
+      controller.setOrigin(longOrigin);
+      controller.setDest(destPlace);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.light(),
+          home: Scaffold(
+            body: SizedBox(
+              width: width,
+              child: SingleChildScrollView(
+                child: PlannerSearchCard(
+                  controller: controller,
+                  onUseGps: () {},
+                  onPickDepartureTime: () {},
+                  onPlanRoutes: () {},
+                  onToggleMode: (_, __) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // (1) Passenger pill uses centered expand_more icon (no arrow_drop_down)
+      expect(find.byIcon(Icons.arrow_drop_down), findsNothing);
+      final dropdown = tester.widget<DropdownButton<PassengerType>>(
+        find.byType(DropdownButton<PassengerType>),
+      );
+      expect(dropdown.isExpanded, isFalse);
+
+      // (2) & (4) Swap button has >=44px hit target and swaps origin/destination
+      final swapFinder = find.byTooltip('互換起點與目的地');
+      expect(swapFinder, findsOneWidget);
+      final swapRect = tester.getRect(swapFinder);
+      expect(swapRect.width, greaterThanOrEqualTo(44.0));
+      expect(swapRect.height, greaterThanOrEqualTo(44.0));
+
+      // (3) Long origin text ellipsizes and does not overlap swap button or locate icon
+      final originTextFinder = find.text('目前位置（近 河旺街, 大興花園第1期外）');
+      expect(originTextFinder, findsOneWidget);
+      final originTextWidget = tester.widget<Text>(originTextFinder);
+      expect(originTextWidget.overflow, TextOverflow.ellipsis);
+      final originRect = tester.getRect(originTextFinder);
+      expect(originRect.overlaps(swapRect), isFalse);
+
+      // Tap swap and verify origin/dest swapped
+      await tester.tap(swapFinder);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(controller.origin?.id, 'dest_test');
+      expect(controller.dest?.id, 'gps_test');
+    });
+  }
+}

@@ -1282,18 +1282,21 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
         border: Border.all(color: tokens.borderStrong, width: 1),
       ),
       alignment: Alignment.center,
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: value,
-          isExpanded: false,
-          isDense: true,
-          icon: Icon(
-            Icons.expand_more,
-            size: 16,
-            color: tokens.ink,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<T>(
+            value: value,
+            isExpanded: false,
+            isDense: true,
+            icon: Icon(
+              Icons.expand_more,
+              size: 16,
+              color: tokens.ink,
+            ),
+            items: items,
+            onChanged: onChanged,
           ),
-          items: items,
-          onChanged: onChanged,
         ),
       ),
     );
