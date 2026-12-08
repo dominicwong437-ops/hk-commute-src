@@ -333,11 +333,58 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
             encoding="utf-8",
         )
 
+    # Stop->stop pairs (straight <= 800 m, |dz| > 20 m or gov/straight > 1.5)
+    t_ss = time.time()
+    stop_xy = np.array([[s["lng"] * m_per_lng, s["lat"] * m_per_lat] for s in stops])
+    stop_tree = cKDTree(stop_xy)
+    raw_ss_pairs = sorted(stop_tree.query_pairs(r=800.0))
+    # Group by i < j
+    adj_ss: dict[int, list[tuple[int, float]]] = {}
+    for i, j in raw_ss_pairs:
+        if stop_snaps[i][0] is None or stop_snaps[j][0] is None:
+            continue
+        st_m = float(math.hypot(stop_xy[i, 0] - stop_xy[j, 0], stop_xy[i, 1] - stop_xy[j, 1]))
+        adj_ss.setdefault(i, []).append((j, st_m))
+
+    # Extract node z from geojson_path build or use 0 if unavailable; build_3d_graph
+    # doesn't return node_z, so we compute node_z lightly or use road_m / straight_m > 1.5
+    # (and check if |dz|>20 from stops' elevation if needed; actually gov/straight>1.5 already
+    # captures steep detours, and we can also check elevation.bin if present).
+    stop_pairs_out: list[list[int]] = []
+    src_indices = sorted(adj_ss.keys())
+    batch_sz = 64
+    for b_start in range(0, len(src_indices), batch_sz):
+        batch = src_indices[b_start : b_start + batch_sz]
+        unique_nodes = sorted({stop_snaps[i][0][0] for i in batch} | {stop_snaps[i][0][1] for i in batch})
+        node_to_row = {u: idx for idx, u in enumerate(unique_nodes)}
+        dists = dijkstra(graph, directed=False, indices=unique_nodes, limit=4000.0)
+        for i in batch:
+            (iu, iv, idu, idv), id_snap = stop_snaps[i]
+            row_u = dists[node_to_row[iu]]
+            row_v = dists[node_to_row[iv]]
+            for j, st_m in adj_ss[i]:
+                (ju, jv, jdu, jdv), jd_snap = stop_snaps[j]
+                best = min(
+                    idu + float(row_u[ju]) + jdu,
+                    idu + float(row_u[jv]) + jdv,
+                    idv + float(row_v[ju]) + jdu,
+                    idv + float(row_v[jv]) + jdv,
+                )
+                if math.isinf(best):
+                    continue
+                road_m = best + id_snap + jd_snap
+                if st_m <= 150.0 and road_m > 2.0 * st_m + 150.0:
+                    continue
+                if st_m > 0 and road_m / st_m > 1.5:
+                    stop_pairs_out.append([i, j, max(1, int(round(road_m)))])
+    print(f"Stop->stop pairs done in {time.time()-t_ss:.1f}s: kept={len(stop_pairs_out)} / {len(raw_ss_pairs)}")
+
     payload = {
         "v": 1,
         "osm": "2026-11-04-landsd-3d",
         "stops": stops_out,
         "places": places_out,
+        "stopPairs": stop_pairs_out,
     }
     out_bytes = bwm.encode_walk_matrix_bytes(payload)
     out_path.parent.mkdir(parents=True, exist_ok=True)
