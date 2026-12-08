@@ -23,6 +23,8 @@ class PedRouteService {
   static final PedRouteService instance = PedRouteService._();
 
   static const int maxCacheEntries = 200;
+  static const int maxTransientRetries = 2;
+  static const Duration initialBackoff = Duration(milliseconds: 250);
   static const Duration requestTimeout = Duration(seconds: 3);
   static const Duration negativeCacheTtl = Duration(minutes: 10);
   static const String travelModeShortestPath = '1';
@@ -35,6 +37,7 @@ class PedRouteService {
   http.Client? _injectedClient;
   Future<Directory> Function()? _dirProvider;
   DateTime Function() _clock = DateTime.now;
+  Future<void> Function(Duration) _delay = Future<void>.delayed;
   bool _diskLoaded = false;
 
   @visibleForTesting
@@ -42,10 +45,12 @@ class PedRouteService {
     http.Client? client,
     Future<Directory> Function()? dirProvider,
     DateTime Function()? clock,
+    Future<void> Function(Duration)? delay,
   }) {
     _injectedClient = client;
     _dirProvider = dirProvider;
     if (clock != null) _clock = clock;
+    if (delay != null) _delay = delay;
   }
 
   @visibleForTesting
@@ -56,6 +61,7 @@ class PedRouteService {
     _injectedClient = null;
     _dirProvider = null;
     _clock = DateTime.now;
+    _delay = Future<void>.delayed;
     _diskLoaded = false;
   }
 
@@ -102,21 +108,21 @@ class PedRouteService {
     final completer = Completer<List<LatLng>?>();
     _serialQueue = _serialQueue.then((_) async {
       try {
-        final pts = await _fetchFromApi(
+        final res = await _fetchFromApi(
           fromLat: fromLat,
           fromLng: fromLng,
           toLat: toLat,
           toLng: toLng,
           shownMeters: shownMeters,
         );
-        if (pts != null && pts.length >= 2) {
+        if (res.pts != null && res.pts!.length >= 2) {
           _negCache.remove(key);
-          _putCache(key, pts);
+          _putCache(key, res.pts!);
           unawaited(_persistDiskCache());
-        } else {
+        } else if (!res.isTransient) {
           _negCache[key] = _clock();
         }
-        completer.complete(pts);
+        completer.complete(res.pts);
       } catch (_) {
         _negCache[key] = _clock();
         completer.complete(null);
@@ -133,7 +139,7 @@ class PedRouteService {
     }
   }
 
-  Future<List<LatLng>?> _fetchFromApi({
+  Future<({List<LatLng>? pts, bool isTransient})> _fetchFromApi({
     required double fromLat,
     required double fromLng,
     required double toLat,
@@ -153,11 +159,38 @@ class PedRouteService {
     final client = _injectedClient ?? http.Client();
     final ownClient = _injectedClient == null;
     try {
-      final resp = await client.get(uri).timeout(requestTimeout);
-      if (resp.statusCode != 200) return null;
-      return parsePedRouteResponse(resp.body, shownMeters: shownMeters);
-    } catch (_) {
-      return null;
+      for (int attempt = 0; attempt <= maxTransientRetries; attempt++) {
+        if (attempt > 0) {
+          await _delay(initialBackoff * (1 << (attempt - 1)));
+        }
+        try {
+          final resp = await client.get(uri).timeout(requestTimeout);
+          if (resp.statusCode == 429 || resp.statusCode >= 500) {
+            if (attempt < maxTransientRetries) continue;
+            return (pts: null, isTransient: true);
+          }
+          if (resp.statusCode != 200) {
+            return (pts: null, isTransient: false);
+          }
+          final pts = parsePedRouteResponse(resp.body, shownMeters: shownMeters);
+          return (pts: pts, isTransient: false);
+        } on TimeoutException {
+          if (attempt < maxTransientRetries) continue;
+          return (pts: null, isTransient: true);
+        } on SocketException {
+          if (attempt < maxTransientRetries) continue;
+          return (pts: null, isTransient: true);
+        } on HttpException {
+          if (attempt < maxTransientRetries) continue;
+          return (pts: null, isTransient: true);
+        } on http.ClientException {
+          if (attempt < maxTransientRetries) continue;
+          return (pts: null, isTransient: true);
+        } catch (_) {
+          return (pts: null, isTransient: false);
+        }
+      }
+      return (pts: null, isTransient: true);
     } finally {
       if (ownClient) client.close();
     }

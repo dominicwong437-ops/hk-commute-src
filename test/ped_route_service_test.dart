@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -142,7 +143,12 @@ void main() {
     try {
       final client = MockClient((_) async {
         calls++;
-        if (calls == 1) return http.Response('fail', 503);
+        if (calls == 1) {
+          return http.Response(
+            '{"error":{"message":"Unable to complete operation."}}',
+            200,
+          );
+        }
         return http.Response(_samplePedRouteJson, 200);
       });
 
@@ -182,6 +188,133 @@ void main() {
       );
       expect(third, isNotNull);
       expect(calls, 2);
+    } finally {
+      PedRouteService.instance.resetForTesting();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    }
+  });
+
+  test('retries transient 503/SocketException with backoff and succeeds',
+      () async {
+    final tmpDir = await Directory.systemTemp.createTemp('ped_route_retry_');
+    final delays = <Duration>[];
+    int calls = 0;
+    try {
+      final client = MockClient((_) async {
+        calls++;
+        if (calls == 1) return http.Response('rate limit', 503);
+        if (calls == 2) throw const SocketException('reset');
+        return http.Response(_samplePedRouteJson, 200);
+      });
+
+      PedRouteService.instance.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+        delay: (d) async => delays.add(d),
+      );
+
+      final res = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+      );
+      expect(res, isNotNull);
+      expect(res!.length, 3);
+      expect(calls, 3);
+      expect(delays, [
+        const Duration(milliseconds: 250),
+        const Duration(milliseconds: 500),
+      ]);
+    } finally {
+      PedRouteService.instance.resetForTesting();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    }
+  });
+
+  test('429 exhaustion does not populate negative cache', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('ped_route_429_');
+    final delays = <Duration>[];
+    int calls = 0;
+    try {
+      final client = MockClient((_) async {
+        calls++;
+        if (calls <= 3) return http.Response('too many requests', 429);
+        return http.Response(_samplePedRouteJson, 200);
+      });
+
+      PedRouteService.instance.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+        delay: (d) async => delays.add(d),
+      );
+
+      final first = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+      );
+      expect(first, isNull);
+      expect(calls, 3);
+      expect(delays.length, 2);
+
+      // Immediate retry (without advancing clock) is NOT blocked by _negCache.
+      final second = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+      );
+      expect(second, isNotNull);
+      expect(calls, 4);
+    } finally {
+      PedRouteService.instance.resetForTesting();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    }
+  });
+
+  test('TimeoutException retries and does not populate negative cache',
+      () async {
+    final tmpDir = await Directory.systemTemp.createTemp('ped_route_to_');
+    int calls = 0;
+    try {
+      final client = MockClient((_) async {
+        calls++;
+        if (calls <= 3) throw TimeoutException('timed out');
+        return http.Response(_samplePedRouteJson, 200);
+      });
+
+      PedRouteService.instance.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+        delay: (_) async {},
+      );
+
+      final first = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+      );
+      expect(first, isNull);
+      expect(calls, 3);
+
+      // Immediate retry succeeds because TimeoutException was not neg-cached.
+      final second = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+      );
+      expect(second, isNotNull);
+      expect(calls, 4);
     } finally {
       PedRouteService.instance.resetForTesting();
       if (await tmpDir.exists()) {
