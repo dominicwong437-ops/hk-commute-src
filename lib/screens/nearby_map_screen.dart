@@ -1013,7 +1013,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                           _fetchClusterEtas(c, db);
                           _scrollToStopCluster(cKey, _memoAllClusters);
                           try {
-                            _mapController.move(LatLng(c.lat, c.lng), _currentZoom);
+                            _moveMapToVisibleCenter(LatLng(c.lat, c.lng), _currentZoom);
                           } catch (_) {}
                         },
                       );
@@ -1154,9 +1154,13 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   FlutterMap(
                 mapController: _mapController,
                 options: MapOptions(
-                  initialCenter: isFareSaverMode
-                      ? (gps ?? const LatLng(22.3260, 114.1700))
-                      : _searchCenter,
+                  initialCenter: offsetCenterForBottomPanel(
+                    isFareSaverMode
+                        ? (gps ?? const LatLng(22.3260, 114.1700))
+                        : _searchCenter,
+                    isFareSaverMode ? (gps != null ? 13.6 : 11.4) : _currentZoom,
+                    currentPanelH,
+                  ),
                   initialZoom: isFareSaverMode
                       ? (gps != null ? 13.6 : 11.4)
                       : _currentZoom,
@@ -2225,7 +2229,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                                             _fetchClusterEtas(cluster, db);
                                           }
                                           try {
-                                            _mapController.move(LatLng(cluster.lat, cluster.lng), 16.5);
+                                            _moveMapToVisibleCenter(LatLng(cluster.lat, cluster.lng), 16.5);
                                           } catch (_) {}
                                         },
                                       ),
