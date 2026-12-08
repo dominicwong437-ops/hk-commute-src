@@ -515,15 +515,12 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: tokens.borderStrong, width: 1),
                     ),
-                    child: Stack(
-                      alignment: Alignment.center,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
                         // Origin row
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                          padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
                           child: Row(
                             children: [
                               Container(
@@ -604,20 +601,60 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                           ),
                         ),
                         SizedBox(
-                          height: MediaQuery.textScalerOf(context).scale(1.0) > 1.15
-                              ? 44.0
-                              : 18.0,
-                          child: Center(
-                            child: Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: tokens.divider,
-                            ),
+                          height: _activeField == _ActiveSearchField.none ? 44 : 18,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: tokens.divider,
+                              ),
+                              if (_activeField == _ActiveSearchField.none)
+                                SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: Semantics(
+                                    label: '互換起點與目的地',
+                                    button: true,
+                                    child: Tooltip(
+                                      message: '互換起點與目的地',
+                                      child: Material(
+                                        color: Colors.transparent,
+                                        child: InkWell(
+                                          borderRadius: BorderRadius.circular(22),
+                                          onTap: widget.onSwapPlaces ??
+                                              controller.swapPlaces,
+                                          child: Center(
+                                            child: Container(
+                                              width: 32,
+                                              height: 32,
+                                              decoration: BoxDecoration(
+                                                color: tokens.surface,
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: tokens.borderStrong,
+                                                  width: 1,
+                                                ),
+                                              ),
+                                              child: Icon(
+                                                Icons.swap_vert,
+                                                size: 18,
+                                                color: tokens.ink,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                         // Destination row
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                          padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
                           child: Row(
                             children: [
                               Container(
@@ -667,47 +704,6 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                         ),
                           ],
                         ),
-                        if (_activeField == _ActiveSearchField.none)
-                          SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Semantics(
-                              label: '互換起點與目的地',
-                              button: true,
-                              child: Tooltip(
-                                message: '互換起點與目的地',
-                                child: Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(22),
-                                    onTap: widget.onSwapPlaces ??
-                                        controller.swapPlaces,
-                                    child: Center(
-                                      child: Container(
-                                        width: 32,
-                                        height: 32,
-                                        decoration: BoxDecoration(
-                                          color: tokens.surface,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: tokens.borderStrong,
-                                            width: 1,
-                                          ),
-                                        ),
-                                        child: Icon(
-                                          Icons.swap_vert,
-                                          size: 18,
-                                          color: tokens.ink,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
                   ),
                 ),
               ],

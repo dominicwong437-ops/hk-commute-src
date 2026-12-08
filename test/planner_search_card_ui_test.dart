@@ -131,64 +131,77 @@ void main() {
     });
   }
 
-  testWidgets('PlannerSearchCard scales without overlap at textScaler 1.0/1.3/1.6/2.0 and preserves star states', (tester) async {
-    for (final scale in [1.0, 1.3, 1.6, 2.0]) {
-      final controller = PlannerController();
-      addTearDown(controller.dispose);
-      controller.setOrigin(TransitPlace(
-        id: 'gps_cur',
-        nameZh: '目前位置（近 河旺街, 大興花園第1期外）',
-        nameEn: 'Current Location',
-        subtitle: '',
-        category: PlaceCategory.landmark,
-        lat: 22.4000,
-        lng: 113.9700,
-        isGps: true,
-      ));
-      controller.setDest(TransitPlace(
-        id: 'dest_sht',
-        nameZh: '沙田市中心',
-        nameEn: 'Sha Tin Central',
-        subtitle: '',
-        category: PlaceCategory.landmark,
-        lat: 22.3820,
-        lng: 114.1880,
-      ));
+  testWidgets('PlannerSearchCard centered divider swap, no overlap at 1.0/1.6/2.0 x 320/360/412, and star states', (tester) async {
+    for (final width in [320.0, 360.0, 412.0]) {
+      for (final scale in [1.0, 1.6, 2.0]) {
+        final controller = PlannerController();
+        addTearDown(controller.dispose);
+        controller.setOrigin(TransitPlace(
+          id: 'gps_cur',
+          nameZh: '目前位置（近 河旺街, 大興花園第1期外）',
+          nameEn: 'Current Location',
+          subtitle: '',
+          category: PlaceCategory.landmark,
+          lat: 22.4000,
+          lng: 113.9700,
+          isGps: true,
+        ));
+        controller.setDest(TransitPlace(
+          id: 'dest_sht',
+          nameZh: '沙田市中心',
+          nameEn: 'Sha Tin Central',
+          subtitle: '',
+          category: PlaceCategory.landmark,
+          lat: 22.3820,
+          lng: 114.1880,
+        ));
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: MediaQueryData(
-              size: const Size(320, 800),
-              textScaler: TextScaler.linear(scale),
-            ),
-            child: Scaffold(
-              body: SingleChildScrollView(
-                child: PlannerSearchCard(
-                  controller: controller,
-                  onUseGps: () {},
-                  onPickDepartureTime: () {},
-                  onPlanRoutes: () {},
-                  onToggleMode: (_, _) {},
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: Size(width, 800),
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  child: SizedBox(
+                    width: width,
+                    child: PlannerSearchCard(
+                      controller: controller,
+                      onUseGps: () {},
+                      onPickDepartureTime: () {},
+                      onPlanRoutes: () {},
+                      onToggleMode: (_, _) {},
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
+        );
+        await tester.pump();
 
-      final originRect = tester.getRect(find.byType(PlannerPlaceTile).first);
-      final swapRect = tester.getRect(find.byIcon(Icons.swap_vert));
-      expect(originRect.overlaps(swapRect), isFalse, reason: 'scale=$scale');
-      expect(find.byIcon(Icons.my_location), findsOneWidget);
-      expect(find.byTooltip('收藏此起點'), findsNothing);
+        final originRect = tester.getRect(find.byType(PlannerPlaceTile).first);
+        final destRect = tester.getRect(find.byType(PlannerPlaceTile).last);
+        final swapRect = tester.getRect(find.byIcon(Icons.swap_vert));
+        final cardRect = tester.getRect(find.byType(PlannerSearchCard));
+        final locateRect = tester.getRect(find.byIcon(Icons.my_location));
+        expect(originRect.overlaps(swapRect), isFalse, reason: 'w=$width scale=$scale');
+        expect(destRect.overlaps(swapRect), isFalse, reason: 'w=$width scale=$scale');
+        expect((swapRect.center.dx - cardRect.center.dx).abs(), lessThanOrEqualTo(2.0));
+        expect(locateRect.overlaps(swapRect), isFalse);
+        expect(find.byTooltip('收藏此起點'), findsNothing);
 
-      await tester.tap(find.byIcon(Icons.swap_vert));
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(find.byIcon(Icons.star_border), findsOneWidget);
-      final starRect = tester.getRect(find.byIcon(Icons.star_border));
-      expect(starRect.overlaps(tester.getRect(find.byIcon(Icons.swap_vert))), isFalse);
+        await tester.tap(find.byIcon(Icons.swap_vert));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byIcon(Icons.star_border), findsOneWidget);
+        final starRect = tester.getRect(find.byIcon(Icons.star_border));
+        expect(starRect.overlaps(tester.getRect(find.byIcon(Icons.swap_vert))), isFalse);
+        if (width == 360.0) {
+          debugPrint('RECTS w=$width scale=$scale origin=$originRect swap=$swapRect dest=$destRect star=$starRect');
+        }
+      }
     }
   });
 }
