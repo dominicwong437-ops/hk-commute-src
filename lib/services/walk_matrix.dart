@@ -15,20 +15,60 @@ class _WalkMatrixData {
   /// Additive (v1-compatible) coordinates for `mtr:<code>` / `exit:<id>` origins.
   final Map<String, (double lat, double lng)> origins;
 
-  /// Additive (v1-compatible) symmetric `stopIdx <-> stopIdx` pairs `[s1, s2, meters]`.
+  /// Additive (v1-compatible) symmetric `stopIdx <-> stopIdx` pairs `[s1, s2, meters]` (JSON fallback).
   final List<List<int>> stopPairs;
 
-  const _WalkMatrixData({
+  /// WMB2 binary-section pre-packed stop pairs (sorted Int32 keys + Uint16 metres).
+  final Int32List stopPairKeys;
+  final Uint16List stopPairMeters;
+  final Uint8List stopHasPair;
+
+  _WalkMatrixData({
     required this.stops,
     required this.places,
     this.origins = const {},
     this.stopPairs = const [],
-  });
+    Int32List? stopPairKeys,
+    Uint16List? stopPairMeters,
+    Uint8List? stopHasPair,
+  })  : stopPairKeys = stopPairKeys ?? Int32List(0),
+        stopPairMeters = stopPairMeters ?? Uint16List(0),
+        stopHasPair = stopHasPair ?? Uint8List(0);
 }
 
 _WalkMatrixData _decodeWalkMatrixBytes(Uint8List compressed) {
-  final raw = gzip.decode(compressed);
-  final decoded = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
+  final rawList = gzip.decode(compressed);
+  final raw = rawList is Uint8List ? rawList : Uint8List.fromList(rawList);
+  final isWmb2 = raw.length >= 12 &&
+      raw[0] == 0x57 &&
+      raw[1] == 0x4D &&
+      raw[2] == 0x42 &&
+      raw[3] == 0x32; // "WMB2"
+
+  final Map<String, dynamic> decoded;
+  Int32List binKeys = Int32List(0);
+  Uint16List binMeters = Uint16List(0);
+  if (isWmb2) {
+    final bd = ByteData.sublistView(raw);
+    final jsonLen = bd.getUint32(4, Endian.little);
+    final jsonEnd = 8 + jsonLen;
+    decoded = jsonDecode(utf8.decode(Uint8List.sublistView(raw, 8, jsonEnd)))
+        as Map<String, dynamic>;
+    final pairCount = bd.getUint32(jsonEnd, Endian.little);
+    final keysStart = jsonEnd + 4;
+    final metersStart = keysStart + pairCount * 4;
+    binKeys = Int32List(pairCount);
+    for (int i = 0; i < pairCount; i++) {
+      binKeys[i] = bd.getInt32(keysStart + i * 4, Endian.little);
+    }
+    binMeters = Uint16List(pairCount);
+    for (int i = 0; i < pairCount; i++) {
+      binMeters[i] = bd.getUint16(metersStart + i * 2, Endian.little);
+    }
+  } else {
+    decoded = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
+  }
+
   final stopsRaw = decoded['stops'] as List<dynamic>;
   final stops = stopsRaw.map((e) => e.toString()).toList(growable: false);
   final placesRaw = decoded['places'] as Map<String, dynamic>;
@@ -51,6 +91,26 @@ _WalkMatrixData _decodeWalkMatrixBytes(Uint8List compressed) {
       }
     }
   }
+
+  if (isWmb2) {
+    final hasPair = Uint8List(stops.length);
+    for (int i = 0; i < binKeys.length; i++) {
+      final k = binKeys[i];
+      final lo = k >> 15;
+      final hi = k & 0x7FFF;
+      if (lo >= 0 && lo < hasPair.length) hasPair[lo] = 1;
+      if (hi >= 0 && hi < hasPair.length) hasPair[hi] = 1;
+    }
+    return _WalkMatrixData(
+      stops: stops,
+      places: places,
+      origins: origins,
+      stopPairKeys: binKeys,
+      stopPairMeters: binMeters,
+      stopHasPair: hasPair,
+    );
+  }
+
   final stopPairs = <List<int>>[];
   final stopPairsRaw = decoded['stopPairs'];
   if (stopPairsRaw is List) {
@@ -117,8 +177,28 @@ class WalkMatrix {
   static String? validateMatrixBytes(Uint8List bytes) {
     if (bytes.isEmpty) return 'empty walk_matrix.bin';
     try {
-      final raw = gzip.decode(bytes);
-      final decoded = jsonDecode(utf8.decode(raw));
+      final rawList = gzip.decode(bytes);
+      final raw = rawList is Uint8List ? rawList : Uint8List.fromList(rawList);
+      final isWmb2 = raw.length >= 12 &&
+          raw[0] == 0x57 &&
+          raw[1] == 0x4D &&
+          raw[2] == 0x42 &&
+          raw[3] == 0x32;
+      final dynamic decoded;
+      if (isWmb2) {
+        final bd = ByteData.sublistView(raw);
+        final jsonLen = bd.getUint32(4, Endian.little);
+        if (8 + jsonLen + 4 > raw.length) {
+          return 'walk_matrix WMB2 truncated json';
+        }
+        final pairCount = bd.getUint32(8 + jsonLen, Endian.little);
+        if (8 + jsonLen + 4 + pairCount * 6 > raw.length) {
+          return 'walk_matrix WMB2 truncated stopPairs';
+        }
+        decoded = jsonDecode(utf8.decode(Uint8List.sublistView(raw, 8, 8 + jsonLen)));
+      } else {
+        decoded = jsonDecode(utf8.decode(raw));
+      }
       if (decoded is! Map<String, dynamic>) {
         return 'walk_matrix root is not JSON object';
       }
@@ -220,6 +300,9 @@ class WalkMatrix {
         placeCoords: placeCoords,
         exitCoords: exitCoords,
         stopPairs: matrix.stopPairs,
+        prepackedKeys: matrix.stopPairKeys,
+        prepackedMeters: matrix.stopPairMeters,
+        prepackedHasPair: matrix.stopHasPair,
       );
       _loaded = true;
       _generation++;
@@ -234,6 +317,9 @@ class WalkMatrix {
     required Map<String, (double lat, double lng)> placeCoords,
     required Map<String, (double lat, double lng)> exitCoords,
     List<List<int>> stopPairs = const [],
+    Int32List? prepackedKeys,
+    Uint16List? prepackedMeters,
+    Uint8List? prepackedHasPair,
   }) {
     final lats = <double>[];
     final lngs = <double>[];
@@ -257,26 +343,38 @@ class WalkMatrix {
       (grid[_cellKey(gx, gy)] ??= []).add(idx);
     }
 
-    final validPairs = <({int key, int meters})>[];
-    final hasPair = Uint8List(stops.length);
-    for (final sp in stopPairs) {
-      if (sp.length < 3) continue;
-      final a = sp[0], b = sp[1], m = sp[2];
-      if (a < 0 || b < 0 || a >= stops.length || b >= stops.length || a == b) {
-        continue;
+    final Int32List pairKeys;
+    final Uint16List pairMeters;
+    final Uint8List hasPair;
+    if (prepackedKeys != null &&
+        prepackedKeys.isNotEmpty &&
+        prepackedMeters != null &&
+        prepackedHasPair != null) {
+      pairKeys = prepackedKeys;
+      pairMeters = prepackedMeters;
+      hasPair = prepackedHasPair;
+    } else {
+      final validPairs = <({int key, int meters})>[];
+      hasPair = Uint8List(stops.length);
+      for (final sp in stopPairs) {
+        if (sp.length < 3) continue;
+        final a = sp[0], b = sp[1], m = sp[2];
+        if (a < 0 || b < 0 || a >= stops.length || b >= stops.length || a == b) {
+          continue;
+        }
+        final lo = a < b ? a : b;
+        final hi = a < b ? b : a;
+        validPairs.add((key: (lo << 15) | hi, meters: m.clamp(0, 65535)));
+        hasPair[lo] = 1;
+        hasPair[hi] = 1;
       }
-      final lo = a < b ? a : b;
-      final hi = a < b ? b : a;
-      validPairs.add((key: (lo << 15) | hi, meters: m.clamp(0, 65535)));
-      hasPair[lo] = 1;
-      hasPair[hi] = 1;
-    }
-    validPairs.sort((x, y) => x.key.compareTo(y.key));
-    final pairKeys = Int32List(validPairs.length);
-    final pairMeters = Uint16List(validPairs.length);
-    for (int i = 0; i < validPairs.length; i++) {
-      pairKeys[i] = validPairs[i].key;
-      pairMeters[i] = validPairs[i].meters;
+      validPairs.sort((x, y) => x.key.compareTo(y.key));
+      pairKeys = Int32List(validPairs.length);
+      pairMeters = Uint16List(validPairs.length);
+      for (int i = 0; i < validPairs.length; i++) {
+        pairKeys[i] = validPairs[i].key;
+        pairMeters[i] = validPairs[i].meters;
+      }
     }
 
     _stops = stops;
