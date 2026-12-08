@@ -268,6 +268,7 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
 
     stops_out = [s["id"] for s in stops]
     places_out: dict[str, list[list[int]]] = {}
+    guarded_fallback: dict[tuple[str, int], float] = {}
     t_q = time.time()
     total_pairs = 0
 
@@ -279,6 +280,7 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
         dist_u = dijkstra(graph, directed=False, indices=pu, limit=DIJKSTRA_LIMIT_M)
         dist_v = dijkstra(graph, directed=False, indices=pv, limit=DIJKSTRA_LIMIT_M) if pv != pu else dist_u
 
+        is_mtr_or_exit = p["id"].startswith("mtr:") or p["id"].startswith("exit:")
         kept: list[list[int]] = []
         for s_idx, straight_m in cands:
             s_snap, s_d = stop_snaps[s_idx]
@@ -300,16 +302,16 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
             if p.get("kind") == "cuhk" and road_m > bwm.CUHK_ORIGIN_MAX_ROAD_M:
                 continue
             is_exit_cuhk = p.get("kind") == "cuhk" and stops[s_idx]["id"].startswith("MTR_EXIT_")
-            if (straight_m <= 150.0 or is_exit_cuhk) and road_m > 2.0 * straight_m + 150.0:
-                if is_exit_cuhk:
-                    kept.append([s_idx, max(1, int(round(straight_m * 1.3)))])
+            if (straight_m <= 150.0 or is_exit_cuhk or (is_mtr_or_exit and straight_m <= 400.0)) and road_m > 2.0 * straight_m + 150.0:
+                if is_exit_cuhk or (is_mtr_or_exit and straight_m <= 400.0):
+                    guarded_fallback[(p["id"], s_idx)] = straight_m
                 continue
             kept.append([s_idx, max(1, int(round(road_m)))])
         if kept:
             places_out[p["id"]] = kept
             total_pairs += len(kept)
 
-    print(f"Dijkstra+filter done in {time.time()-t_q:.1f}s: places_out={len(places_out)} gov_pairs={total_pairs}")
+    print(f"Dijkstra+filter done in {time.time()-t_q:.1f}s: places_out={len(places_out)} gov_pairs={total_pairs} guarded={len(guarded_fallback)}")
     fallback_pairs = 0
     if merge_old_path is not None and merge_old_path.exists():
         import gzip, struct
@@ -330,6 +332,9 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
                 if new_s_idx is None:
                     continue
                 if new_s_idx not in existing:
+                    gf_st = guarded_fallback.get((pid, new_s_idx))
+                    if gf_st is not None and int(old_d) > 2.0 * gf_st + 150.0:
+                        continue
                     existing[new_s_idx] = int(old_d)
                     fallback_pairs += 1
                     added += 1
@@ -340,6 +345,16 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
             json.dumps({"gov_pairs": total_pairs, "fallback_pairs": fallback_pairs, "total_pairs": total_pairs + fallback_pairs}),
             encoding="utf-8",
         )
+
+    # Apply straight*1.3 fallback for guarded mtr/exit/cuhk pairs not filled by valid old_d
+    gf_applied = 0
+    for (pid, s_idx), st_m in guarded_fallback.items():
+        existing = {si: d for si, d in places_out.get(pid, [])}
+        if s_idx not in existing:
+            existing[s_idx] = max(1, int(round(st_m * 1.3)))
+            places_out[pid] = sorted([[si, d] for si, d in existing.items()])
+            gf_applied += 1
+    print(f"Guarded fallback (1.3*straight) applied: {gf_applied}")
 
     # Stop->stop pairs (straight <= 800 m, |dz| > 20 m or gov/straight > 1.5)
     t_ss = time.time()
@@ -358,6 +373,9 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
     # doesn't return node_z, so we compute node_z lightly or use road_m / straight_m > 1.5
     # (and check if |dz|>20 from stops' elevation if needed; actually gov/straight>1.5 already
     # captures steep detours, and we can also check elevation.bin if present).
+    def _is_mtr_stop(sid: str) -> bool:
+        return sid.startswith("MTR_EXIT_") or (len(sid) == 3 and sid.isalpha() and sid.isupper())
+
     stop_pairs_out: list[list[int]] = []
     src_indices = sorted(adj_ss.keys())
     batch_sz = 64
@@ -370,6 +388,7 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
             (iu, iv, idu, idv), id_snap = stop_snaps[i]
             row_u = dists[node_to_row[iu]]
             row_v = dists[node_to_row[iv]]
+            i_mtr = _is_mtr_stop(stops_out[i])
             for j, st_m in adj_ss[i]:
                 (ju, jv, jdu, jdv), jd_snap = stop_snaps[j]
                 best = min(
@@ -383,17 +402,25 @@ def build_matrix(geojson_path: pathlib.Path, out_path: pathlib.Path, merge_old_p
                 road_m = best + id_snap + jd_snap
                 if st_m <= 150.0 and road_m > 2.0 * st_m + 150.0:
                     continue
+                if (i_mtr or _is_mtr_stop(stops_out[j])) and st_m <= 400.0 and road_m > 2.0 * st_m + 150.0:
+                    continue
                 if st_m > 0 and road_m / st_m > 1.5:
                     stop_pairs_out.append([i, j, max(1, int(round(road_m)))])
     print(f"Stop->stop pairs done in {time.time()-t_ss:.1f}s: kept={len(stop_pairs_out)} / {len(raw_ss_pairs)}")
 
     import gzip, struct
 
+    origins_out = {
+        p["id"]: [round(p["lat"], 6), round(p["lng"], 6)]
+        for p in places
+        if bwm.is_station_origin(p) and p["id"] in places_out
+    }
     payload = {
         "v": 1,
         "osm": "2026-11-04-landsd-3d",
         "stops": stops_out,
         "places": places_out,
+        "origins": origins_out,
     }
     json_bytes = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     packed_pairs = sorted(
