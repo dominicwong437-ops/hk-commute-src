@@ -25,6 +25,7 @@ class PedRouteService {
   static const int maxCacheEntries = 200;
   static const Duration requestTimeout = Duration(seconds: 3);
   static const Duration negativeCacheTtl = Duration(minutes: 10);
+  static const String travelModeShortestPath = '1';
   static const String _endpoint =
       'https://mapapi.hkmapservice.gov.hk/PedRoute/NAServer/route/solve';
 
@@ -142,7 +143,7 @@ class PedRouteService {
     final uri = Uri.parse(_endpoint).replace(
       queryParameters: {
         'stops': '$fromLng,$fromLat;$toLng,$toLat',
-        'travelMode': '3',
+        'travelMode': travelModeShortestPath,
         'returnZ': 'true',
         'outSR': '4326',
         'f': 'json',

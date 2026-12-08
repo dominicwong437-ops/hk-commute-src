@@ -56,7 +56,10 @@ void main() {
       final client = MockClient((req) async {
         httpCalls++;
         expect(req.url.host, 'mapapi.hkmapservice.gov.hk');
-        expect(req.url.queryParameters['travelMode'], '3');
+        expect(
+          req.url.queryParameters['travelMode'],
+          PedRouteService.travelModeShortestPath,
+        );
         expect(req.url.queryParameters['outSR'], '4326');
         return http.Response(_samplePedRouteJson, 200);
       });
