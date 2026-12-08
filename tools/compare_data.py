@@ -2,8 +2,8 @@
 """Compare bundled hk_transit_db.bin routes/fares against official HK transit APIs.
 
 Exit codes:
-  0: No route/fare differences and no API errors.
-  1: Route/fare differences detected (or API timeout/error).
+  0: No non-allowlisted route/fare differences and no API errors.
+  1: Non-allowlisted route/fare differences detected (or API timeout/error).
   2: Fatal configuration or I/O error.
 """
 
@@ -13,17 +13,27 @@ import argparse
 import gzip
 import json
 import pathlib
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 from typing import Any
 
+TOOLS_DIR = pathlib.Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+import compare_fares  # noqa: E402
+
 APIS = {
     "kmb": "https://data.etabus.gov.hk/v1/transport/kmb/route/",
     "ctb": "https://rt.data.gov.hk/v2/transport/citybus/route/CTB",
     "gmb": "https://data.etagmb.gov.hk/route",
 }
+
+# Special event / racecourse / cemetery / non-daily shuttle routes excluded from regular DB builds.
+SPECIAL_EVENT_RE = re.compile(r"^(?:SP\d+[A-Z]?|PB\d+|X\d+[A-Z]?|\d+R|\d+S|848|868|869|872X?|887|888|889|891|893|9C|H0|H20|NT3|ONPA|TCD4)$")
 
 
 def fetch_json_with_retry(
@@ -38,7 +48,7 @@ def fetch_json_with_retry(
             req = urllib.request.Request(url, headers={"User-Agent": "hk-commute-compare/1.0"})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8")), None
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as e:
             last_err = f"{type(e).__name__}: {e}"
             if attempt + 1 < retries:
                 time.sleep(backoff * (attempt + 1))
@@ -48,10 +58,14 @@ def fetch_json_with_retry(
 def load_bundled_routes(db_path: pathlib.Path) -> dict[str, set[str]]:
     raw = gzip.open(db_path, "rb").read().decode("utf-8")
     db = json.loads(raw)
-    kmb = {r[1] for r in db.get("routes", []) if r[0] == 0}
-    ctb = {r[1] for r in db.get("routes", []) if r[0] == 1}
-    gmb = {r[1] for r in db.get("routes", []) if r[0] in (2, 3, 4)}
-    return {"kmb": kmb, "ctb": ctb, "gmb": gmb}
+    routes = db.get("routes", [])
+    # Matches build_transit_db.py _map_co_to_opcode:
+    # 0=KMB, 1=CTB, 2=MTR, 3=LWB, 4=GMB, 5=KMB+CTB joint
+    kmb = {str(r[1]) for r in routes if r[0] in (0, 3, 5)}
+    ctb = {str(r[1]) for r in routes if r[0] in (1, 5)}
+    gmb = {str(r[1]) for r in routes if r[0] == 4}
+    mtr = {str(r[1]) for r in routes if r[0] == 2}
+    return {"kmb": kmb, "ctb": ctb, "gmb": gmb, "mtr": mtr}
 
 
 def extract_api_routes(operator: str, payload: dict[str, Any]) -> set[str]:
@@ -70,6 +84,8 @@ def compare_operator(
     bundled: set[str],
     payload: dict[str, Any] | None,
     error: str | None,
+    *,
+    allowlist_routes: set[str] | None = None,
 ) -> dict[str, Any]:
     if error is not None or payload is None:
         return {
@@ -80,30 +96,60 @@ def compare_operator(
             "api_count": 0,
             "added": [],
             "removed": [],
+            "allowlisted_added": [],
         }
     api_set = extract_api_routes(operator, payload)
-    added = sorted(api_set - bundled)
+    raw_added = sorted(api_set - bundled)
+    allow_set = allowlist_routes or set()
+    added = [r for r in raw_added if not SPECIAL_EVENT_RE.match(r) and r not in allow_set]
+    allowlisted_added = [r for r in raw_added if r not in added]
     removed = sorted(bundled - api_set)
+    status = "diff" if (added or removed) else ("allowlisted" if allowlisted_added else "ok")
     return {
         "operator": operator,
-        "status": "diff" if (added or removed) else "ok",
+        "status": status,
         "error": None,
         "bundled_count": len(bundled),
         "api_count": len(api_set),
         "added": added,
         "removed": removed,
+        "allowlisted_added": allowlisted_added,
     }
 
 
-def format_markdown(results: list[dict[str, Any]]) -> str:
+def check_bundled_fares(official_csv: pathlib.Path) -> dict[str, Any]:
+    if not official_csv.exists():
+        return {"status": "skipped", "non_allowlisted": 0, "summary": "official_routes.csv missing"}
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            compare_fares.main()
+            rc = 0
+        except SystemExit as e:
+            rc = int(e.code) if isinstance(e.code, int) else 1
+    out_lines = [l.strip() for l in buf.getvalue().splitlines() if l.strip()]
+    summary = next((l for l in out_lines if l.startswith("Summary:")), "ok")
+    return {
+        "status": "diff" if rc != 0 else "ok",
+        "non_allowlisted": 1 if rc != 0 else 0,
+        "summary": summary,
+    }
+
+
+def format_markdown(results: list[dict[str, Any]], fare_summary: dict[str, Any] | None = None) -> str:
     lines = ["# Weekly Transit Data Comparison Report", ""]
-    lines.append("| Operator | Status | Bundled | API | Added | Removed |")
-    lines.append("| --- | --- | ---: | ---: | ---: | ---: |")
+    lines.append("| Operator | Status | Bundled | API | Added | Allowlisted | Removed |")
+    lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: |")
     for r in results:
         lines.append(
             f"| {r['operator'].upper()} | {r['status']} | {r['bundled_count']} | "
-            f"{r['api_count']} | {len(r['added'])} | {len(r['removed'])} |"
+            f"{r['api_count']} | {len(r['added'])} | {len(r['allowlisted_added'])} | {len(r['removed'])} |"
         )
+    if fare_summary is not None:
+        lines.append("")
+        lines.append(f"**Official CSV Fare Check**: status=`{fare_summary['status']}`, {fare_summary['summary']}")
     lines.append("")
     for r in results:
         if r["error"]:
@@ -147,19 +193,23 @@ def main(argv: list[str] | None = None) -> int:
             results.append(compare_operator(op, bundled[op], payload, err))
             time.sleep(0.5)
 
-    md = format_markdown(results)
+    fare_summary = check_bundled_fares(TOOLS_DIR / "official" / "official_routes.csv")
+    md = format_markdown(results, fare_summary=fare_summary)
     if args.out:
         out_path = pathlib.Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         if out_path.suffix == ".json":
-            out_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+            out_path.write_text(
+                json.dumps({"operators": results, "fares": fare_summary}, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
         else:
             out_path.write_text(md, encoding="utf-8")
 
     if args.dry_run or not args.out:
         print(md)
 
-    has_issue = any(r["status"] != "ok" for r in results)
+    has_issue = any(r["status"] in ("diff", "error") for r in results) or fare_summary["non_allowlisted"] > 0
     return 1 if has_issue else 0
 
 
