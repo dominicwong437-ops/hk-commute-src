@@ -88,3 +88,8 @@ Todo:
   - Verified runtime lookup in `test/walk_matrix_test.dart` (`mtr:ADM -> 0B5173319F41B63C = 371 m`, `003337 = 367 m`).
 - Wait filter (`> 90 min`): exempted `TransportMode.ferry` and `TransportMode.starFerry` in `RoutePlanner.filterExcessiveWaitCandidates` so low-frequency ferries (e.g. `FERRY4H`) remain allowed; added 90/91m boundary and sole-option tests (`test/first_service_wait_filter_test.dart`).
 - `PlannerSearchCard`: kept divider `Stack` compact (`height: 18`, `Clip.none`) so favourite chips stay visible (`test/data_v0_screens_test.dart`), unified `_compactDropdownPill` with `_compactControlPill` via `PopupMenuButton` (no `FittedBox` shrink), and added `test/planner_search_card_ui_test.dart` across 320/360/412 px.
+- Additional verification & fixes (`df1acee`, `f00cc60`, `d3bf03e`):
+  - `MTR->MTR` 20/20 holdout (`train n=14/20`, `test n=16/20` vs LandsD PedRoute): `ex1->ex2+180` `median 14.7%` / `p90 29.8%` vs `1.3*straight` `median 21.7%` / `p90 33.5%`; bundled `ADM->CEN=968m`, `AUS->JOR=753m`, `CAB->TIH=954m` asserted in `test/walk_matrix_test.dart`.
+  - `PlannerSearchCard` (`df1acee`): moved `44x44` swap `InkWell` to the outer `Stack` wrapping `[OriginRow, 18px Divider, DestRow]` so `Offset(0, +/-20)` & diagonal hits succeed without changing card height, and added `PopupMenuButton` passenger selection tests at `320/360/412 px`.
+  - `NearbyMapTab` (`d3bf03e`): added widget drag/collapse/expand test in `test/nearby_map_offset_test.dart`.
+  - 1 km perf A/B (`ca229ac` vs `ca2c3f7`, 7 alternating runs on idle VM): `862 ms` vs `877 ms` (`0.98x <= 1.3x`).
