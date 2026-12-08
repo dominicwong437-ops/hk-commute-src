@@ -3407,7 +3407,11 @@ class RoutePlanner {
     // Filter out options with an excessive (>90 min) first-service / transfer wait
     // when at least one alternative without >90 min wait exists.
     bool hasExcessiveWait(RouteOption r) => r.legs.any(
-          (l) => l.mode != TransportMode.walk && (l.estimatedWaitMin ?? 0) > 90,
+          (l) =>
+              l.mode != TransportMode.walk &&
+              l.mode != TransportMode.ferry &&
+              l.mode != TransportMode.starFerry &&
+              (l.estimatedWaitMin ?? 0) > 90,
         );
     final timelyCandidates =
         candidates.where((c) => !hasExcessiveWait(c)).toList();
