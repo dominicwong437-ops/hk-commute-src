@@ -2210,9 +2210,32 @@ class RoutePlanner {
       return out;
     }
 
+    bool isNearWalkableMtr(
+      List<(int, double, MtrExitInfo?)> mtrs,
+      double endpointLat,
+      double endpointLng, {
+      required bool fromEndpointToMtr,
+    }) {
+      if (mtrs.isEmpty || mtrs.first.$2 > 450) return false;
+      final st = db.stops[mtrs.first.$1];
+      final est = MtrGuideData.estimateHkWalk(
+        fromLat: fromEndpointToMtr ? endpointLat : st.lat,
+        fromLng: fromEndpointToMtr ? endpointLng : st.lng,
+        toLat: fromEndpointToMtr ? st.lat : endpointLat,
+        toLng: fromEndpointToMtr ? st.lng : endpointLng,
+        overrideStraightMeters: mtrs.first.$2,
+      );
+      return est.walkMeters <= 450 && !est.hardSlope;
+    }
+
     if (straightDist >= 650 &&
         destMtrs.isNotEmpty &&
-        !(origMtrs.isNotEmpty && origMtrs.first.$2 <= 450)) {
+        !isNearWalkableMtr(
+          origMtrs,
+          origin.lat,
+          origin.lng,
+          fromEndpointToMtr: true,
+        )) {
       final mtrWaitMin = _estimateMtrWaitMinutes(depTime);
       for (final dm in destMtrs.take(2)) {
         final destMtrStop = db.stops[dm.$1];
@@ -2530,7 +2553,12 @@ class RoutePlanner {
 
     if (straightDist >= 650 &&
         origMtrs.isNotEmpty &&
-        !(destMtrs.isNotEmpty && destMtrs.first.$2 <= 450)) {
+        !isNearWalkableMtr(
+          destMtrs,
+          dest.lat,
+          dest.lng,
+          fromEndpointToMtr: false,
+        )) {
       for (final om in origMtrs.take(2)) {
         final origMtrStop = db.stops[om.$1];
         for (final rIdx in destRouteIndices) {
