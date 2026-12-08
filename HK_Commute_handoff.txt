@@ -133,3 +133,7 @@ Todo:
 - Item 4 Option A (`a61e7ae`):
   - Switched `PedRouteService._fetchFromApi` to `PedRouteService.travelModeShortestPath` (`'1'`, Shortest Path) instead of `'3'` (Recommended Path), because `tm=1` uses the same footbridge/shortest-path network as `walk_matrix.bin` (`implausible(<straight)=0`).
   - Validation: 60-leg (`n=53`) `tm=3` `1.19x/2.06x` (`>1.5x=13`) -> `tm=1` `1.11x/2.00x` (`>1.5x=8`); 30-leg hold-out (`n=30`) `tm=3` `1.47x/3.99x` (`>1.5x=13`) -> `tm=1` `1.08x/3.99x` (`>1.5x=8`).
+- Item 4 follow-up (`5f9fd35`, `walk_sample_compare.py` & `PedestrianRoute.geojson` safety):
+  - Deterministic sampler `tools/walk_sample_compare.py` (fixed 15-bit `(lo<<15)|hi` `stopPairs` decoding): `sample_60 (n=60)` `tm=3` `1.20x/41.72x` (`>1.5x=18`) -> `tm=1` `1.07x/43.84x` (`>1.5x=15`); `holdout_30 (n=30)` `tm=3` `1.28x/62.83x` (`>1.5x=11`) -> `tm=1` `1.13x/62.83x` (`>1.5x=9`).
+  - `PedestrianRoute.geojson` (`465,475` features) has no `PaidArea` property (`AccessTimeID!=None` = `46,378`, `WheelchairBarrier=True` = `35,412`). On 30 MTR legs (`n=25/30`), `tm=1` uses fewer `AccessTimeID!=None` (`481` vs `692`), `WheelchairBarrier=True` (`311` vs `486`), `Staircase` (`6.52` vs `8.24/leg`), `Escalator` (`2.04` vs `3.48/leg`), and `Lift` (`1.12` vs `1.64/leg`) edges than `tm=3`.
+  - Known limitation: neither `tm=1` nor `tm=3` is barrier-free; `travelMode=2` (Barrier-Free) is reserved for a future accessibility setting.
