@@ -537,7 +537,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: ConstrainedBox(
-                                  constraints: const BoxConstraints(minHeight: 40),
+                                  constraints: const BoxConstraints(minHeight: 38),
                                   child: editingOrigin
                                       ? _buildInlineFieldInput(context,
                                           isOrigin: true)
@@ -600,44 +600,51 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                             ],
                           ),
                         ),
-                        Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: tokens.divider,
-                            ),
-                            if (_activeField == _ActiveSearchField.none)
-                              SizedBox(
-                                width: 44,
-                                height: 44,
-                                child: Semantics(
-                                  label: '互換起點與目的地',
-                                  button: true,
-                                  child: Tooltip(
-                                    message: '互換起點與目的地',
-                                    child: Center(
-                                      child: Material(
-                                        color: tokens.surface,
-                                        shape: CircleBorder(
-                                          side: BorderSide(
-                                            color: tokens.borderStrong,
-                                            width: 1,
-                                          ),
-                                        ),
-                                        child: InkWell(
-                                          customBorder: const CircleBorder(),
-                                          onTap: widget.onSwapPlaces ??
-                                              controller.swapPlaces,
-                                          child: SizedBox(
-                                            width: 32,
-                                            height: 32,
-                                            child: Center(
-                                              child: Icon(
-                                                Icons.swap_vert,
-                                                size: 18,
-                                                color: tokens.ink,
+                        SizedBox(
+                          height: 18,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            alignment: Alignment.center,
+                            children: [
+                              Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: tokens.divider,
+                              ),
+                              if (_activeField == _ActiveSearchField.none)
+                                Positioned(
+                                  top: -13,
+                                  child: SizedBox(
+                                    width: 44,
+                                    height: 44,
+                                    child: Semantics(
+                                      label: '互換起點與目的地',
+                                      button: true,
+                                      child: Tooltip(
+                                        message: '互換起點與目的地',
+                                        child: Center(
+                                          child: Material(
+                                            color: tokens.surface,
+                                            shape: CircleBorder(
+                                              side: BorderSide(
+                                                color: tokens.borderStrong,
+                                                width: 1,
+                                              ),
+                                            ),
+                                            child: InkWell(
+                                              customBorder: const CircleBorder(),
+                                              onTap: widget.onSwapPlaces ??
+                                                  controller.swapPlaces,
+                                              child: SizedBox(
+                                                width: 32,
+                                                height: 32,
+                                                child: Center(
+                                                  child: Icon(
+                                                    Icons.swap_vert,
+                                                    size: 18,
+                                                    color: tokens.ink,
+                                                  ),
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -646,8 +653,8 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                         // Destination row
                         Padding(
@@ -665,7 +672,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: ConstrainedBox(
-                                  constraints: const BoxConstraints(minHeight: 40),
+                                  constraints: const BoxConstraints(minHeight: 38),
                                   child: editingDest
                                       ? _buildInlineFieldInput(context,
                                           isOrigin: false)
