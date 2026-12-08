@@ -500,7 +500,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
           bottom: BorderSide(color: tokens.border, width: 1),
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -603,6 +603,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                         SizedBox(
                           height: _activeField == _ActiveSearchField.none ? 44 : 18,
                           child: Stack(
+                            clipBehavior: Clip.none,
                             alignment: Alignment.center,
                             children: [
                               Divider(
@@ -611,36 +612,42 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                                 color: tokens.divider,
                               ),
                               if (_activeField == _ActiveSearchField.none)
-                                SizedBox(
-                                  width: 44,
-                                  height: 44,
-                                  child: Semantics(
-                                    label: '互換起點與目的地',
-                                    button: true,
-                                    child: Tooltip(
-                                      message: '互換起點與目的地',
-                                      child: Material(
-                                        color: Colors.transparent,
-                                        child: InkWell(
-                                          borderRadius: BorderRadius.circular(22),
-                                          onTap: widget.onSwapPlaces ??
-                                              controller.swapPlaces,
-                                          child: Center(
-                                            child: Container(
-                                              width: 32,
-                                              height: 32,
-                                              decoration: BoxDecoration(
-                                                color: tokens.surface,
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color: tokens.borderStrong,
-                                                  width: 1,
+                                OverflowBox(
+                                  minWidth: 44,
+                                  maxWidth: 44,
+                                  minHeight: 44,
+                                  maxHeight: 44,
+                                  child: SizedBox(
+                                    width: 44,
+                                    height: 44,
+                                    child: Semantics(
+                                      label: '互換起點與目的地',
+                                      button: true,
+                                      child: Tooltip(
+                                        message: '互換起點與目的地',
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(22),
+                                            onTap: widget.onSwapPlaces ??
+                                                controller.swapPlaces,
+                                            child: Center(
+                                              child: Container(
+                                                width: 32,
+                                                height: 32,
+                                                decoration: BoxDecoration(
+                                                  color: tokens.surface,
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color: tokens.borderStrong,
+                                                    width: 1,
+                                                  ),
                                                 ),
-                                              ),
-                                              child: Icon(
-                                                Icons.swap_vert,
-                                                size: 18,
-                                                color: tokens.ink,
+                                                child: Icon(
+                                                  Icons.swap_vert,
+                                                  size: 18,
+                                                  color: tokens.ink,
+                                                ),
                                               ),
                                             ),
                                           ),

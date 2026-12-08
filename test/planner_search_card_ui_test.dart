@@ -204,4 +204,86 @@ void main() {
       }
     }
   });
+
+  testWidgets('PlannerSearchCard height at 1.0x keeps favorite chips and 規劃路線 visible on 360x640 and 360x800', (tester) async {
+    await tester.runAsync(() async {
+      await AppPrefs.instance.ensureLoaded();
+      final fav = TransitPlace(
+        id: 'fav_home',
+        nameZh: '大興商場',
+        nameEn: 'Tai Hing Commercial Centre',
+        subtitle: '',
+        category: PlaceCategory.landmark,
+        lat: 22.402,
+        lng: 113.972,
+      );
+      if (!AppPrefs.instance.isPlaceFavorite(fav.id)) {
+        await AppPrefs.instance.toggleFavoritePlace(fav);
+      }
+    });
+
+    for (final viewportH in [640.0, 800.0]) {
+      final controller = PlannerController();
+      addTearDown(controller.dispose);
+      controller.setOrigin(TransitPlace(
+        id: 'gps_cur',
+        nameZh: '目前位置（近 河旺街, 大興花園第1期外）',
+        nameEn: 'Current Location',
+        subtitle: '',
+        category: PlaceCategory.landmark,
+        lat: 22.4000,
+        lng: 113.9700,
+        isGps: true,
+      ));
+      controller.setDest(TransitPlace(
+        id: 'dest_sht',
+        nameZh: '沙田市中心',
+        nameEn: 'Sha Tin Central',
+        subtitle: '',
+        category: PlaceCategory.landmark,
+        lat: 22.3820,
+        lng: 114.1880,
+      ));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: Size(360, viewportH),
+              textScaler: const TextScaler.linear(1.0),
+            ),
+            child: Scaffold(
+              body: SizedBox(
+                width: 360,
+                height: viewportH,
+                child: Column(
+                  children: [
+                    PlannerSearchCard(
+                      controller: controller,
+                      onUseGps: () {},
+                      onPickDepartureTime: () {},
+                      onPlanRoutes: () {},
+                      onToggleMode: (_, _) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final cardRect = tester.getRect(find.byType(PlannerSearchCard));
+      final planBtnRect = tester.getRect(find.text('規劃路線'));
+      // On TransitHomePage, 收藏地點 + 1 row of favorite chips sits right below PlannerSearchCard (~78px)
+      // inside a Scaffold with AppBar (~56px) + NavigationBar (~80px).
+      final remainingForFavs = (viewportH - 136.0) - cardRect.height;
+      debugPrint('CARD_HEIGHT vp=360x${viewportH.toInt()} cardHeight=${cardRect.height} planBottom=${planBtnRect.bottom} remainingForFavs=$remainingForFavs');
+      expect(cardRect.height, lessThan(viewportH));
+      expect(planBtnRect.bottom, lessThanOrEqualTo(viewportH));
+      expect(remainingForFavs, greaterThanOrEqualTo(78.0));
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+  });
 }
