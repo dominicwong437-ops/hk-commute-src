@@ -288,4 +288,33 @@ void main() {
       print('CUHK_SPOT ${e.nameZh}: 麗坪路=${lpM}m(${lpEst.minutes}m) UNI=${uniM}m KMB中文大學=${mExact}m(${kmbEst.minutes}m)');
     }
   });
+
+  test('stop->stop pairs: 15m snap, symmetric, and bundled 20013029->DF3F6652DC307265', () async {
+    await TransitDatabase.instance.ensureLoaded();
+    await WalkMatrix.instance.ensureLoaded();
+
+    // Bundled stop->stop hit: 20013029 -> DF3F6652DC307265 (API 2793.5m, gov 2835m)
+    final fwd = WalkMatrix.instance.realWalkMeters(22.41342, 114.20201, 22.4183, 114.2018);
+    final rev = WalkMatrix.instance.realWalkMeters(22.4183, 114.2018, 22.41342, 114.20201);
+    expect(fwd, 2835);
+    expect(rev, 2835);
+
+    // Synthetic 15m snap boundary check
+    WalkMatrix.instance.loadForTesting(
+      stops: ['S1', 'S2'],
+      places: const {},
+      placeCoords: const {},
+      stopCoords: {
+        'S1': (22.3000, 114.1700),
+        'S2': (22.3030, 114.1720),
+      },
+      stopPairs: [
+        [0, 1, 642],
+      ],
+    );
+    expect(WalkMatrix.instance.realWalkMeters(22.30009, 114.1700, 22.3030, 114.1720), 642);
+    expect(WalkMatrix.instance.realWalkMeters(22.3030, 114.1720, 22.3000, 114.1700), 642);
+    expect(WalkMatrix.instance.realWalkMeters(22.3002, 114.1700, 22.3030, 114.1720), isNull); // > 15m
+    WalkMatrix.instance.resetForTest();
+  });
 }
