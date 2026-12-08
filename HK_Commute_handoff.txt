@@ -115,3 +115,10 @@ Todo:
   - Live dry-run: `KMB` `bundled=576 api=771 (+195)`, `CTB` `bundled=278 api=409 (+131)`, `GMB` `bundled=542 api=480 (-62)`.
 - Item 10 (Weekly data comparison automation):
   - Added `tools/compare_data.py` (`--dry-run`, `--offline`, `--out`, retry/backoff, exit codes `0/1/2`), `tools/test_compare_data.py` (`3/3` unit tests pass), and `.github/workflows/compare_data.yml` (weekly cron + `workflow_dispatch`, `contents: read`, `issues: write`, pinned Actions).
+- Item 4 reopened (centroid vs best official exit PedRoute test, no code change):
+  - `CEN->FERRY_101339`: `matrix=777 m`, `centroid_API=1334.6 m`, `best_exit=MTR_EXIT_CEN_E 1214.8 m (+90=1304.8 m)`.
+  - `ADM->FERRY_101108`: `matrix=1436 m`, `centroid_API=2534.6 m`, `best_exit=MTR_EXIT_ADM_C1 2378.3 m (+90=2468.3 m)`.
+  - `UNI->FERRY_80000023`: `matrix=1619 m`, `centroid_API=956.2 m`, `best_exit=MTR_EXIT_UNI_B 831.3 m (+90=921.3 m)`.
+  - `SHW->FERRY_101339`: `matrix=1146 m`, `centroid_API=1826.1 m`, `best_exit=MTR_EXIT_SHW_E4 1255.8 m (+90=1345.8 m)`.
+  - `ADM->FERRY_101358`: `matrix=1256 m`, `centroid_API=2587.5 m`, `best_exit=MTR_EXIT_ADM_C1 2431.3 m (+90=2521.3 m)`.
+  - Conclusion: exit-based PedRoute API calls remain street-level (`1215–2431 m`) on `CEN`/`ADM` harbourfront legs; discrepancy vs 3D Pedestrian Network (`PedestrianRoute.geojson`) is upstream in LandsD `PedRoute`, so no code change was made.
