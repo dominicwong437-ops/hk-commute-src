@@ -294,7 +294,6 @@ void main() {
     final mapWidget = tester.widget<FlutterMap>(find.byType(FlutterMap));
     final ctrl = mapWidget.mapController!;
     final panelFinder = find.byKey(const Key('nearby_map_bottom_panel'));
-    final db = TransitDatabase.instance;
 
     // Find 沙田市中心 and 沙田 (MTR) tiles in the list
     final dynamic state = tester.state(find.byType(NearbyMapTab));
