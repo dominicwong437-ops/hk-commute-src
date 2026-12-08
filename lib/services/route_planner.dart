@@ -3404,6 +3404,19 @@ class RoutePlanner {
     }
     if (candidates.isEmpty) return [];
 
+    // Filter out options with an excessive (>90 min) first-service / transfer wait
+    // when at least one alternative without >90 min wait exists.
+    bool hasExcessiveWait(RouteOption r) => r.legs.any(
+          (l) => l.mode != TransportMode.walk && (l.estimatedWaitMin ?? 0) > 90,
+        );
+    final timelyCandidates =
+        candidates.where((c) => !hasExcessiveWait(c)).toList();
+    if (timelyCandidates.isNotEmpty) {
+      candidates
+        ..clear()
+        ..addAll(timelyCandidates);
+    }
+
     // E. SELECT DIVERSE TOP ROUTES (pool of 15 when fetching live ETAs, else 10)
     const int etaCandidatePoolSize = 15;
     const int maxUiResults = 10;
@@ -3518,8 +3531,10 @@ class RoutePlanner {
             ),
           )
           .toList();
+      final timelyOffline =
+          offline.where((c) => !hasExcessiveWait(c)).toList();
       return pruneSlowTransferRoutes(
-        offline,
+        timelyOffline.isNotEmpty ? timelyOffline : offline,
         enabledModes: enabledModes,
         isExempt: isExempt,
       );
@@ -3597,7 +3612,11 @@ class RoutePlanner {
       return effectiveTotalMin(a).compareTo(effectiveTotalMin(b));
     });
 
-    final deduped = mergeDuplicateRouteOptions(enriched);
+    final timelyEnriched =
+        enriched.where((c) => !hasExcessiveWait(c)).toList();
+    final finalPool = timelyEnriched.isNotEmpty ? timelyEnriched : enriched;
+
+    final deduped = mergeDuplicateRouteOptions(finalPool);
     return pruneSlowTransferRoutes(
       deduped,
       enabledModes: enabledModes,
