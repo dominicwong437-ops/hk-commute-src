@@ -19,6 +19,22 @@ import '../widgets/hk_map_tiles.dart';
 import '../widgets/transport_mode_pattern.dart';
 import 'route_detail_screen.dart';
 
+/// Shifts [target] south so it renders at the center of the visible map area
+/// above a bottom panel of [panelHeightPx] pixels at [zoom].
+@visibleForTesting
+LatLng offsetCenterForBottomPanel(
+  LatLng target,
+  double zoom,
+  double panelHeightPx,
+) {
+  if (panelHeightPx <= 0) return target;
+  final degPerPx = 360.0 / (256.0 * math.pow(2.0, zoom));
+  final dLat = (panelHeightPx / 2.0) *
+      degPerPx *
+      math.cos(target.latitude * math.pi / 180.0);
+  return LatLng(target.latitude - dLat, target.longitude);
+}
+
 class NearbyMapTab extends StatefulWidget {
   final LatLng initialCenter;
   final LatLng? userGpsLocation;
@@ -89,6 +105,14 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   late int _bottomTab; // 0 = stops, 1 = MTR fare savers
   _MapPanelSnap _panelSnap = _MapPanelSnap.half;
   double? _panelDragHeight;
+  double _currentPanelHeightPx = 0.0;
+
+  void _moveMapToVisibleCenter(LatLng target, double zoom) {
+    _mapController.move(
+      offsetCenterForBottomPanel(target, zoom, _currentPanelHeightPx),
+      zoom,
+    );
+  }
   bool _isDraggingPanel = false;
   bool _majorHubsOnly = true;
   bool _showMapLegend = false;
@@ -274,7 +298,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
     // Restore upper map position to the tapped stop/route area (or saved center).
     if (savedZoom != null && (focusPoint != null || savedCenter != null)) {
       try {
-        _mapController.move(focusPoint ?? savedCenter!, savedZoom);
+        _moveMapToVisibleCenter(focusPoint ?? savedCenter!, savedZoom);
       } catch (_) {}
     }
 
@@ -329,14 +353,14 @@ class _NearbyMapTabState extends State<NearbyMapTab>
     if (nextTab == 1 && !wasFareSaver) {
       final gps = widget.userGpsLocation;
       try {
-        _mapController.move(
+        _moveMapToVisibleCenter(
           gps ?? const LatLng(22.3260, 114.1700),
           gps != null ? 13.6 : 11.4,
         );
       } catch (_) {}
     } else if (nextTab != 1 && wasFareSaver) {
       try {
-        _mapController.move(_searchCenter, 16.0);
+        _moveMapToVisibleCenter(_searchCenter, 16.0);
       } catch (_) {}
     }
   }
@@ -377,7 +401,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
       _selectedFareSaverId = _selectedFareSaverId == fs.id ? null : fs.id;
     });
     try {
-      _mapController.move(LatLng(fs.lat, fs.lng), 15.8);
+      _moveMapToVisibleCenter(LatLng(fs.lat, fs.lng), 15.8);
     } catch (_) {}
   }
 
@@ -401,7 +425,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
       });
       widget.onUserGpsUpdated(pt);
       try {
-        _mapController.move(pt, _bottomTab == 1 ? 14.5 : 16.0);
+        _moveMapToVisibleCenter(pt, _bottomTab == 1 ? 14.5 : 16.0);
       } catch (_) {}
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -897,12 +921,12 @@ class _NearbyMapTabState extends State<NearbyMapTab>
           (b.east - b.west).abs() < 0.0001;
       if (isTiny) {
         final nextZ = (_currentZoom + 1.5).clamp(10.2, 18.5);
-        _mapController.move(item.point, nextZ);
+        _moveMapToVisibleCenter(item.point, nextZ);
       } else {
         _mapController.fitCamera(
           CameraFit.bounds(
             bounds: b,
-            padding: const EdgeInsets.all(48),
+            padding: EdgeInsets.fromLTRB(48, 48, 48, 48 + _currentPanelHeightPx),
             maxZoom: 18.5,
           ),
         );
@@ -1131,6 +1155,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
         final currentPanelH = (_isDraggingPanel && _panelDragHeight != null)
             ? _panelDragHeight!.clamp(collapsedH, fullH)
             : targetPanelH;
+        _currentPanelHeightPx = currentPanelH;
         final animDuration = _isDraggingPanel
             ? Duration.zero
             : const Duration(milliseconds: 220);
