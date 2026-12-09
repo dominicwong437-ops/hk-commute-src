@@ -1,0 +1,13 @@
+{
+  "exclusions": [
+    {
+      "opCode": 1,
+      "routeNo": "20R",
+      "bound": "O",
+      "serviceType": "1",
+      "gtfsId": "1000400",
+      "reason": "hkbus has 2 stops vs CTB live 4 stops",
+      "date": "2026-12-08"
+    }
+  ]
+}
