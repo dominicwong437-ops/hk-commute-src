@@ -881,6 +881,8 @@ def build_db(
         for idx in unmatched_by_op_rno.get((cand['op_code'], cand['norm_route_no']), ()):
             if idx in base_to_hb:
                 continue
+            if str(base_routes[idx][2]) != cand['bound']:
+                continue
             bset = base_norm_stop_sets[idx]
             if not bset:
                 continue
@@ -945,9 +947,26 @@ def build_db(
             if base_sids:
                 stop_ids = base_sids
 
+        jt_allow_path = Path(__file__).resolve().parent / 'jt_update_allowlist.json'
+        jt_allow_routes: set[str] = set()
+        if jt_allow_path.exists():
+            jt_allow_data = json.loads(jt_allow_path.read_text(encoding='utf-8'))
+            jt_allow_routes = {str(x['routeNo']) for x in jt_allow_data.get('routes', [])}
         base_match = base_skey_match or base_by_4key.get((op_code, route_no, bound, service_type))
+        base_sids_for_jt = (
+            [str(base_stops[si][0]) for si in base_match[7] if 0 <= si < len(base_stops)]
+            if base_match is not None
+            else None
+        )
+        allow_jt_update = (
+            (base_match is None)
+            or (route_no in jt_allow_routes)
+            or (base_sids_for_jt != stop_ids)
+        )
         jt_val = v.get('jt')
-        if isinstance(jt_val, (int, float)) and jt_val > 0:
+        if not allow_jt_update and base_match is not None:
+            jt_min = int(base_match[6])
+        elif isinstance(jt_val, (int, float)) and jt_val > 0:
             jt_min = int(round(jt_val))
         elif isinstance(jt_val, str) and jt_val.isdigit() and int(jt_val) > 0:
             jt_min = int(jt_val)
@@ -1021,10 +1040,25 @@ def build_db(
         ordered_routes_tmp.append((route_rec, stop_ids))
 
     # Append brand-new routes in deterministic order after the base prefix
+    excl_path = Path(__file__).resolve().parent / 'new_route_exclusions.json'
+    excluded_new_keys: set[tuple[int, str, str, str, str]] = set()
+    if excl_path.exists():
+        excl_data = json.loads(excl_path.read_text(encoding='utf-8'))
+        for x in excl_data.get('exclusions', []):
+            excluded_new_keys.add((
+                int(x['opCode']),
+                str(x['routeNo']),
+                str(x['bound']),
+                str(x['serviceType']),
+                str(x['gtfsId']),
+            ))
+
     new_routes_tmp = [
         _build_route_rec(cand, None)
         for hi, cand in enumerate(hb_candidates)
         if hi not in matched_hb
+        and cand['bound'] != 'OI'
+        and cand['skey'] not in excluded_new_keys
     ]
     new_routes_tmp.sort(
         key=lambda item: (
