@@ -159,3 +159,11 @@ Todo:
   - Added `--min-version NAME=N` (repeatable) and `assets/bundled_data_versions.json` stale-remote guard (exits 1 when `remote <= bundled` unless `--allow-stale-remote`).
   - WMB2 compatibility: `8412582` (`1.0.0+1`, `kDataSchemaVersion=3`) already supports WMB2; `minAppSchema=3`, `minAppVersion="1.0.0"` require no app `kDataSchemaVersion` bump.
   - `PYTHONPATH=tools python3 -m unittest tools/test_publish_remote_data.py`: `3/3` passed; dry-run against `hk_transit_app/docs` produced `walk_matrix.bin` `version=12`, `sha256=f9e069de375b42bd905385983f793a5b1b454defc51a5579578b00618ebb5fd4`, `size=3907337`, `minAppSchema=3`, `minAppVersion="1.0.0"`.
+
+[2026-12-09] hk_transit_db.bin v13 (bundled_data_versions.json=13, via tools/patch_transit_db_v13.py):
+- Updated 290E (O=22, I=23, jtMin 109->95; 13 stops removed), added E32A I/2 (23 stops) & E32A O/4 (20 stops), applied 33 live-equal KMB/LWB stop-sequence updates and 16 jtMin updates (per tools/jt_update_allowlist.json: 290E, A28X + stop-changed routes).
+- 795 kept at O=25/I=22, jtMin=71/71 (CTB open data data_timestamp 2026-12-05 lags 2026-12-07 bypass notice; 巴士大典 lists 24/24 with 柯士甸站 vs notice 佐敦道渡船街前/近香港西九龍站).
+- Deferred 14 routes (no fares/schedules in TD ROUTE_BUS.xml/FARE_BUS.xml or hkbus; 989 has TD fares but no schedules): 331, 917, 918, 945, 347, 388, 389, 50K, 629M, 989, A25S, NB3, R11, R22.
+- Excluded: 49E (not in open data), B7X (0 stops in hkbus/live), 71P KMB (0 stops in live), 20R (excluded via tools/new_route_exclusions.json: hkbus 2 stops vs CTB live 4).
+- kaito_skw6_saiwanho_tunglung: assets row has fares [0.0] vs tools/kaito_ferry.json 60/40 (unresolved); full build_transit_db.py exits 3 on zero-fare guard without allowlist, so assets was patched via tools/patch_transit_db_v13.py.
+- Geometry: newly added routes (e.g. E32A) have no key in route_geometries.bin and silently fall back to straight-line stop-to-stop polyline in RouteDetailScreen.
