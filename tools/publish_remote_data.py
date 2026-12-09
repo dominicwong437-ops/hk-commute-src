@@ -83,9 +83,52 @@ BASELINE_MTR_FARES = 13482
 
 
 def _validate_walk_matrix_bytes(raw_bytes: bytes) -> int:
-    decoded = json.loads(gzip.decompress(raw_bytes).decode("utf-8"))
+    import struct
+
+    try:
+        decompressed = gzip.decompress(raw_bytes)
+    except Exception as exc:
+        raise ValueError(f"walk_matrix.bin gzip decompress failed: {exc}") from exc
+
+    if decompressed[:4] == b"WMB2":
+        if len(decompressed) < 12:
+            raise ValueError(f"walk_matrix.bin WMB2 truncated: len={len(decompressed)}")
+        header_len = struct.unpack_from("<I", decompressed, 4)[0]
+        if header_len == 0 or 8 + header_len + 4 > len(decompressed):
+            raise ValueError(
+                f"walk_matrix.bin WMB2 invalid header_len={header_len} for len={len(decompressed)}"
+            )
+        try:
+            header = json.loads(decompressed[8 : 8 + header_len].decode("utf-8"))
+        except Exception as exc:
+            raise ValueError(f"walk_matrix.bin WMB2 invalid JSON header: {exc}") from exc
+        if not isinstance(header, dict) or header.get("v") not in (1, 2):
+            raise ValueError(
+                f"walk_matrix.bin WMB2 unsupported v={header.get('v') if isinstance(header, dict) else type(header)}"
+            )
+        stops = header.get("stops")
+        places = header.get("places")
+        if not isinstance(stops, list) or not stops:
+            raise ValueError("walk_matrix.bin WMB2 missing non-empty stops")
+        if not isinstance(places, dict) or not places:
+            raise ValueError("walk_matrix.bin WMB2 missing non-empty places")
+        pos = 8 + header_len
+        pair_count = struct.unpack_from("<I", decompressed, pos)[0]
+        expected_len = pos + 4 + pair_count * 6
+        if len(decompressed) != expected_len:
+            raise ValueError(
+                f"walk_matrix.bin WMB2 truncated/extra stopPairs: len={len(decompressed)} expected={expected_len} (pair_count={pair_count})"
+            )
+        return sum(len(v) for v in places.values() if isinstance(v, list))
+
+    try:
+        decoded = json.loads(decompressed.decode("utf-8"))
+    except Exception as exc:
+        raise ValueError(f"walk_matrix.bin invalid JSON: {exc}") from exc
     if not isinstance(decoded, dict) or decoded.get("v") != 1:
-        raise ValueError(f"walk_matrix.bin unsupported v={decoded.get('v') if isinstance(decoded, dict) else type(decoded)}")
+        raise ValueError(
+            f"walk_matrix.bin unsupported v={decoded.get('v') if isinstance(decoded, dict) else type(decoded)}"
+        )
     stops = decoded.get("stops")
     places = decoded.get("places")
     if not isinstance(stops, list) or not stops:
@@ -209,11 +252,37 @@ def main(
         default=OUT_DIR,
         help="Output directory (default: tools/out/remote_data)",
     )
+    parser.add_argument(
+        "--min-version",
+        action="append",
+        default=[],
+        metavar="NAME=N",
+        help="Repeatable floor version for a file (published version = max(auto, N))",
+    )
+    parser.add_argument(
+        "--allow-stale-remote",
+        action="store_true",
+        help="Allow remote version <= bundled_data_versions.json without failing",
+    )
     args = parser.parse_args(argv)
 
     assets = assets_dir or ASSETS
     out_dir = args.out_dir.expanduser().resolve()
     manifest_path = out_dir / "manifest.json"
+
+    min_versions: dict[str, int] = {}
+    for spec in args.min_version:
+        if "=" not in spec:
+            raise ValueError(f"Invalid --min-version {spec!r}; expected NAME=N")
+        k, v_str = spec.split("=", 1)
+        min_versions[k.strip()] = int(v_str.strip())
+
+    bundled_versions_path = assets / "bundled_data_versions.json"
+    bundled_versions: dict[str, int] = (
+        json.loads(bundled_versions_path.read_text(encoding="utf-8"))
+        if bundled_versions_path.exists()
+        else {}
+    )
 
     all_managed = set(MANAGED_FILES) | set(MANAGED_BIN_FILES) | {"holidays.json"}
     only_set: set[str] | None = None
@@ -250,6 +319,7 @@ def main(
         prev_entry = prev_files.get(name, {})
         prev_ver = int(prev_entry.get("version", 0))
         version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
+        version = max(version, min_versions.get(name, 0))
         shutil.copy2(src, out_dir / name)
         new_files[name] = {
             "url": name,
@@ -283,6 +353,7 @@ def main(
         prev_entry = prev_files.get(name, {})
         prev_ver = int(prev_entry.get("version", 0))
         version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
+        version = max(version, min_versions.get(name, 0))
         shutil.copy2(src, prev_bin_path)
         new_files[name] = {
             "url": name,
@@ -302,6 +373,7 @@ def main(
             prev_entry = prev_files.get("holidays.json", {})
             prev_ver = int(prev_entry.get("version", 0))
             version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
+            version = max(version, min_versions.get("holidays.json", 0))
             (out_dir / "holidays.json").write_bytes(h_bytes)
             new_files["holidays.json"] = {
                 "url": "holidays.json",
@@ -342,6 +414,22 @@ def main(
     print(f"Removed: {removed or 'none'}")
     print(f"Changed: {changed or 'none'}")
     print("Row counts:", json.dumps(row_counts))
+    if not args.allow_stale_remote:
+        check_targets = only_set if only_set is not None else set(new_files)
+        stale: list[str] = []
+        for name in sorted(check_targets):
+            if name in bundled_versions and name in new_files:
+                rem_v = int(new_files[name].get("version", 0))
+                bnd_v = int(bundled_versions[name])
+                if rem_v <= bnd_v:
+                    stale.append(f"{name}: remote={rem_v} <= bundled={bnd_v}")
+        if stale:
+            print(
+                f"ERROR: Stale remote version(s) ignored by app ({', '.join(stale)}). "
+                "Use --min-version NAME=N or --allow-stale-remote.",
+                file=sys.stderr,
+            )
+            return 1
     if removed:
         print(f"ERROR: Removed entries detected: {removed}", file=sys.stderr)
         return 1
