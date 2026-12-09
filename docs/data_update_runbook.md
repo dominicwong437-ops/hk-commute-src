@@ -53,3 +53,31 @@ Run from `hk-commute-src` root:
 
 ## Rollback
 - In `hk_transit_app`: `git revert <commit>` and push, or restore previous `docs/` files + re-sign with bumped `dataVersion`.
+
+## Publishing `walk_matrix.bin` (WMB2) & Version Floor Flow (Windows)
+1. **Sync tools**: The Windows publisher folder is not a git clone; copy updated `tools/publish_remote_data.py`, `tools/sign_manifest.py`, and `tools/verify_manifest.py` from `hk-commute-src/tools/` before running.
+2. **Publish (with `--min-version`)**:
+   ```powershell
+   python tools\publish_remote_data.py --seed-from C:\Users\Ycwon\hk_transit_app\docs --only walk_matrix.bin --min-version walk_matrix.bin=12 --out-dir tools\out\remote_data
+   ```
+   (`publish_remote_data.py` fails if any updated file's remote version `<= assets/bundled_data_versions.json` unless `--allow-stale-remote` is passed.)
+3. **Sign (`key-20261203-1730`, `<key>.keyid` sidecar)**:
+   ```powershell
+   python tools\sign_manifest.py tools\out\remote_data\manifest.json --key C:\path\to\key-20261203-1730.pem --no-bump
+   ```
+   Note: `sign_manifest.py` rewrites `manifest.json` using platform text newlines (CRLF on Windows, LF on Linux); `hk_transit_app/.gitattributes` sets `docs/* -text` so `git` preserves exact signed bytes.
+4. **Verify**:
+   ```powershell
+   python tools\verify_manifest.py tools\out\remote_data\manifest.json --pub-key VLyaLJ+r52fVW/iEcAQJQyv3cZ3eAxvgChWysoSmfA8=
+   ```
+5. **Copy ONLY changed files, explicit `git add`, verify bytes, push, verify live**:
+   ```powershell
+   copy tools\out\remote_data\walk_matrix.bin C:\Users\Ycwon\hk_transit_app\docs\walk_matrix.bin
+   copy tools\out\remote_data\manifest.json C:\Users\Ycwon\hk_transit_app\docs\manifest.json
+   copy tools\out\remote_data\manifest.json.sig C:\Users\Ycwon\hk_transit_app\docs\manifest.json.sig
+   git -C C:\Users\Ycwon\hk_transit_app add docs\walk_matrix.bin docs\manifest.json docs\manifest.json.sig
+   git -C C:\Users\Ycwon\hk_transit_app show :docs/manifest.json | python -c "import sys; b=sys.stdin.buffer.read(); print('len=', len(b), 'CRLF=', b.count(b'\r\n'))"
+   git -C C:\Users\Ycwon\hk_transit_app commit -m "data: publish walk_matrix.bin v12"
+   git -C C:\Users\Ycwon\hk_transit_app push
+   curl -fsSL https://dominicwong437-ops.github.io/hk_transit_app/manifest.json | head -n 20
+   ```
