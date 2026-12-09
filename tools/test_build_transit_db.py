@@ -782,6 +782,115 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(mw_route[6], 40)
         self.assertEqual(mw_route[10], [[126, 180, 1470, 44, [180, 370, 420, 1470]]])
 
+    def test_pass4_oi_candidate_does_not_overwrite_base_o(self):
+        hb = {
+            'stopList': {
+                'S1': {'name': {'zh': '站1', 'en': 'S1'}, 'location': {'lat': 22.3, 'lng': 114.1}},
+                'S2': {'name': {'zh': '站2', 'en': 'S2'}, 'location': {'lat': 22.31, 'lng': 114.11}},
+                'S3': {'name': {'zh': '站3', 'en': 'S3'}, 'location': {'lat': 22.32, 'lng': 114.12}},
+            },
+            'serviceDayMap': {},
+            'routeList': {
+                '795_OI': {
+                    'route': '795', 'co': ['ctb'], 'bound': {'ctb': 'OI'}, 'serviceType': '1',
+                    'gtfsId': '1000313', 'stops': {'ctb': ['S1', 'S2']}, 'jt': 95,
+                    'orig': {'zh': 'A'}, 'dest': {'zh': 'B'}, 'fares': [14.6, 14.6], 'freq': {},
+                },
+            },
+        }
+        base = {
+            'stops': [
+                ['S1', '站1', 'S1', 22.3, 114.1, 2],
+                ['S2', '站2', 'S2', 22.31, 114.11, 2],
+                ['S3', '站3', 'S3', 22.32, 114.12, 2],
+            ],
+            'routes': [
+                [1, '795', 'O', '1', 'A', 'B', 71, [0, 1, 2], [14.6, 14.6, 14.6], '1000313', []],
+            ],
+            'mtrFares': {}, 'kmbBbi': {}, 'holidays': [],
+        }
+        out, _ = build_db(hb, base)
+        self.assertEqual(len(out['routes']), 1)
+        self.assertEqual(out['routes'][0][2], 'O')
+        self.assertEqual(out['routes'][0][7], [0, 1, 2])
+        self.assertEqual(out['routes'][0][6], 71)
+
+    def test_new_route_exclusions_skips_20r_and_emits_non_listed(self):
+        hb = {
+            'stopList': {
+                'S1': {'name': {'zh': '站1', 'en': 'S1'}, 'location': {'lat': 22.3, 'lng': 114.1}},
+                'S2': {'name': {'zh': '站2', 'en': 'S2'}, 'location': {'lat': 22.31, 'lng': 114.11}},
+            },
+            'serviceDayMap': {},
+            'routeList': {
+                '20R_O': {
+                    'route': '20R', 'co': ['ctb'], 'bound': {'ctb': 'O'}, 'serviceType': '1',
+                    'gtfsId': '1000400', 'stops': {'ctb': ['S1', 'S2']}, 'jt': 15,
+                    'orig': {'zh': 'A'}, 'dest': {'zh': 'B'}, 'fares': [8.0, 8.0], 'freq': {},
+                },
+                'E32A_I2': {
+                    'route': 'E32A', 'co': ['kmb'], 'bound': {'kmb': 'I'}, 'serviceType': '2',
+                    'gtfsId': '1000744', 'stops': {'kmb': ['S1', 'S2']}, 'jt': 65,
+                    'orig': {'zh': 'C'}, 'dest': {'zh': 'D'}, 'fares': [12.0, 12.0], 'freq': {},
+                },
+            },
+        }
+        base = {
+            'stops': [
+                ['S1', '站1', 'S1', 22.3, 114.1, 2],
+                ['S2', '站2', 'S2', 22.31, 114.11, 2],
+            ],
+            'routes': [], 'mtrFares': {}, 'kmbBbi': {}, 'holidays': [],
+        }
+        out, _ = build_db(hb, base)
+        rnos = [r[1] for r in out['routes']]
+        self.assertNotIn('20R', rnos)
+        self.assertIn('E32A', rnos)
+
+    def test_jt_frozen_unless_stop_changed_or_allowlisted(self):
+        hb = {
+            'stopList': {
+                'S1': {'name': {'zh': '站1', 'en': 'S1'}, 'location': {'lat': 22.3, 'lng': 114.1}},
+                'S2': {'name': {'zh': '站2', 'en': 'S2'}, 'location': {'lat': 22.31, 'lng': 114.11}},
+                'S3': {'name': {'zh': '站3', 'en': 'S3'}, 'location': {'lat': 22.32, 'lng': 114.12}},
+            },
+            'serviceDayMap': {},
+            'routeList': {
+                '10_O': {
+                    'route': '10', 'co': ['kmb'], 'bound': {'kmb': 'O'}, 'serviceType': '1',
+                    'gtfsId': '1010', 'stops': {'kmb': ['S1', 'S2']}, 'jt': 55,
+                    'orig': {'zh': 'A'}, 'dest': {'zh': 'B'}, 'fares': [5.0, 5.0], 'freq': {},
+                },
+                'A28X_O': {
+                    'route': 'A28X', 'co': ['ctb'], 'bound': {'ctb': 'O'}, 'serviceType': '1',
+                    'gtfsId': '1000665', 'stops': {'ctb': ['S1', 'S2']}, 'jt': 104,
+                    'orig': {'zh': 'C'}, 'dest': {'zh': 'D'}, 'fares': [40.0, 40.0], 'freq': {},
+                },
+                '290E_O': {
+                    'route': '290E', 'co': ['kmb'], 'bound': {'kmb': 'O'}, 'serviceType': '1',
+                    'gtfsId': '1000315', 'stops': {'kmb': ['S1', 'S2']}, 'jt': 95,
+                    'orig': {'zh': 'E'}, 'dest': {'zh': 'F'}, 'fares': [10.0, 10.0], 'freq': {},
+                },
+            },
+        }
+        base = {
+            'stops': [
+                ['S1', '站1', 'S1', 22.3, 114.1, 1],
+                ['S2', '站2', 'S2', 22.31, 114.11, 1],
+                ['S3', '站3', 'S3', 22.32, 114.12, 1],
+            ],
+            'routes': [
+                [0, '10', 'O', '1', 'A', 'B', 40, [0, 1], [5.0, 5.0], '1010', []],
+                [1, 'A28X', 'O', '1', 'C', 'D', 91, [0, 1], [40.0, 40.0], '1000665', []],
+                [0, '290E', 'O', '1', 'E', 'F', 109, [0, 1, 2], [10.0, 10.0, 10.0], '1000315', []],
+            ],
+            'mtrFares': {}, 'kmbBbi': {}, 'holidays': [],
+        }
+        out, _ = build_db(hb, base)
+        self.assertEqual(out['routes'][0][6], 40)
+        self.assertEqual(out['routes'][1][6], 104)
+        self.assertEqual(out['routes'][2][6], 95)
+
 
 if __name__ == '__main__':
     unittest.main()

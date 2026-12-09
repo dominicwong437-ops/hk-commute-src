@@ -881,7 +881,7 @@ def build_db(
         for idx in unmatched_by_op_rno.get((cand['op_code'], cand['norm_route_no']), ()):
             if idx in base_to_hb:
                 continue
-            if str(base_routes[idx][2]) != cand['bound']:
+            if cand['bound'] == 'OI' and str(base_routes[idx][2]) != cand['bound']:
                 continue
             bset = base_norm_stop_sets[idx]
             if not bset:
@@ -959,7 +959,8 @@ def build_db(
             else None
         )
         allow_jt_update = (
-            (base_match is None)
+            (op_code not in (0, 1, 3, 5))
+            or (base_match is None)
             or (route_no in jt_allow_routes)
             or (base_sids_for_jt != stop_ids)
         )
