@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
@@ -86,5 +88,25 @@ void main() {
       fetchLiveEta: false,
     );
     expect(opts.any((o) => o.legs.any((l) => l.routeNo == 'E32A')), isTrue);
+  });
+
+  test('all 36 changed/new routes match live fixtures in test/fixtures/v13_live_stops_2026-12-09.json', () {
+    final raw = File('test/fixtures/v13_live_stops_2026-12-09.json').readAsStringSync();
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final routes = (data['routes'] as List<dynamic>).cast<Map<String, dynamic>>();
+    expect(routes.length, 36);
+    final db = TransitDatabase.instance;
+    for (final entry in routes) {
+      final op = entry['opCode'] as int;
+      final rno = entry['routeNo'] as String;
+      final bound = entry['bound'] as String;
+      final st = entry['serviceType'] as String;
+      final expectedStops = (entry['stopIds'] as List<dynamic>).cast<String>();
+      final r = db.routes.firstWhere(
+        (cand) => cand.opCode == op && cand.routeNo == rno && cand.bound == bound && cand.serviceType == st,
+      );
+      final actualStops = r.stopIndices.map((i) => db.stops[i].stopId).toList();
+      expect(actualStops, expectedStops, reason: 'Mismatch on $op $rno $bound $st');
+    }
   });
 }
