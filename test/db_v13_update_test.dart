@@ -90,9 +90,11 @@ void main() {
     expect(opts.any((o) => o.legs.any((l) => l.routeNo == 'E32A')), isTrue);
   });
 
-  test('all 36 changed/new routes match live fixtures in test/fixtures/v13_live_stops_2026-12-09.json', () {
-    final raw = File('test/fixtures/v13_live_stops_2026-12-09.json').readAsStringSync();
+  test('all 36 changed/new routes match live fixtures in test/fixtures/v13_live_stops_2026-12-12.json', () {
+    final raw = File('test/fixtures/v13_live_stops_2026-12-12.json').readAsStringSync();
     final data = jsonDecode(raw) as Map<String, dynamic>;
+    final fetchedAt = data['fetchedAt'] as String;
+    expect(DateTime.parse(fetchedAt).isUtc, isTrue);
     final routes = (data['routes'] as List<dynamic>).cast<Map<String, dynamic>>();
     expect(routes.length, 36);
     final db = TransitDatabase.instance;
