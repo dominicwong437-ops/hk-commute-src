@@ -565,6 +565,9 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                                       ? const EdgeInsets.only(top: 22)
                                       : const EdgeInsets.only(top: 9),
                                   child: IconButton(
+                                    style: IconButton.styleFrom(
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    ),
                                     constraints: const BoxConstraints(
                                       minWidth: 40,
                                       minHeight: 40,
@@ -596,6 +599,9 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                                         ? const EdgeInsets.only(top: 22)
                                         : const EdgeInsets.only(top: 9),
                                     child: IconButton(
+                                      style: IconButton.styleFrom(
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
                                       constraints: const BoxConstraints(
                                         minWidth: 40,
                                         minHeight: 40,
@@ -719,6 +725,9 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                                       ? const EdgeInsets.only(bottom: 22)
                                       : const EdgeInsets.only(bottom: 9),
                                   child: IconButton(
+                                    style: IconButton.styleFrom(
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    ),
                                     constraints: const BoxConstraints(
                                       minWidth: 40,
                                       minHeight: 40,
@@ -792,7 +801,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
             ],
           ),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
 
           // Transport filter (always visible) + expandable radius slider
           Row(
