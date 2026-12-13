@@ -215,7 +215,8 @@ class AppTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         height: 64,
-        backgroundColor: tokens.surface,
+        backgroundColor:
+            brightness == Brightness.dark ? tokens.navBg : tokens.surface,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         indicatorColor: tokens.brand.withValues(

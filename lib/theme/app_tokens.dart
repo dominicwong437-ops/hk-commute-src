@@ -103,7 +103,7 @@ class AppTokens {
     infoBorder: Color(0xFF234263),
     starActive: Color(0xFFFBBF24),
     danger: Color(0xFFF87171),
-    navBg: Color(0xFF16181B),
+    navBg: Color(0xFF2E343D),
   );
 
   static AppPaletteTokens of(BuildContext context) {

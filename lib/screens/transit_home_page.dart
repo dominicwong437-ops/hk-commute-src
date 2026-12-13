@@ -966,7 +966,7 @@ class _FloatingCapsuleNav extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = AppTokens.of(context);
     final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
-    final capsuleBg = isDark ? tokens.surfaceHigh : tokens.navBg;
+    final capsuleBg = tokens.navBg;
     final unselectedColor =
         isDark ? tokens.muted : AppTokens.light.borderStrong;
     final pillBg = AppTokens.light.surface;
