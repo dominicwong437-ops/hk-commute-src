@@ -177,3 +177,4 @@ Todo:
   - `pt1` (`22.39945, 113.97104`) -> `新城市廣場`: `66M->48X` (`$14.7, 83m, walk=732m`) is correctly Pareto-dominated by `57M->48X` (`$11.8, 75m, walk=698m`) at `r >= 500 m`.
   - 30-OD `seed=42` (`2026-12-14 08:30`) monotonicity check: `35` non-dominated dropped options in `11/30` ODs; stage attribution unverified (`31` before `pickTop` — with `prune` lumped into the first group — and `4` in `pickTop`).
   - Raising `320 -> 400 m` at `route_planner.dart:2968` changes nothing (`35 -> 35`) and costs ~`+8%` `planRoutes` wall time (`506 ms -> 545 ms` median), so rejected. `60M->*` never appears at `r=1000` on `pt1..pt3` origins (`屯門站總站` is `562–571 m`). Deferred.
+Item 3 (bf09d5f): row IconButtons use MaterialTapTargetSize.shrinkWrap, hit area 48 -> 40 dp (accepted); planner_search.png golden must be regenerated in CI (devbox diff 9.37% baseline vs 18.88%).
