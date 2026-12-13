@@ -1357,6 +1357,9 @@ class RouteLeg {
   final double? fromLng;
   final double? toLat;
   final double? toLng;
+  /// Stop/station IDs for walk/transfer legs so sameness is decided by identity.
+  final String? fromStopId;
+  final String? toStopId;
   /// Ranking-only terrain penalty (min) for walk legs; never in durationMin.
   final double climbPenaltyMin;
   /// Signed gradient (dh / straight metres) of a walk leg; 0 if unknown.
@@ -1403,6 +1406,8 @@ class RouteLeg {
     this.fromLng,
     this.toLat,
     this.toLng,
+    this.fromStopId,
+    this.toStopId,
     this.climbPenaltyMin = 0.0,
     this.walkGradient = 0.0,
     this.hardSlope = false,
@@ -1518,6 +1523,8 @@ class RouteLeg {
       fromLng: fromLng,
       toLat: toLat,
       toLng: toLng,
+      fromStopId: fromStopId,
+      toStopId: toStopId,
       climbPenaltyMin: climbPenaltyMin,
       walkGradient: walkGradient,
       hardSlope: hardSlope,

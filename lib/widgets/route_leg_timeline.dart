@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
+import '../config/transfer_label_config.dart';
 import '../models/transit_models.dart';
 import '../screens/route_detail_screen.dart';
 import '../screens/walk_leg_map_screen.dart';
@@ -388,7 +389,7 @@ class RouteLegTimeline extends StatelessWidget {
 
     String fareLabel;
     if (l.mode == TransportMode.walk) {
-      fareLabel = l.routeNo == '站內轉線' ? '站內轉線' : '步行';
+      fareLabel = '步行';
     } else if (l.mode == TransportMode.mtr && legFare <= 0.05) {
       fareLabel = '站內轉乘';
     } else {
@@ -522,6 +523,7 @@ class RouteLegTimeline extends StatelessWidget {
                       context: context,
                       tokens: tokens,
                       l: l,
+                      legIdx: legIdx,
                       isLegTight: isLegTight,
                     ),
             ),
@@ -535,6 +537,7 @@ class RouteLegTimeline extends StatelessWidget {
     required BuildContext context,
     required AppPaletteTokens tokens,
     required RouteLeg l,
+    required int legIdx,
     required bool isLegTight,
   }) {
     final fromClean = _cleanStop(l.fromName);
@@ -555,13 +558,37 @@ class RouteLegTimeline extends StatelessWidget {
     }
 
     if (l.isTransferLeg) {
-      final isZeroMin = (l.walkMin ?? l.durationMin) <= 0;
-      final title = isZeroMin
-          ? (fromClean.isNotEmpty ? '$fromClean · 同站轉乘 0 分鐘' : '同站轉乘 0 分鐘')
-          : (fromClean.isNotEmpty ? '$fromClean · 站內轉線' : '站內轉線');
-      final hint = xferMatch != null
+      RouteLeg? prevTransit;
+      for (int i = legIdx - 1; i >= 0; i--) {
+        if (route.legs[i].mode != TransportMode.walk) {
+          prevTransit = route.legs[i];
+          break;
+        }
+      }
+      RouteLeg? nextTransit;
+      for (int i = legIdx + 1; i < route.legs.length; i++) {
+        if (route.legs[i].mode != TransportMode.walk) {
+          nextTransit = route.legs[i];
+          break;
+        }
+      }
+      final isSame = TransferLabelConfig.isSameStopOrStation(
+        transferLeg: l,
+        prevTransitLeg: prevTransit,
+        nextTransitLeg: nextTransit,
+      );
+      final title = TransferLabelConfig.resolveTransferTitle(
+        transferLeg: l,
+        prevTransitLeg: prevTransit,
+        nextTransitLeg: nextTransit,
+      );
+      final rawHint = xferMatch != null
           ? '往 ${xferMatch.group(1)!.trim()}'
-          : (l.note.isNotEmpty ? l.note : '站內步行轉乘');
+          : (l.note.isNotEmpty ? l.note : '步行轉乘');
+      final sanitizedHint = rawHint.replaceAll('站內轉線', '步行轉乘');
+      final hint = (!isSame && sanitizedHint.contains('同站轉乘'))
+          ? '步行轉乘'
+          : sanitizedHint;
       return wrapIfTappable(Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
