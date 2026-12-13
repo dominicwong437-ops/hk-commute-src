@@ -523,78 +523,96 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                           padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
                           child: Row(
                             children: [
-                              Container(
-                                width: 12,
-                                height: 12,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: tokens.ink,
-                                    width: 3,
+                              Padding(
+                                padding: _activeField == _ActiveSearchField.none
+                                    ? const EdgeInsets.only(top: 22)
+                                    : const EdgeInsets.only(top: 9),
+                                child: Container(
+                                  width: 12,
+                                  height: 12,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: tokens.ink,
+                                      width: 3,
+                                    ),
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(minHeight: 38),
-                                  child: editingOrigin
-                                      ? _buildInlineFieldInput(context,
-                                          isOrigin: true)
-                                      : PlannerPlaceTile(
-                                          label: origin.isGps
-                                              ? '起點 · 目前位置'
-                                              : '起點',
-                                          place: origin,
-                                          onTap: () => _openInlineSearch(
-                                              _ActiveSearchField.origin),
-                                        ),
-                                ),
+                                child: editingOrigin
+                                    ? ConstrainedBox(
+                                        constraints: const BoxConstraints(minHeight: 38),
+                                        child: _buildInlineFieldInput(context,
+                                            isOrigin: true),
+                                      )
+                                    : PlannerPlaceTile(
+                                        label: origin.isGps
+                                            ? '起點 · 目前位置'
+                                            : '起點',
+                                        place: origin,
+                                        outerSlotMargin: _activeField == _ActiveSearchField.none
+                                            ? const EdgeInsets.only(top: 22)
+                                            : const EdgeInsets.only(top: 9),
+                                        onTap: () => _openInlineSearch(
+                                            _ActiveSearchField.origin),
+                                      ),
                               ),
                               if (!editingOrigin) ...[
-                                IconButton(
-                                  constraints: const BoxConstraints(
-                                    minWidth: 40,
-                                    minHeight: 40,
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  tooltip: '使用目前 GPS 位置',
-                                  onPressed: controller.isLocatingGps
-                                      ? null
-                                      : widget.onUseGps,
-                                  icon: controller.isLocatingGps
-                                      ? SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: tokens.brand,
-                                          ),
-                                        )
-                                      : Icon(
-                                          Icons.my_location,
-                                          size: 20,
-                                          color: tokens.brand,
-                                        ),
-                                ),
-                                if (!origin.isGps)
-                                  IconButton(
+                                Padding(
+                                  padding: _activeField == _ActiveSearchField.none
+                                      ? const EdgeInsets.only(top: 22)
+                                      : const EdgeInsets.only(top: 9),
+                                  child: IconButton(
                                     constraints: const BoxConstraints(
                                       minWidth: 40,
                                       minHeight: 40,
                                     ),
                                     padding: EdgeInsets.zero,
-                                    tooltip:
-                                        originFav ? '取消收藏起點' : '收藏此起點',
-                                    icon: Icon(
-                                      originFav ? Icons.star : Icons.star_border,
-                                      size: 20,
-                                      color: originFav
-                                          ? tokens.starActive
-                                          : tokens.subtle,
+                                    tooltip: '使用目前 GPS 位置',
+                                    onPressed: controller.isLocatingGps
+                                        ? null
+                                        : widget.onUseGps,
+                                    icon: controller.isLocatingGps
+                                        ? SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: tokens.brand,
+                                            ),
+                                          )
+                                        : Icon(
+                                            Icons.my_location,
+                                            size: 20,
+                                            color: tokens.brand,
+                                          ),
+                                  ),
+                                ),
+                                if (!origin.isGps)
+                                  Padding(
+                                    padding: _activeField == _ActiveSearchField.none
+                                        ? const EdgeInsets.only(top: 22)
+                                        : const EdgeInsets.only(top: 9),
+                                    child: IconButton(
+                                      constraints: const BoxConstraints(
+                                        minWidth: 40,
+                                        minHeight: 40,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      tooltip:
+                                          originFav ? '取消收藏起點' : '收藏此起點',
+                                      icon: Icon(
+                                        originFav ? Icons.star : Icons.star_border,
+                                        size: 20,
+                                        color: originFav
+                                            ? tokens.starActive
+                                            : tokens.subtle,
+                                      ),
+                                      onPressed: () =>
+                                          prefs.toggleFavoritePlace(origin),
                                     ),
-                                    onPressed: () =>
-                                        prefs.toggleFavoritePlace(origin),
                                   ),
                               ],
                             ],
@@ -664,47 +682,60 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                           padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
                           child: Row(
                             children: [
-                              Container(
-                                width: 12,
-                                height: 12,
-                                decoration: BoxDecoration(
-                                  color: tokens.ink,
-                                  shape: BoxShape.circle,
+                              Padding(
+                                padding: _activeField == _ActiveSearchField.none
+                                    ? const EdgeInsets.only(bottom: 22)
+                                    : const EdgeInsets.only(bottom: 9),
+                                child: Container(
+                                  width: 12,
+                                  height: 12,
+                                  decoration: BoxDecoration(
+                                    color: tokens.ink,
+                                    shape: BoxShape.circle,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(minHeight: 38),
-                                  child: editingDest
-                                      ? _buildInlineFieldInput(context,
-                                          isOrigin: false)
-                                      : PlannerPlaceTile(
-                                          label: '目的地',
-                                          place: dest,
-                                          onTap: () => _openInlineSearch(
-                                              _ActiveSearchField.dest),
-                                        ),
-                                ),
+                                child: editingDest
+                                    ? ConstrainedBox(
+                                        constraints: const BoxConstraints(minHeight: 38),
+                                        child: _buildInlineFieldInput(context,
+                                            isOrigin: false),
+                                      )
+                                    : PlannerPlaceTile(
+                                        label: '目的地',
+                                        place: dest,
+                                        outerSlotMargin: _activeField == _ActiveSearchField.none
+                                            ? const EdgeInsets.only(bottom: 22)
+                                            : const EdgeInsets.only(bottom: 9),
+                                        onTap: () => _openInlineSearch(
+                                            _ActiveSearchField.dest),
+                                      ),
                               ),
                               if (!editingDest)
-                                IconButton(
-                                  constraints: const BoxConstraints(
-                                    minWidth: 40,
-                                    minHeight: 40,
+                                Padding(
+                                  padding: _activeField == _ActiveSearchField.none
+                                      ? const EdgeInsets.only(bottom: 22)
+                                      : const EdgeInsets.only(bottom: 9),
+                                  child: IconButton(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 40,
+                                      minHeight: 40,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    tooltip:
+                                        destFav ? '取消收藏目的地' : '收藏此目的地',
+                                    icon: Icon(
+                                      destFav ? Icons.star : Icons.star_border,
+                                      size: 20,
+                                      color: destFav
+                                          ? tokens.starActive
+                                          : tokens.subtle,
+                                    ),
+                                    onPressed: () =>
+                                        prefs.toggleFavoritePlace(dest),
                                   ),
-                                  padding: EdgeInsets.zero,
-                                  tooltip:
-                                      destFav ? '取消收藏目的地' : '收藏此目的地',
-                                  icon: Icon(
-                                    destFav ? Icons.star : Icons.star_border,
-                                    size: 20,
-                                    color: destFav
-                                        ? tokens.starActive
-                                        : tokens.subtle,
-                                  ),
-                                  onPressed: () =>
-                                      prefs.toggleFavoritePlace(dest),
                                 ),
                             ],
                           ),
@@ -839,7 +870,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
             ),
           const SizedBox(height: 6),
           Wrap(
-            spacing: 6,
+            spacing: 4,
             runSpacing: 6,
             children: [
               _buildAllModeChip(
@@ -982,7 +1013,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
               widthFactor: 1,
               child: Container(
                 height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 decoration: BoxDecoration(
                   color: selected ? tokens.ink : tokens.surface,
                   borderRadius: BorderRadius.circular(18),
@@ -1019,7 +1050,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
   }) {
     final chipContent = Container(
       height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 5.5),
       decoration: selected
           ? BoxDecoration(
               color: tokens.surface,
@@ -1034,14 +1065,14 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 8,
-            height: 8,
+            width: 7,
+            height: 7,
             decoration: BoxDecoration(
               color: selected ? dotColor : tokens.borderStrong,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 3.5),
           Text(
             label,
             style: TextStyle(
@@ -1360,48 +1391,57 @@ class PlannerPlaceTile extends StatelessWidget {
   final String label;
   final TransitPlace place;
   final VoidCallback onTap;
+  final EdgeInsetsGeometry outerSlotMargin;
 
   const PlannerPlaceTile({
     super.key,
     required this.label,
     required this.place,
     required this.onTap,
+    this.outerSlotMargin = EdgeInsets.zero,
   });
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                color: tokens.muted,
-                height: 1.2,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+    return Padding(
+      padding: outerSlotMargin,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 38),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: tokens.muted,
+                    height: 1.2,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  place.nameZh,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.ink,
+                    height: 1.25,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
-            Text(
-              place.nameZh,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: tokens.ink,
-                height: 1.25,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+          ),
         ),
       ),
     );

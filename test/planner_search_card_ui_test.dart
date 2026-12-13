@@ -369,4 +369,141 @@ void main() {
       }
     }
   });
+
+  testWidgets('Item 3: start and destination PlannerPlaceTile text block is vertically centered within 1 px across 1-line/2-line and 1.0x/2.0x (Ahem font gives geometry only, not glyph metrics)', (tester) async {
+    const cases = <(String, String)>[
+      ('1-line', '沙田市中心'),
+      ('2-line', '目前位置（近 河旺街, 大興花園第1期外）'),
+    ];
+    for (final (lineCase, sampleText) in cases) {
+      for (final scale in [1.0, 2.0]) {
+        final controller = PlannerController();
+        addTearDown(controller.dispose);
+        controller.setOrigin(TransitPlace(
+          id: 'orig_$lineCase',
+          nameZh: sampleText,
+          nameEn: 'Origin',
+          subtitle: '',
+          category: PlaceCategory.landmark,
+          lat: 22.4000,
+          lng: 113.9700,
+          isGps: lineCase == '2-line',
+        ));
+        controller.setDest(TransitPlace(
+          id: 'dest_$lineCase',
+          nameZh: sampleText,
+          nameEn: 'Dest',
+          subtitle: '',
+          category: PlaceCategory.landmark,
+          lat: 22.3820,
+          lng: 114.1880,
+        ));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: const Size(360, 800),
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  child: SizedBox(
+                    width: 360,
+                    child: PlannerSearchCard(
+                      controller: controller,
+                      onUseGps: () {},
+                      onPickDepartureTime: () {},
+                      onPlanRoutes: () {},
+                      onToggleMode: (_, _) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Find the bordered origin/dest box (contains both rows and the 44px divider Stack)
+        final tiles = find.byType(PlannerPlaceTile);
+        expect(tiles, findsNWidgets(2));
+        final originTile = tiles.first;
+        final destTile = tiles.last;
+
+        // Measure the visible row zone for origin (box top -> divider top) and dest (divider bottom -> box bottom),
+        // as well as each tile's own content box vs the union of its label + nameZh Text boxes.
+        final dividerRect = tester.getRect(
+          find.descendant(
+            of: find.byType(PlannerSearchCard),
+            matching: find.byType(Divider),
+          ).first,
+        );
+        final originRowFinder = find.ancestor(
+          of: originTile,
+          matching: find.byType(Row),
+        ).first;
+        final destRowFinder = find.ancestor(
+          of: destTile,
+          matching: find.byType(Row),
+        ).first;
+        final originRowRect = tester.getRect(originRowFinder);
+        final destRowRect = tester.getRect(destRowFinder);
+
+        Rect textUnionRect(Finder tile) {
+          final texts = find.descendant(of: tile, matching: find.byType(Text));
+          final r0 = tester.getRect(texts.at(0));
+          final r1 = tester.getRect(texts.at(1));
+          return r0.expandToInclude(r1);
+        }
+
+        final originTextRect = textUnionRect(originTile);
+        final destTextRect = textUnionRect(destTile);
+        final originContentRect = tester.getRect(
+          find.descendant(of: originTile, matching: find.byType(InkWell)),
+        );
+        final destContentRect = tester.getRect(
+          find.descendant(of: destTile, matching: find.byType(InkWell)),
+        );
+
+        // Also check against the visual tile slot between outer box border and the 1px Divider line:
+        final outerBoxFinder = find.ancestor(
+          of: originRowFinder,
+          matching: find.byType(Container),
+        ).first;
+        final outerBoxRect = tester.getRect(outerBoxFinder);
+        final originSlotCenterY = (outerBoxRect.top + 1.0 + dividerRect.center.dy) / 2.0;
+        final destSlotCenterY = (dividerRect.center.dy + outerBoxRect.bottom - 1.0) / 2.0;
+
+        debugPrint(
+          'ITEM3 case=$lineCase scale=$scale\n'
+          '  outerBox=$outerBoxRect divider=$dividerRect swap=${tester.getRect(find.byIcon(Icons.swap_vert))}\n'
+          '  origContent=$originContentRect origText=$originTextRect origRow=$originRowRect origSlotCenter=${originSlotCenterY.toStringAsFixed(2)}\n'
+          '  destContent=$destContentRect destText=$destTextRect destRow=$destRowRect destSlotCenter=${destSlotCenterY.toStringAsFixed(2)}',
+        );
+
+        expect(
+          (originTextRect.center.dy - originContentRect.center.dy).abs(),
+          lessThanOrEqualTo(1.0),
+          reason: 'origin text center vs tile content center ($lineCase, scale=$scale)',
+        );
+        expect(
+          (destTextRect.center.dy - destContentRect.center.dy).abs(),
+          lessThanOrEqualTo(1.0),
+          reason: 'dest text center vs tile content center ($lineCase, scale=$scale)',
+        );
+        expect(
+          (originTextRect.center.dy - originSlotCenterY).abs(),
+          lessThanOrEqualTo(1.0),
+          reason: 'origin text center vs origin slot center ($lineCase, scale=$scale)',
+        );
+        expect(
+          (destTextRect.center.dy - destSlotCenterY).abs(),
+          lessThanOrEqualTo(1.0),
+          reason: 'dest text center vs dest slot center ($lineCase, scale=$scale)',
+        );
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+    }
+  });
 }
