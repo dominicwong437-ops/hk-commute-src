@@ -36,6 +36,7 @@ RouteLeg _xfer({
   String? fromStopId,
   String? toStopId,
   int walkMin = 3,
+  int? walkMeters,
   String routeNo = '站內轉線',
   String note = '',
 }) =>
@@ -51,6 +52,7 @@ RouteLeg _xfer({
       note: note,
       isTransferLeg: true,
       walkMin: walkMin,
+      walkMeters: walkMeters,
       fromStopId: fromStopId,
       toStopId: toStopId,
     );
@@ -200,4 +202,188 @@ void main() {
       }
     });
   }
+
+  group('F4 same-name transfer disambiguation', () {
+    final kmbPrev = _transit(
+      mode: TransportMode.kmb,
+      routeNo: '66M',
+      fromName: '大興',
+      toName: '荃灣站',
+      stopId: 'S_ORIG',
+    );
+    final kmbNext = _transit(
+      mode: TransportMode.kmb,
+      routeNo: '48P',
+      fromName: '荃灣站',
+      toName: '火炭',
+      stopId: '03D5CB9EBB6602B2',
+    );
+
+    test('walkMeters > 0 appends （步行約 N 米） when X -> X and not both heavy rail', () {
+      final title = TransferLabelConfig.resolveTransferTitle(
+        transferLeg: _xfer(
+          fromName: '荃灣站',
+          toName: '荃灣站',
+          fromStopId: '4BDF62F2A7C32429',
+          toStopId: '03D5CB9EBB6602B2',
+          walkMeters: 193,
+          routeNo: '轉車',
+        ),
+        prevTransitLeg: kmbPrev,
+        nextTransitLeg: kmbNext,
+      );
+      expect(title, '荃灣站 → 荃灣站（步行約 193 米）');
+    });
+
+    test('walkMeters == 0 appends （鄰近站位） when X -> X and not both heavy rail', () {
+      final title = TransferLabelConfig.resolveTransferTitle(
+        transferLeg: _xfer(
+          fromName: '竹園邨總站',
+          toName: '竹園邨總站',
+          fromStopId: '18492910339410B1',
+          toStopId: '53F544F4B03B5AE4',
+          walkMin: 0,
+          walkMeters: 0,
+          routeNo: '轉車',
+        ),
+        prevTransitLeg: kmbPrev,
+        nextTransitLeg: kmbNext,
+      );
+      expect(title, '竹園邨總站 → 竹園邨總站（鄰近站位）');
+    });
+
+    test('walkMeters == null leaves X -> X unchanged', () {
+      final title = TransferLabelConfig.resolveTransferTitle(
+        transferLeg: _xfer(
+          fromName: '荃灣站',
+          toName: '荃灣站',
+          fromStopId: '4BDF62F2A7C32429',
+          toStopId: '03D5CB9EBB6602B2',
+          walkMeters: null,
+          routeNo: '轉車',
+        ),
+        prevTransitLeg: kmbPrev,
+        nextTransitLeg: kmbNext,
+      );
+      expect(title, '荃灣站 → 荃灣站');
+    });
+
+    test('different cleaned names remain unchanged even with walkMeters', () {
+      final title = TransferLabelConfig.resolveTransferTitle(
+        transferLeg: _xfer(
+          fromName: '荃灣站巴士總站',
+          toName: '荃灣站',
+          fromStopId: '2EA8AA00E0850F35',
+          toStopId: '03D5CB9EBB6602B2',
+          walkMeters: 150,
+          routeNo: '轉車',
+        ),
+        prevTransitLeg: kmbPrev,
+        nextTransitLeg: kmbNext,
+      );
+      expect(title, '荃灣站巴士總站 → 荃灣站');
+    });
+
+    test('same stopId still returns 同站轉乘 regardless of walkMeters', () {
+      for (final meters in <int?>[null, 0, 193]) {
+        final title = TransferLabelConfig.resolveTransferTitle(
+          transferLeg: _xfer(
+            fromName: '荃灣站',
+            toName: '荃灣站',
+            fromStopId: 'STOP_TWS_1',
+            toStopId: 'STOP_TWS_1',
+            walkMin: 0,
+            walkMeters: meters,
+            routeNo: '轉車',
+          ),
+          prevTransitLeg: kmbPrev,
+          nextTransitLeg: kmbNext,
+        );
+        expect(title, '同站轉乘');
+      }
+    });
+
+    test('heavy <-> heavy outside 20-station list remains unchanged regardless of walkMeters', () {
+      final mtrPrev = _transit(
+        mode: TransportMode.mtr,
+        routeNo: 'EAL',
+        mtrLine: 'EAL',
+        mtrFromSta: 'KOT',
+        mtrToSta: 'SHT',
+        fromName: '九龍塘站',
+        toName: '沙田站',
+      );
+      final mtrNext = _transit(
+        mode: TransportMode.mtr,
+        routeNo: 'EAL',
+        mtrLine: 'EAL',
+        mtrFromSta: 'SHT',
+        mtrToSta: 'TAP',
+        fromName: '沙田站',
+        toName: '大埔墟站',
+      );
+      for (final meters in <int?>[null, 0, 193]) {
+        final title = TransferLabelConfig.resolveTransferTitle(
+          transferLeg: _xfer(
+            fromName: '沙田站',
+            toName: '沙田站',
+            fromStopId: 'SHT',
+            toStopId: 'SHT',
+            walkMeters: meters,
+            routeNo: '站內轉線',
+          ),
+          prevTransitLeg: mtrPrev,
+          nextTransitLeg: mtrNext,
+        );
+        expect(title, '沙田站 → 沙田站');
+      }
+    });
+
+    testWidgets('RouteLegTimeline renders F4 disambiguated title for 193m', (tester) async {
+      final opt = RouteOption(
+        id: 'f4_timeline_193',
+        title: '66M → 48P',
+        legs: [
+          kmbPrev,
+          _xfer(
+            fromName: '荃灣站',
+            toName: '荃灣站',
+            fromStopId: '4BDF62F2A7C32429',
+            toStopId: '03D5CB9EBB6602B2',
+            walkMin: 4,
+            walkMeters: 193,
+            routeNo: '轉車',
+            note: '實際步行：約 193 米',
+          ),
+          kmbNext,
+        ],
+        totalTimeMin: 28,
+        originalAdultFare: 12.0,
+        discountedAdultFare: 12.0,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: RouteLegTimeline(
+                route: opt,
+                passengerType: PassengerType.adult,
+                paymentMethod: PaymentMethod.octopus,
+                depTime: DateTime(2026, 12, 13, 9, 0),
+                isCustomDeparture: true,
+                etaChecked: false,
+                totalDiscount: 0.0,
+                walkBeforeFirstTransit: 0,
+                firstLegMatch: null,
+                userGpsLocation: null,
+                onPickPlaceForPlanner: (_, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('荃灣站 → 荃灣站（步行約 193 米）'), findsOneWidget);
+    });
+  });
 }

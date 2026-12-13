@@ -116,7 +116,10 @@ class TransferLabelConfig {
 
   /// Returns the timeline transfer title for [transferLeg]:
   /// - `'同站轉乘'` when [isSameStopOrStation] is true,
-  /// - `'[alighting] → [boarding]'` otherwise.
+  /// - `'[alighting] → [boarding]'` otherwise, with F4 disambiguation when
+  ///   both cleaned names are identical, not both legs are heavy rail, and
+  ///   `transferLeg.walkMeters` is non-null (`> 0` -> `（步行約 N 米）`,
+  ///   `== 0` -> `（鄰近站位）`).
   static String resolveTransferTitle({
     required RouteLeg transferLeg,
     RouteLeg? prevTransitLeg,
@@ -140,6 +143,19 @@ class TransferLabelConfig {
           : (nextTransitLeg?.fromName ?? ''),
     );
     if (fromClean.isNotEmpty && toClean.isNotEmpty) {
+      if (fromClean == toClean) {
+        final bothHeavy =
+            isHeavyRailLeg(prevTransitLeg) && isHeavyRailLeg(nextTransitLeg);
+        final walkMeters = transferLeg.walkMeters;
+        if (!bothHeavy && walkMeters != null) {
+          if (walkMeters > 0) {
+            return '$fromClean → $toClean（步行約 $walkMeters 米）';
+          }
+          if (walkMeters == 0) {
+            return '$fromClean → $toClean（鄰近站位）';
+          }
+        }
+      }
       return '$fromClean → $toClean';
     }
     return fromClean.isNotEmpty ? fromClean : toClean;
