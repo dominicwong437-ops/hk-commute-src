@@ -372,13 +372,8 @@ class _CachedTileImageProvider
     extends ImageProvider<_CachedTileImageProvider> {
   final String url;
   final _CachedNetworkTileProvider provider;
-  final String userAgentPackageName;
 
-  const _CachedTileImageProvider(
-    this.url,
-    this.provider, {
-    this.userAgentPackageName = 'com.hktransit.hk_transit_app',
-  });
+  const _CachedTileImageProvider(this.url, this.provider);
 
   @override
   Future<_CachedTileImageProvider> obtainKey(
@@ -397,10 +392,7 @@ class _CachedTileImageProvider
   }
 
   Future<ui.Codec> _loadAsync(ImageDecoderCallback decode) async {
-    final bytes = await provider.fetchBytes(
-      url,
-      userAgentPackageName: userAgentPackageName,
-    );
+    final bytes = await provider.fetchBytes(url);
     if (bytes == null || bytes.isEmpty) {
       throw StateError('Failed to load tile: $url');
     }
