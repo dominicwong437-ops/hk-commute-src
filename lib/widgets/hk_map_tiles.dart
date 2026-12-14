@@ -24,13 +24,13 @@ class HkMapTiles {
 
   /// Lands Department CSDI WGS84 Basemap XYZ tile URL.
   static const String landsBasemapUrl =
-      'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/basemap/wgs84/{z}/{x}/{y}.png';
+      'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/wgs84/{z}/{x}/{y}.png';
 
   /// Lands Department CSDI WGS84 Label XYZ tile URLs (Traditional Chinese / English).
   static const String landsLabelTcUrl =
-      'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/wgs84/{z}/{x}/{y}.png';
+      'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/wgs84/{z}/{x}/{y}.png';
   static const String landsLabelEnUrl =
-      'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/label/hk/en/wgs84/{z}/{x}/{y}.png';
+      'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/en/wgs84/{z}/{x}/{y}.png';
 
   static const String tileUrlTemplate = String.fromEnvironment(
     'MAP_TILE_URL',
