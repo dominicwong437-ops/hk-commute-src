@@ -1132,6 +1132,9 @@ class _NearbyMapTabState extends State<NearbyMapTab>
           maxClusters: null,
         ),
         db: db,
+        stopDistancesM: {
+          for (final e in found.nearbyStops) e.$1.idx: e.$2,
+        },
       );
 
       _memoKey = baseKey;
