@@ -81,16 +81,20 @@ class StopClusterSplitter {
   /// Splits each eligible [StopCluster] in [clusters] using route-derived
   /// bearings and terminus counts from [db].
   ///
-  /// Preserves input cluster ordering; when a cluster splits, its sub-clusters
-  /// are ordered by their first member's position in the original cluster.
+  /// Preserves input cluster ordering when [stopDistancesM] is omitted; when
+  /// [stopDistancesM] is provided, each split sub-cluster gets the minimum
+  /// member distance and the returned list is stably re-sorted by `minDistM`
+  /// ascending.
   List<StopCluster> split(
     List<StopCluster> clusters, {
     required TransitDatabase db,
+    Map<int, double>? stopDistancesM,
   }) {
     return splitWithData(
       clusters,
       stops: db.stops,
       routes: db.routes,
+      stopDistancesM: stopDistancesM,
     );
   }
 
@@ -99,12 +103,30 @@ class StopClusterSplitter {
     List<StopCluster> clusters, {
     required List<DbStop> stops,
     required List<DbRoute> routes,
+    Map<int, double>? stopDistancesM,
   }) {
     if (clusters.isEmpty) return const [];
     final index = _getOrBuildIndex(stops, routes);
     final result = <StopCluster>[];
+    bool anySplit = false;
     for (final cluster in clusters) {
-      result.addAll(_splitSingleCluster(cluster, index));
+      final pieces = _splitSingleCluster(
+        cluster,
+        index,
+        stopDistancesM: stopDistancesM,
+      );
+      if (pieces.length > 1) anySplit = true;
+      result.addAll(pieces);
+    }
+    if (anySplit && stopDistancesM != null) {
+      final indexed = <(int, StopCluster)>[
+        for (int i = 0; i < result.length; i++) (i, result[i]),
+      ];
+      indexed.sort((a, b) {
+        final cmp = a.$2.minDistM.compareTo(b.$2.minDistM);
+        return cmp != 0 ? cmp : a.$1.compareTo(b.$1);
+      });
+      return [for (final e in indexed) e.$2];
     }
     return result;
   }
@@ -189,8 +211,9 @@ class StopClusterSplitter {
 
   List<StopCluster> _splitSingleCluster(
     StopCluster cluster,
-    _StopRouteIndex index,
-  ) {
+    _StopRouteIndex index, {
+    Map<int, double>? stopDistancesM,
+  }) {
     final members = cluster.stops;
     if (members.length <= 1) return [cluster];
 
@@ -313,17 +336,24 @@ class StopClusterSplitter {
     return groups.map((g) {
       double avgLat = 0.0;
       double avgLng = 0.0;
+      double? subMinDist;
       final subStops = <DbStop>[];
       for (final m in g) {
         avgLat += m.stop.lat;
         avgLng += m.stop.lng;
         subStops.add(m.stop);
+        if (stopDistancesM != null) {
+          final d = stopDistancesM[m.stop.idx];
+          if (d != null && (subMinDist == null || d < subMinDist)) {
+            subMinDist = d;
+          }
+        }
       }
       return StopCluster(
         lat: avgLat / subStops.length,
         lng: avgLng / subStops.length,
         stops: subStops,
-        minDistM: cluster.minDistM,
+        minDistM: subMinDist ?? cluster.minDistM,
       );
     }).toList();
   }

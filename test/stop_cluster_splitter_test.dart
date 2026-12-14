@@ -307,5 +307,53 @@ void main() {
         equals(out2.map((c) => c.stops.map((s) => s.stopId).toList()).toList()),
       );
     });
+
+    test('recomputes sub-cluster minDistM and stably re-sorts interleaved clusters', () {
+      final s0 = _stop(0, 'S0', '彌敦道', 22.30000, 114.17000);
+      final s1 = _stop(1, 'S1', 'N', 22.30200, 114.17000);
+      final s2 = _stop(2, 'S2', '彌敦道', 22.30000, 114.17020);
+      final s3 = _stop(3, 'S3', 'S', 22.29800, 114.17020);
+      final s4 = _stop(4, 'S4', 'PN', 22.29800, 114.17000);
+      final s5 = _stop(5, 'S5', 'PS', 22.30200, 114.17020);
+      final sMid = _stop(6, 'SM', '中間站', 22.30100, 114.17100);
+
+      final stops = [s0, s1, s2, s3, s4, s5, sMid];
+      final routes = [
+        _route(0, '1', 'O', [4, 0, 1]),
+        _route(1, '1', 'I', [5, 2, 3]),
+      ];
+      final dists = <int, double>{
+        s0.idx: 100.0,
+        s2.idx: 180.0,
+        sMid.idx: 150.0,
+      };
+
+      final splitter = StopClusterSplitter();
+      // Case 1: single split cluster [100, 180]
+      final outSingle = splitter.splitWithData(
+        [_cluster([s0, s2], minDistM: 100.0)],
+        stops: stops,
+        routes: routes,
+        stopDistancesM: dists,
+      );
+      expect(outSingle.map((c) => c.minDistM).toList(), [100.0, 180.0]);
+      expect(outSingle.map((c) => c.stops.single.stopId).toList(), ['S0', 'S2']);
+
+      // Case 2: interleaved with another cluster at 150m -> [100, 150, 180]
+      final outInterleaved = splitter.splitWithData(
+        [
+          _cluster([s0, s2], minDistM: 100.0),
+          _cluster([sMid], minDistM: 150.0),
+        ],
+        stops: stops,
+        routes: routes,
+        stopDistancesM: dists,
+      );
+      expect(outInterleaved.map((c) => c.minDistM).toList(), [100.0, 150.0, 180.0]);
+      expect(
+        outInterleaved.map((c) => c.stops.single.stopId).toList(),
+        ['S0', 'SM', 'S2'],
+      );
+    });
   });
 }
