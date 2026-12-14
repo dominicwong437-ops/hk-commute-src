@@ -243,22 +243,24 @@ void main() {
       expect(out.single.stops.length, 2);
     });
 
-    test('3-group all-pass splits; 3-group one-pair-fail keeps whole', () {
-      // Three directions separated by 120 deg each: 0 deg (N), 120 deg (ESE), 240 deg (WSW)
-      // At radius ~0.0002 deg (~21-22m) from center, pairwise distances are ~37m (>=10m)
+    test('3-group cluster is kept whole even when two groups are opposite', () {
+      // Three normal-coordinate directions: ~0 deg (N), ~95 deg (E by S), ~190 deg (S by W),
+      // all pairwise > 90 deg apart so 3 bearing groups form, and all >= 15 m apart.
+      // Even though 0 deg vs 190 deg has dbear ~ 170 deg and gap >= 10 m,
+      // having 3 bearing groups keeps the cluster whole.
       final sA = _stop(0, 'SA', '三岔口', 22.30020, 114.17000); // N
-      final sB = _stop(1, 'SB', '三岔口', 22.29990, 114.17017); // SE
-      final sC = _stop(2, 'SC', '三岔口', 22.29990, 114.16983); // SW
+      final sB = _stop(1, 'SB', '三岔口', 22.29990, 114.17005); // ~95 deg
+      final sC = _stop(2, 'SC', '三岔口', 22.30005, 114.17025); // ~190 deg
 
-      // Next stops far along 0, 120, 240 deg
-      final nA = _stop(3, 'NA', 'NA', 22.301998345573423, 114.17003392818647);
+      // Next/prev stops along ~0 deg, ~95 deg, ~190 deg
+      final nA = _stop(3, 'NA', 'NA', 22.30220, 114.17000);
       final pA = _stop(4, 'PA', 'PA', 22.29820, 114.17000);
-      final nB = _stop(5, 'NB', 'NB', 22.298973624284475, 114.17183634934861);
-      final pB = _stop(6, 'PB', 'PB', 22.30090, 114.16844);
-      final nC = _stop(7, 'NC', 'NC', 22.299027991541745, 114.16812971740806);
-      final pC = _stop(8, 'PC', 'PC', 22.30090, 114.17156);
+      final nB = _stop(5, 'NB', 'NB', 22.29972, 114.17225);
+      final pB = _stop(6, 'PB', 'PB', 22.30008, 114.16785);
+      final nC = _stop(7, 'NC', 'NC', 22.29785, 114.16983);
+      final pC = _stop(8, 'PC', 'PC', 22.30225, 114.17067);
 
-      final outPass = StopClusterSplitter().splitWithData(
+      final outThree = StopClusterSplitter().splitWithData(
         [_cluster([sA, sB, sC])],
         stops: [sA, sB, sC, nA, pA, nB, pB, nC, pC],
         routes: [
@@ -267,9 +269,10 @@ void main() {
           _route(2, '3', 'O', [8, 2, 7]),
         ],
       );
-      expect(outPass.length, 3);
+      expect(outThree.length, 1);
+      expect(outThree.single.stops.length, 3);
 
-      // Now move sC close to sB (<10m) so one pair fails -> whole cluster kept
+      // Move sC close to sB (<10m) -> still kept whole
       final sCClose = _stop(2, 'SC', '三岔口', 22.29990, 114.17012);
       final outFail = StopClusterSplitter().splitWithData(
         [_cluster([sA, sB, sCClose])],

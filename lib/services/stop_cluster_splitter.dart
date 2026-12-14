@@ -277,6 +277,9 @@ class StopClusterSplitter {
     }
 
     if (groups.length <= 1) return [cluster];
+    // Analytically, 3+ angles on a circle can only all be >= 120 deg apart at
+    // exact 120/120/120 deg, so any 3+-group cluster is kept whole.
+    if (groups.length >= 3) return [cluster];
 
     // Attach null-bearing stops to the nearest group by member distance
     for (final item in nulls) {
