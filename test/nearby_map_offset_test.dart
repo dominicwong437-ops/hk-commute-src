@@ -465,7 +465,7 @@ void main() {
               isVisible: true,
               onRadiusChanged: (_) {},
               onUserGpsUpdated: (_) {},
-              onPickPlaceForPlanner: (_, __) {},
+              onPickPlaceForPlanner: (_, _) {},
             ),
           ),
         ),
