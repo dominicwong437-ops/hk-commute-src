@@ -280,7 +280,10 @@ class _CachedNetworkTileProvider extends TileProvider {
   String _fileKey(String url) =>
       url.hashCode.toUnsigned(32).toRadixString(16);
 
-  Future<Uint8List?> fetchBytes(String url) async {
+  Future<Uint8List?> fetchBytes(
+    String url, {
+    String userAgentPackageName = 'com.hktransit.hk_transit_app',
+  }) async {
     final memHit = _mem.remove(url);
     if (memHit != null) {
       _mem[url] = memHit;
@@ -306,11 +309,16 @@ class _CachedNetworkTileProvider extends TileProvider {
       }
     }
 
+    final pkg = userAgentPackageName.isEmpty
+        ? 'com.hktransit.hk_transit_app'
+        : userAgentPackageName;
     final client = _injectedClient ?? http.Client();
     final ownClient = _injectedClient == null;
     try {
-      final resp =
-          await client.get(Uri.parse(url)).timeout(const Duration(seconds: 6));
+      final resp = await client.get(
+        Uri.parse(url),
+        headers: {'User-Agent': 'flutter_map ($pkg)'},
+      ).timeout(const Duration(seconds: 6));
       if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
         _putMem(url, resp.bodyBytes);
         if (d != null) {
@@ -364,8 +372,13 @@ class _CachedTileImageProvider
     extends ImageProvider<_CachedTileImageProvider> {
   final String url;
   final _CachedNetworkTileProvider provider;
+  final String userAgentPackageName;
 
-  const _CachedTileImageProvider(this.url, this.provider);
+  const _CachedTileImageProvider(
+    this.url,
+    this.provider, {
+    this.userAgentPackageName = 'com.hktransit.hk_transit_app',
+  });
 
   @override
   Future<_CachedTileImageProvider> obtainKey(
@@ -384,7 +397,10 @@ class _CachedTileImageProvider
   }
 
   Future<ui.Codec> _loadAsync(ImageDecoderCallback decode) async {
-    final bytes = await provider.fetchBytes(url);
+    final bytes = await provider.fetchBytes(
+      url,
+      userAgentPackageName: userAgentPackageName,
+    );
     if (bytes == null || bytes.isEmpty) {
       throw StateError('Failed to load tile: $url');
     }

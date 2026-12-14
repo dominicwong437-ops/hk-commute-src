@@ -93,4 +93,64 @@ void main() {
       if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
     }
   });
+
+  test('sends User-Agent header with userAgentPackageName', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('tile_ua_');
+    String? seenUa;
+    final tileBytes = Uint8List.fromList(List<int>.filled(32, 9));
+    try {
+      final client = MockClient((req) async {
+        seenUa = req.headers['User-Agent'] ?? req.headers['user-agent'];
+        return http.Response.bytes(tileBytes, 200);
+      });
+      debugSharedTileProvider.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+      );
+
+      final res = await debugSharedTileProvider.fetchBytes(
+        'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/wgs84/14/13388/7149.png',
+        userAgentPackageName: 'com.hktransit.hk_transit_app',
+      );
+      expect(res, equals(tileBytes));
+      expect(seenUa, 'flutter_map (com.hktransit.hk_transit_app)');
+    } finally {
+      debugSharedTileProvider.resetForTesting();
+      if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+    }
+  });
+
+  test('HTTP 204 returns null and does not write to memory or disk cache',
+      () async {
+    final tmpDir = await Directory.systemTemp.createTemp('tile_204_');
+    int httpCalls = 0;
+    try {
+      final client = MockClient((_) async {
+        httpCalls++;
+        return http.Response('', 204);
+      });
+      debugSharedTileProvider.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+      );
+
+      const url =
+          'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/wgs84/14/13388/7149.png';
+      final first = await debugSharedTileProvider.fetchBytes(url);
+      expect(first, isNull);
+      expect(httpCalls, 1);
+
+      final second = await debugSharedTileProvider.fetchBytes(url);
+      expect(second, isNull);
+      expect(httpCalls, 2);
+
+      final cacheSubdir = Directory('${tmpDir.path}/map_tiles_v1');
+      if (await cacheSubdir.exists()) {
+        expect(await cacheSubdir.list().toList(), isEmpty);
+      }
+    } finally {
+      debugSharedTileProvider.resetForTesting();
+      if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+    }
+  });
 }
