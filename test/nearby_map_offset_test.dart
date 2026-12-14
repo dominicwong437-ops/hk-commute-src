@@ -425,4 +425,53 @@ void main() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
+
+  testWidgets('NearbyMapTab splits opposite-bearing roadside stops into 2 clusters', (tester) async {
+    final s0 = DbStop(idx: 0, stopId: 'R_N', nameZh: '測試大道', nameEn: 'Test Rd', lat: 22.30000, lng: 114.17000, mask: 1);
+    final s1 = DbStop(idx: 1, stopId: 'R_N_NEXT', nameZh: '北行下站', nameEn: 'N Next', lat: 22.30200, lng: 114.17000, mask: 1);
+    final s2 = DbStop(idx: 2, stopId: 'R_S', nameZh: '測試大道', nameEn: 'Test Rd', lat: 22.30000, lng: 114.17020, mask: 1);
+    final s3 = DbStop(idx: 3, stopId: 'R_S_NEXT', nameZh: '南行下站', nameEn: 'S Next', lat: 22.29800, lng: 114.17020, mask: 1);
+    final s4 = DbStop(idx: 4, stopId: 'R_N_PREV', nameZh: '北行前站', nameEn: 'N Prev', lat: 22.29800, lng: 114.17000, mask: 1);
+    final s5 = DbStop(idx: 5, stopId: 'R_S_PREV', nameZh: '南行前站', nameEn: 'S Prev', lat: 22.30200, lng: 114.17020, mask: 1);
+    TransitDatabase.instance.seedForTest(
+      stops: [s0, s1, s2, s3, s4, s5],
+      routes: [
+        DbRoute(
+          idx: 0, opCode: 0, mode: TransportMode.kmb, routeNo: '1', bound: 'O',
+          serviceType: '1', origZh: 'A', destZh: 'B', jtMin: 10,
+          stopIndices: [4, 0, 1], fares: const [], holidayFares: const [],
+          gtfsId: '', schedules: const [],
+        ),
+        DbRoute(
+          idx: 1, opCode: 0, mode: TransportMode.kmb, routeNo: '1', bound: 'I',
+          serviceType: '1', origZh: 'B', destZh: 'A', jtMin: 10,
+          stopIndices: [5, 2, 3], fares: const [], holidayFares: const [],
+          gtfsId: '', schedules: const [],
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 360,
+            height: 800,
+            child: NearbyMapTab(
+              initialCenter: const LatLng(22.30000, 114.17010),
+              userGpsLocation: null,
+              searchRadiusMeters: 100.0,
+              initialBottomTab: 0,
+              isVisible: true,
+              onRadiusChanged: (_) {},
+              onUserGpsUpdated: (_) {},
+              onPickPlaceForPlanner: (_, __) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('附近車站 (2)'), findsOneWidget);
+  });
 }

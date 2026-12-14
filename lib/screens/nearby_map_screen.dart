@@ -13,6 +13,7 @@ import '../services/hk_gov_api.dart';
 import '../services/location_service.dart';
 import '../services/map_marker_clusterer.dart';
 import '../services/route_label.dart';
+import '../services/stop_cluster_splitter.dart';
 import '../services/stop_merger.dart';
 import '../services/transit_database.dart';
 import '../theme/app_tokens.dart';
@@ -918,6 +919,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   List<(DbRoute, DbStop, double)> _memoNearbyRoutesRaw = const [];
   List<StopCluster> _memoAllClusters = const [];
   List<MapMarkerItem> _memoMapMarkers = const [];
+  final StopClusterSplitter _clusterSplitter = StopClusterSplitter();
 
   void _onCameraPositionChanged(MapCamera camera, bool hasGesture) {
     final newCenter = camera.center;
@@ -1124,9 +1126,12 @@ class _NearbyMapTabState extends State<NearbyMapTab>
         radius,
         enabledModes: _enabledModes,
       );
-      final allMerged = StopMerger.buildClusters(
-        found.nearbyStops,
-        maxClusters: null,
+      final allMerged = _clusterSplitter.split(
+        StopMerger.buildClusters(
+          found.nearbyStops,
+          maxClusters: null,
+        ),
+        db: db,
       );
 
       _memoKey = baseKey;
