@@ -251,15 +251,14 @@ void main() {
       final sC = _stop(2, 'SC', '三岔口', 22.29990, 114.16983); // SW
 
       // Next stops far along 0, 120, 240 deg
-      final nA = _stop(3, 'NA', 'NA', 22.30220, 114.17000);
+      final nA = _stop(3, 'NA', 'NA', 22.301998345573423, 114.17003392818647);
       final pA = _stop(4, 'PA', 'PA', 22.29820, 114.17000);
-      final nB = _stop(5, 'NB', 'NB', 22.29890, 114.17190);
+      final nB = _stop(5, 'NB', 'NB', 22.298973624284475, 114.17183634934861);
       final pB = _stop(6, 'PB', 'PB', 22.30090, 114.16844);
-      final nC = _stop(7, 'NC', 'NC', 22.29890, 114.16810);
+      final nC = _stop(7, 'NC', 'NC', 22.299027991541745, 114.16812971740806);
       final pC = _stop(8, 'PC', 'PC', 22.30090, 114.17156);
 
-      const cfg = StopClusterSplitConfig(dbearMinDeg: 115.0);
-      final outPass = StopClusterSplitter(config: cfg).splitWithData(
+      final outPass = StopClusterSplitter().splitWithData(
         [_cluster([sA, sB, sC])],
         stops: [sA, sB, sC, nA, pA, nB, pB, nC, pC],
         routes: [
@@ -272,7 +271,7 @@ void main() {
 
       // Now move sC close to sB (<10m) so one pair fails -> whole cluster kept
       final sCClose = _stop(2, 'SC', '三岔口', 22.29990, 114.17012);
-      final outFail = StopClusterSplitter(config: cfg).splitWithData(
+      final outFail = StopClusterSplitter().splitWithData(
         [_cluster([sA, sB, sCClose])],
         stops: [sA, sB, sCClose, nA, pA, nB, pB, nC, pC],
         routes: [
