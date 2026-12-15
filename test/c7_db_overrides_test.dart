@@ -20,6 +20,13 @@ void main() {
     for (final entry in aliases.entries) {
       expect(entry.key, isNot(equals(entry.value)));
       expect(entry.key.startsWith('stop-'), isFalse);
+      final keyIdx = db.stopIdToIdx[entry.key];
+      expect(keyIdx, isNotNull, reason: 'Missing alias key ${entry.key}');
+      expect(
+        db.hasRoutes(keyIdx!),
+        isFalse,
+        reason: 'Alias key ${entry.key} still has routes',
+      );
       final targetIdx = db.stopIdToIdx[entry.value];
       expect(targetIdx, isNotNull, reason: 'Missing alias target ${entry.value}');
       expect(
