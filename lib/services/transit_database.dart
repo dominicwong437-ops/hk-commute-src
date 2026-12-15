@@ -345,6 +345,10 @@ class TransitDatabase {
   }
 
   /// Find all real stops within [radiusMeters] of (lat, lng), sorted by distance
+  /// Whether stop [idx] is referenced by at least one route.
+  bool hasRoutes(int idx) =>
+      idx >= 0 && idx < stopToRoutes.length && stopToRoutes[idx].isNotEmpty;
+
   List<(int stopIdx, double distM)> findNearbyStops(
     double lat,
     double lng,
@@ -360,6 +364,7 @@ class TransitDatabase {
         final bucket = _spatialGrid[_cellKey(cx + dx, cy + dy)];
         if (bucket == null) continue;
         for (final idx in bucket) {
+          if (!hasRoutes(idx)) continue;
           final s = stops[idx];
           final d = distanceMeters(lat, lng, s.lat, s.lng);
           if (d <= radiusMeters) {

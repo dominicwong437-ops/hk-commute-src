@@ -356,16 +356,16 @@ class PlannerInputPersistence {
         place.dbStopIdx != null;
     final rawId = hasStopPrefix ? place.id.substring(5) : place.id;
 
-    // 1. Exact ID
-    final byId = db.getStopPlaceById(rawId);
-    if (byId != null) return _preserveTitle(byId, place);
-
-    // 2. Alias map (old ID -> new ID)
+    // 1. Alias map (old ID -> new ID, one hop only)
     final aliasedId = aliasMap[rawId];
     if (aliasedId != null) {
       final byAlias = db.getStopPlaceById(aliasedId);
       if (byAlias != null) return _preserveTitle(byAlias, place);
     }
+
+    // 2. Exact ID
+    final byId = db.getStopPlaceById(rawId);
+    if (byId != null) return _preserveTitle(byId, place);
 
     // 3. Same nameZh within 50 m (nearest wins), only for stop-backed places
     if (isStopBacked && place.nameZh.isNotEmpty) {
