@@ -184,7 +184,8 @@ void main() {
     ctrl2.dispose();
   });
 
-  test('Unresolvable saved stop is cleared instead of crashing', () async {
+  test('Unresolvable saved stop becomes landmark with coordinates kept',
+      () async {
     final db = TransitDatabase.instance;
     await db.ensureLoaded();
     const missingStop = TransitPlace(
@@ -199,7 +200,14 @@ void main() {
     );
     final resolved =
         PlannerInputPersistence.resolveAgainstDatabase(missingStop, db);
-    expect(resolved, isNull);
+    expect(resolved, isNotNull);
+    expect(resolved!.category, PlaceCategory.landmark);
+    expect(resolved.dbStopIdx, isNull);
+    expect(resolved.id, missingStop.id);
+    expect(resolved.nameZh, missingStop.nameZh);
+    expect(resolved.nameEn, missingStop.nameEn);
+    expect(resolved.lat, missingStop.lat);
+    expect(resolved.lng, missingStop.lng);
   });
 
   test('12 filter combinations (walking range + transport modes) round trip',

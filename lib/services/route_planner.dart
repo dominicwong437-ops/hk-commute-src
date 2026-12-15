@@ -1421,8 +1421,9 @@ class RoutePlanner {
         enabledModes.contains(TransportMode.starFerry);
 
     final destStopIds = <int>{};
-    if (dest.dbStopIdx != null) {
-      destStopIds.add(dest.dbStopIdx!);
+    final destIdx = dest.dbStopIdx;
+    if (destIdx != null && destIdx >= 0 && destIdx < db.stops.length) {
+      destStopIds.add(destIdx);
     } else {
       final nearby = db.findNearbyStops(dest.lat, dest.lng, radius);
       if (nearby.isNotEmpty) {
@@ -1596,12 +1597,23 @@ class RoutePlanner {
         enabledModes.contains(TransportMode.ferry) ||
         enabledModes.contains(TransportMode.starFerry);
 
+    final origIdx = (origin.dbStopIdx != null &&
+            origin.dbStopIdx! >= 0 &&
+            origin.dbStopIdx! < db.stops.length)
+        ? origin.dbStopIdx
+        : null;
+    final destIdx = (dest.dbStopIdx != null &&
+            dest.dbStopIdx! >= 0 &&
+            dest.dbStopIdx! < db.stops.length)
+        ? dest.dbStopIdx
+        : null;
+
     final origFerryFallback =
-        (origNearby.isEmpty && origin.dbStopIdx == null && ferryEnabled)
+        (origNearby.isEmpty && origIdx == null && ferryEnabled)
             ? _findWidenedFerryStops(db, origin, radius)
             : const <(int, double)>[];
     final destFerryFallback =
-        (destNearby.isEmpty && dest.dbStopIdx == null && ferryEnabled)
+        (destNearby.isEmpty && destIdx == null && ferryEnabled)
             ? _findWidenedFerryStops(db, dest, radius)
             : const <(int, double)>[];
 
@@ -1613,8 +1625,8 @@ class RoutePlanner {
       for (final e in destNearby) e.$1: e.$2,
       for (final e in destFerryFallback) e.$1: e.$2,
     };
-    if (origin.dbStopIdx != null) origDistMap[origin.dbStopIdx!] = 0.0;
-    if (dest.dbStopIdx != null) destDistMap[dest.dbStopIdx!] = 0.0;
+    if (origIdx != null) origDistMap[origIdx] = 0.0;
+    if (destIdx != null) destDistMap[destIdx] = 0.0;
 
     final candidates = <RouteOption>[];
     final seenSignatures = <String, RouteOption>{};
@@ -1784,14 +1796,14 @@ class RoutePlanner {
         ? _findNearbyMtrByExit(db, dest.lat, dest.lng, destMtrRadius).take(3).toList()
         : <(int, double, MtrExitInfo?)>[];
 
-    if (mtrOperating && origin.dbStopIdx != null && db.stops[origin.dbStopIdx!].isMtr) {
-      if (!origMtrs.any((e) => e.$1 == origin.dbStopIdx!)) {
-        origMtrs.insert(0, (origin.dbStopIdx!, 0.0, null));
+    if (mtrOperating && origIdx != null && db.stops[origIdx].isMtr) {
+      if (!origMtrs.any((e) => e.$1 == origIdx)) {
+        origMtrs.insert(0, (origIdx, 0.0, null));
       }
     }
-    if (mtrOperating && dest.dbStopIdx != null && db.stops[dest.dbStopIdx!].isMtr) {
-      if (!destMtrs.any((e) => e.$1 == dest.dbStopIdx!)) {
-        destMtrs.insert(0, (dest.dbStopIdx!, 0.0, null));
+    if (mtrOperating && destIdx != null && db.stops[destIdx].isMtr) {
+      if (!destMtrs.any((e) => e.$1 == destIdx)) {
+        destMtrs.insert(0, (destIdx, 0.0, null));
       }
     }
 

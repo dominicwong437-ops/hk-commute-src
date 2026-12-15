@@ -4,6 +4,7 @@ import '../controllers/planner_controller.dart';
 import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/planner_input_persistence.dart';
 import '../services/error_diagnostics_service.dart';
 import '../services/local_place_index.dart';
 import '../services/transit_database.dart';
@@ -91,16 +92,21 @@ class _TransitHomePageState extends State<TransitHomePage>
   }
 
   void _applyFavoritePlace(TransitPlace place) {
+    final resolved = PlannerInputPersistence.resolveAgainstDatabase(
+          place,
+          TransitDatabase.instance,
+        ) ??
+        place;
     if (_lastFocusedOrigin == true) {
-      _ctrl.setOrigin(place);
+      _ctrl.setOrigin(resolved);
     } else if (_lastFocusedOrigin == false) {
-      _ctrl.setDest(place);
+      _ctrl.setDest(resolved);
     } else if (_ctrl.origin == null) {
-      _ctrl.setOrigin(place);
+      _ctrl.setOrigin(resolved);
     } else if (_ctrl.dest == null) {
-      _ctrl.setDest(place);
+      _ctrl.setDest(resolved);
     } else {
-      _ctrl.setDest(place);
+      _ctrl.setDest(resolved);
     }
   }
 
@@ -792,8 +798,21 @@ class _TransitHomePageState extends State<TransitHomePage>
                           style: const TextStyle(fontSize: 13),
                         ),
                         onPressed: () {
-                          _ctrl.setOrigin(rec.origin);
-                          _ctrl.setDest(rec.dest);
+                          final db = TransitDatabase.instance;
+                          final resolvedOrig =
+                              PlannerInputPersistence.resolveAgainstDatabase(
+                                    rec.origin,
+                                    db,
+                                  ) ??
+                                  rec.origin;
+                          final resolvedDest =
+                              PlannerInputPersistence.resolveAgainstDatabase(
+                                    rec.dest,
+                                    db,
+                                  ) ??
+                                  rec.dest;
+                          _ctrl.setOrigin(resolvedOrig);
+                          _ctrl.setDest(resolvedDest);
                           _planRoutes();
                         },
                       ),

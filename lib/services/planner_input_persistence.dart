@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/transit_models.dart';
@@ -278,32 +279,134 @@ class PlannerInputPersistence {
     }
   }
 
-  /// Validates a restored [TransitPlace] against the loaded [TransitDatabase].
-  /// Returns `null` if a stop-backed place no longer resolves in the database.
+  static double _haversineMeters(
+    double lat1,
+    double lng1,
+    double lat2,
+    double lng2,
+  ) {
+    const r = 6371000.0;
+    final p1 = lat1 * math.pi / 180.0;
+    final p2 = lat2 * math.pi / 180.0;
+    final dp = (lat2 - lat1) * math.pi / 180.0;
+    final dl = (lng2 - lng1) * math.pi / 180.0;
+    final a = math.sin(dp / 2) * math.sin(dp / 2) +
+        math.cos(p1) * math.cos(p2) * math.sin(dl / 2) * math.sin(dl / 2);
+    return 2 * r * math.asin(math.sqrt(a));
+  }
+
+  static const Map<String, String> defaultStopIdAliases = {};
+
+  static TransitPlace _preserveTitle(
+    TransitPlace resolved,
+    TransitPlace original,
+  ) {
+    if (original.nameZh.isNotEmpty && original.nameZh != resolved.nameZh) {
+      return TransitPlace(
+        id: resolved.id,
+        nameZh: original.nameZh,
+        nameEn: resolved.nameEn,
+        lat: resolved.lat,
+        lng: resolved.lng,
+        category: resolved.category,
+        subtitle: resolved.subtitle,
+        dbStopIdx: resolved.dbStopIdx,
+        isGps: resolved.isGps,
+      );
+    }
+    return resolved;
+  }
+
+  /// Validates and resolves a persisted [TransitPlace] against [db].
+  /// Never uses the saved `dbStopIdx` to identify a stop.
   static TransitPlace? resolveAgainstDatabase(
     TransitPlace? place,
-    TransitDatabase db,
-  ) {
+    TransitDatabase db, {
+    Map<String, String> aliasMap = defaultStopIdAliases,
+  }) {
     if (place == null) return null;
     if (place.isGps) return null;
     if (!db.isLoaded) return place;
 
-    // Stop-backed places (station/stop) must still exist in the database.
-    if (place.category == PlaceCategory.mtr ||
+    final isStopCategoryOrId = place.category == PlaceCategory.mtr ||
         place.category == PlaceCategory.busStop ||
         place.category == PlaceCategory.minibusStop ||
-        place.dbStopIdx != null) {
-      final byId = db.getStopPlaceById(place.id);
-      if (byId != null) return byId;
-      final idx = place.dbStopIdx;
-      if (idx != null && idx >= 0 && idx < db.stops.length) {
-        final s = db.stops[idx];
+        place.id.startsWith('stop-');
+    if (!isStopCategoryOrId) {
+      if (place.dbStopIdx != null) {
+        return TransitPlace(
+          id: place.id,
+          nameZh: place.nameZh,
+          nameEn: place.nameEn,
+          lat: place.lat,
+          lng: place.lng,
+          category: place.category,
+          subtitle: place.subtitle,
+          dbStopIdx: null,
+          isGps: place.isGps,
+        );
+      }
+      return place;
+    }
+
+    final hasStopPrefix = place.id.startsWith('stop-');
+    final isStopBacked = place.category == PlaceCategory.mtr ||
+        place.category == PlaceCategory.busStop ||
+        place.category == PlaceCategory.minibusStop ||
+        place.dbStopIdx != null;
+    final rawId = hasStopPrefix ? place.id.substring(5) : place.id;
+
+    // 1. Exact ID
+    final byId = db.getStopPlaceById(rawId);
+    if (byId != null) return _preserveTitle(byId, place);
+
+    // 2. Alias map (old ID -> new ID)
+    final aliasedId = aliasMap[rawId];
+    if (aliasedId != null) {
+      final byAlias = db.getStopPlaceById(aliasedId);
+      if (byAlias != null) return _preserveTitle(byAlias, place);
+    }
+
+    // 3. Same nameZh within 50 m (nearest wins), only for stop-backed places
+    if (isStopBacked && place.nameZh.isNotEmpty) {
+      DbStop? nearest;
+      double nearestDist = 50.000001;
+      for (final s in db.stops) {
         if (s.nameZh == place.nameZh) {
-          return TransitPlace.fromDbStop(s);
+          final d = _haversineMeters(
+            place.lat,
+            place.lng,
+            s.lat,
+            s.lng,
+          );
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearest = s;
+          }
         }
       }
-      return null;
+      if (nearest != null) {
+        return _preserveTitle(
+          TransitPlace.fromDbStop(
+            nearest,
+            routePreview: db.routePreviewForStop(nearest.idx),
+          ),
+          place,
+        );
+      }
     }
-    return place;
+
+    // 4. Unresolved: keep saved name and coordinates as non-stop landmark
+    return TransitPlace(
+      id: place.id,
+      nameZh: place.nameZh,
+      nameEn: place.nameEn,
+      lat: place.lat,
+      lng: place.lng,
+      category: PlaceCategory.landmark,
+      subtitle: place.subtitle,
+      dbStopIdx: null,
+      isGps: place.isGps,
+    );
   }
 }
