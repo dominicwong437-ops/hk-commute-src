@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""C-7 deterministic DB override stage (idempotent, append-only stop indices)."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import gzip
+import json
+from pathlib import Path
+from typing import Any
+
+OVERRIDES_DIR = Path(__file__).resolve().parent / 'overrides'
+LRT_CSV_PATH = OVERRIDES_DIR / 'lrt_coords_c7.csv'
+CONFIG_JSON_PATH = OVERRIDES_DIR / 'c7_overrides.json'
+
+
+def _load_lrt_csv(path: Path = LRT_CSV_PATH) -> dict[str, tuple[float, float]]:
+    out: dict[str, tuple[float, float]] = {}
+    with path.open('r', encoding='utf-8', newline='') as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            out[str(row['stopId'])] = (round(float(row['lat']), 6), round(float(row['lng']), 6))
+    return out
+
+
+def _load_config(path: Path = CONFIG_JSON_PATH) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def write_deterministic_bin(data: dict[str, Any], out_path: Path) -> bytes:
+    raw = json.dumps(
+        data,
+        sort_keys=True,
+        separators=(',', ':'),
+        ensure_ascii=False,
+    ).encode('utf-8')
+    compressed = gzip.compress(raw, compresslevel=9, mtime=0)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(compressed)
+    return compressed
+
+
+def apply_overrides(
+    db_dict: dict[str, Any],
+    *,
+    lrt_csv_path: Path = LRT_CSV_PATH,
+    config_path: Path = CONFIG_JSON_PATH,
+    report: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Apply C-7 overrides in-place/deterministically and return db_dict."""
+    stops = db_dict.get('stops') or []
+    routes = db_dict.get('routes') or []
+    id_to_idx = {str(s[0]): i for i, s in enumerate(stops)}
+
+    lrt_coords = _load_lrt_csv(lrt_csv_path)
+    cfg = _load_config(config_path)
+
+    stats: dict[str, Any] = {
+        'lrt_coords_changed': 0,
+        'nlb_152_changed': 0,
+        'nlb_pairs_merged': 0,
+        'nlb_routes_repointed': 0,
+        'kmb_name_changed': 0,
+        'lwb_routes_changed': 0,
+        'mtrbus_ws_changed': 0,
+        'gmb_ws_changed': 0,
+        'tram_typo_changed': 0,
+        'ferry_routes_repointed': 0,
+        'orphans_verified': [],
+    }
+
+    # 1. LRT coordinates (all 80 stops, mask & 32)
+    lrt_db_ids = {str(s[0]) for s in stops if int(s[5]) & 32}
+    if set(lrt_coords.keys()) != lrt_db_ids:
+        raise ValueError(
+            f'LRT CSV mismatch: csv={len(lrt_coords)} db={len(lrt_db_ids)} '
+            f'diff={set(lrt_coords.keys()) ^ lrt_db_ids}'
+        )
+    for sid, (nlat, nlng) in lrt_coords.items():
+        s = stops[id_to_idx[sid]]
+        if (float(s[3]), float(s[4])) != (nlat, nlng):
+            s[3], s[4] = nlat, nlng
+            stats['lrt_coords_changed'] += 1
+
+    # 2. NLB 152 (深圳灣口岸) coordinates
+    for sid, coords in cfg['nlb_152_coords'].items():
+        if sid not in id_to_idx:
+            raise ValueError(f'Missing NLB 152 stop {sid!r}')
+        s = stops[id_to_idx[sid]]
+        if not (int(s[5]) & 128) or s[1] != '深圳灣口岸':
+            raise ValueError(f'Unexpected NLB 152 stop row: {s!r}')
+        nlat, nlng = float(coords[0]), float(coords[1])
+        if (float(s[3]), float(s[4])) != (nlat, nlng):
+            s[3], s[4] = nlat, nlng
+            stats['nlb_152_changed'] += 1
+
+    # 3. NLB 332 pairs merge: bare n -> NLB_n
+    nlb_merge_idx: dict[int, int] = {}
+    for i, s in enumerate(stops):
+        sid = str(s[0])
+        if (int(s[5]) & 128) and not sid.startswith('NLB_') and f'NLB_{sid}' in id_to_idx:
+            target_idx = id_to_idx[f'NLB_{sid}']
+            target = stops[target_idx]
+            if s[1] != target[1] or abs(float(s[3]) - float(target[3])) > 1e-6 or abs(float(s[4]) - float(target[4])) > 1e-6:
+                raise ValueError(f'NLB pair mismatch for {sid}: {s!r} vs {target!r}')
+            nlb_merge_idx[i] = target_idx
+    if len(nlb_merge_idx) != 332:
+        raise ValueError(f'Expected 332 NLB pairs, found {len(nlb_merge_idx)}')
+    stats['nlb_pairs_merged'] = len(nlb_merge_idx)
+
+    # 4. KMB North District Sports Ground English name
+    for sid, spec in cfg['kmb_name_en'].items():
+        if sid not in id_to_idx:
+            raise ValueError(f'Missing KMB stop {sid!r}')
+        s = stops[id_to_idx[sid]]
+        if s[2] not in (spec['old'], spec['new']):
+            raise ValueError(f'KMB {sid} unexpected nameEn={s[2]!r}')
+        if s[2] == spec['old']:
+            s[2] = spec['new']
+            stats['kmb_name_changed'] += 1
+
+    # 5. R33 and R42 opCode 0 -> 3
+    lwb_routes = set(cfg['lwb_routes'])
+    for r in routes:
+        if r[1] in lwb_routes:
+            if int(r[0]) not in (0, 3):
+                raise ValueError(f'Route {r[1]} unexpected opCode={r[0]!r}')
+            if int(r[0]) == 0:
+                r[0] = 3
+                stats['lwb_routes_changed'] += 1
+
+    # 6. MTRBUS (mask & 64) 20 known stops whitespace/TAB strip
+    mtrbus_ids = set(cfg['mtrbus_ws_ids'])
+    for sid in mtrbus_ids:
+        if sid not in id_to_idx:
+            raise ValueError(f'Missing MTRBUS stop {sid!r}')
+        s = stops[id_to_idx[sid]]
+        if not (int(s[5]) & 64):
+            raise ValueError(f'MTRBUS {sid} unexpected mask={s[5]!r}')
+        nz, ne = str(s[1]).strip(' \t\r\n'), str(s[2]).strip(' \t\r\n')
+        if (nz, ne) != (s[1], s[2]):
+            s[1], s[2] = nz, ne
+            stats['mtrbus_ws_changed'] += 1
+
+    # 7. GMB (mask & 16) whitespace/TAB strip
+    for s in stops:
+        if int(s[5]) & 16:
+            nz, ne = str(s[1]).strip(' \t\r\n'), str(s[2]).strip(' \t\r\n')
+            if (nz, ne) != (s[1], s[2]):
+                s[1], s[2] = nz, ne
+                stats['gmb_ws_changed'] += 1
+
+    # 8. TRAM_99104 typo
+    for sid, spec in cfg['tram_name_en'].items():
+        if sid not in id_to_idx:
+            raise ValueError(f'Missing TRAM stop {sid!r}')
+        s = stops[id_to_idx[sid]]
+        if not (int(s[5]) & 1024):
+            raise ValueError(f'TRAM {sid} unexpected mask={s[5]!r}')
+        if s[2] not in (spec['old'], spec['new']):
+            raise ValueError(f'TRAM {sid} unexpected nameEn={s[2]!r}')
+        if s[2] == spec['old']:
+            s[2] = spec['new']
+            stats['tram_typo_changed'] += 1
+
+    # 9. FERRY merges: 101101/101107/101109 -> FERRY_*
+    ferry_merge_idx: dict[int, int] = {}
+    for old_id, new_id in cfg['ferry_merges'].items():
+        if old_id not in id_to_idx or new_id not in id_to_idx:
+            raise ValueError(f'Missing ferry merge pair {old_id!r} -> {new_id!r}')
+        src_idx = id_to_idx[old_id]
+        dst_idx = id_to_idx[new_id]
+        src, dst = stops[src_idx], stops[dst_idx]
+        if not (int(src[5]) & 512) or not (int(dst[5]) & 512):
+            raise ValueError(f'Ferry merge mask invalid: {src!r} -> {dst!r}')
+        if src[1] != dst[1] or abs(float(src[3]) - float(dst[3])) > 1e-6 or abs(float(src[4]) - float(dst[4])) > 1e-6:
+            raise ValueError(f'Ferry merge mismatch: {src!r} vs {dst!r}')
+        ferry_merge_idx[src_idx] = dst_idx
+
+    # Re-point route stop indices for NLB & Ferry merges
+    for r in routes:
+        changed_nlb = False
+        changed_ferry = False
+        new_indices: list[int] = []
+        for idx in r[7]:
+            if idx in nlb_merge_idx:
+                new_indices.append(nlb_merge_idx[idx])
+                changed_nlb = True
+            elif idx in ferry_merge_idx:
+                new_indices.append(ferry_merge_idx[idx])
+                changed_ferry = True
+            else:
+                new_indices.append(idx)
+        if changed_nlb or changed_ferry:
+            r[7] = new_indices
+        if changed_nlb:
+            stats['nlb_routes_repointed'] += 1
+        if changed_ferry:
+            stats['ferry_routes_repointed'] += 1
+
+    # 10. Verify untouched orphans have 0 routes
+    referenced = {idx for r in routes for idx in r[7]}
+    for oid in cfg['orphans']:
+        if oid not in id_to_idx:
+            raise ValueError(f'Missing orphan stop {oid!r}')
+        oidx = id_to_idx[oid]
+        if oidx in referenced:
+            raise ValueError(f'Orphan stop {oid!r} unexpectedly has routes')
+        stats['orphans_verified'].append({'stopId': oid, 'idx': oidx, 'mask': stops[oidx][5]})
+
+    if report is not None:
+        report.update(stats)
+    return db_dict
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description='Apply C-7 overrides to hk_transit_db.bin')
+    parser.add_argument('input_bin', type=Path, help='Input gzipped JSON DB (.bin)')
+    parser.add_argument('output_bin', type=Path, help='Output gzipped JSON DB (.bin)')
+    args = parser.parse_args()
+
+    db = json.loads(gzip.decompress(args.input_bin.read_bytes()).decode('utf-8'))
+    report: dict[str, Any] = {}
+    apply_overrides(db, report=report)
+    write_deterministic_bin(db, args.output_bin)
+    print(json.dumps(report, ensure_ascii=False))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

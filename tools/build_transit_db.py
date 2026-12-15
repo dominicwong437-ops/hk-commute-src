@@ -27,10 +27,15 @@ try:
 except ImportError:
     from tools.apply_fare_fixes import FARE_UPDATES
 
+try:
+    from db_overrides_c7 import apply_overrides as apply_c7_overrides
+except ImportError:
+    from tools.db_overrides_c7 import apply_overrides as apply_c7_overrides
+
 HKBUS_URL = 'https://hkbus.github.io/hk-bus-crawling/routeFareList.min.json'
 
 # Known LWB route prefixes/exact numbers when hkbus lists co=['kmb']
-LWB_EXACT = frozenset({'R8', 'S1', 'S64', 'S64C', 'S64P', 'S64X', 'S65', 'X33', 'X36', 'X40', 'X43', 'X47'})
+LWB_EXACT = frozenset({'R8', 'R33', 'R42', 'S1', 'S64', 'S64C', 'S64P', 'S64X', 'S65', 'X33', 'X36', 'X40', 'X43', 'X47'})
 
 OP_STOP_MASK = {
     0: 1,     # kmb
@@ -1251,6 +1256,8 @@ def build_db(
         'kmbBbi': remapped_bbi,
         'holidays': base.get('holidays', []),
     }
+    if len(base_stops) >= 10000:
+        apply_c7_overrides(out)
     verify_prefix_identity(base, out)
 
     disallowed_zero_fares = find_disallowed_zero_fare_routes(

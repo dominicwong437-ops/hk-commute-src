@@ -344,11 +344,11 @@ class TransitDatabase {
     return HkGeoUtils.haversineMeters(lat1, lng1, lat2, lng2);
   }
 
-  /// Find all real stops within [radiusMeters] of (lat, lng), sorted by distance
   /// Whether stop [idx] is referenced by at least one route.
   bool hasRoutes(int idx) =>
       idx >= 0 && idx < stopToRoutes.length && stopToRoutes[idx].isNotEmpty;
 
+  /// Find all real stops within [radiusMeters] of (lat, lng), sorted by distance
   List<(int stopIdx, double distM)> findNearbyStops(
     double lat,
     double lng,

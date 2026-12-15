@@ -1,0 +1,31 @@
+{
+  "nlb_152_coords": {
+    "NLB_152": [22.501407, 113.945805],
+    "152": [22.501407, 113.945805]
+  },
+  "kmb_name_en": {
+    "A7C1A969F48B62C0": {
+      "old": "NORTH DISTRICT SPORT GROUND",
+      "new": "NORTH DISTRICT SPORTS GROUND"
+    }
+  },
+  "tram_name_en": {
+    "TRAM_99104": {
+      "old": "Holy Cross Patht (West bound)",
+      "new": "Holy Cross Path (West bound)"
+    }
+  },
+  "mtrbus_ws_ids": [
+    "506-U075", "K51-D250", "K52P-D250", "K53S-U010", "K53S-U040",
+    "K66-D190", "K66-D210", "K68-U100", "K68-D070", "K68-D090",
+    "K68-D120", "K73-U100", "K73-U120", "K75A-D090", "K75P-D050",
+    "K75S-D030", "K75S-U011", "K75S-U010", "K75S-U020", "K76S-D010"
+  ],
+  "ferry_merges": {
+    "101101": "FERRY_101101",
+    "101107": "FERRY_101107",
+    "101109": "FERRY_101109"
+  },
+  "lwb_routes": ["R33", "R42"],
+  "orphans": ["AC1E2BBDC663717F", "727AA8B21AB74300"]
+}
