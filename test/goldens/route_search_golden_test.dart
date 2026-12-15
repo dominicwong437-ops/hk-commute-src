@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/route_search_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
 import 'package:hk_transit_app/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'golden_fonts.dart';
@@ -20,6 +21,12 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await AppPrefs.instance.ensureLoaded();
+    // Pin HK clock to 23:30 (isLate window) so KMB 235 headway banner matches the master golden deterministically.
+    TransitDatabase.clockOverrideForTesting = () => DateTime.utc(2026, 12, 14, 23, 30);
+  });
+
+  tearDown(() {
+    TransitDatabase.clockOverrideForTesting = null;
   });
 
   testWidgets('RouteSearchTab golden (390x1100, light, KMB 235)', (tester) async {
