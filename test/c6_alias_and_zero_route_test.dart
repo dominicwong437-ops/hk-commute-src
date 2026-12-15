@@ -160,8 +160,16 @@ void main() {
   });
 
   test('C-6b (4b): every MTR, ferry (256/512) and tram (1024) stop has routes', () {
+    const aliases = PlannerInputPersistence.defaultStopIdAliases;
     for (final s in db.stops) {
       if ((s.mask & (4 | 256 | 512 | 1024)) != 0) {
+        if ((s.mask & (256 | 512)) != 0 && aliases.containsKey(s.stopId)) {
+          final targetId = aliases[s.stopId]!;
+          final targetIdx = db.stopIdToIdx[targetId];
+          expect(targetIdx, isNotNull, reason: 'Missing alias target $targetId for ${s.stopId}');
+          expect(db.hasRoutes(targetIdx!), isTrue, reason: 'Alias target $targetId has 0 routes');
+          continue;
+        }
         expect(
           db.hasRoutes(s.idx),
           isTrue,
