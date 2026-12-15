@@ -763,7 +763,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
 
           const SizedBox(height: 8),
 
-          // Three equal-width dropdown pills (time · passenger · payment)
+          // Two equal-width dropdown pills (time · passenger)
           Row(
             children: [
               Expanded(
