@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/transit_models.dart';
@@ -33,6 +34,50 @@ class HkGovApi {
   /// Session cache of resolved paired stop:
   /// key: "$route|$primaryStopId|$bound" -> (pairedStopId, pairedDir)
   static final Map<String, (String stopId, String dir)?> _jointPairCache = {};
+  static Map<String, (String stopId, String dir)>? _ctbJointStopMap;
+  static Future<Map<String, (String stopId, String dir)>>?
+      _ctbJointStopMapFuture;
+
+  static Future<Map<String, (String stopId, String dir)>>
+      ensureCtbJointStopMapLoaded() {
+    final cached = _ctbJointStopMap;
+    if (cached != null) return Future.value(cached);
+    return _ctbJointStopMapFuture ??= _loadCtbJointStopMap();
+  }
+
+  static Future<void> reloadCtbJointStopMapForTesting() {
+    _ctbJointStopMap = null;
+    _ctbJointStopMapFuture = null;
+    return ensureCtbJointStopMapLoaded();
+  }
+
+  static Future<Map<String, (String stopId, String dir)>>
+      _loadCtbJointStopMap() async {
+    try {
+      final raw = await rootBundle.loadString('assets/ctb_joint_stop_map.json');
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final rawMap = decoded['map'];
+        if (rawMap is Map<String, dynamic>) {
+          final parsed = <String, (String, String)>{};
+          rawMap.forEach((k, v) {
+            if (v is List && v.length >= 2) {
+              final sid = v[0]?.toString() ?? '';
+              final dir = v[1]?.toString() ?? '';
+              if (sid.isNotEmpty && (dir == 'O' || dir == 'I')) {
+                parsed[k] = (sid, dir);
+              }
+            }
+          });
+          _ctbJointStopMap = parsed;
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    const empty = <String, (String, String)>{};
+    _ctbJointStopMap = empty;
+    return empty;
+  }
 
   static Duration get _etaTtl => AppPrefs.instance.ecoDataSaver
       ? const Duration(seconds: 60)
@@ -840,7 +885,11 @@ class HkGovApi {
     // Joint KMB + CTB cross-harbour route: fetch BOTH operators and merge chronologically!
     if (leg.mode == TransportMode.kmbCtb && leg.stopId != null) {
       final isKmbPrimary = leg.stopId!.length == 16;
-      final paired = await _resolvePairedJointStop(
+      (String stopId, String dir)? paired;
+      if (isKmbPrimary) {
+        paired = _ctbJointStopMap?['${leg.routeNo}|${leg.bound ?? ''}|${leg.stopId!}'];
+      }
+      paired ??= await _resolvePairedJointStop(
         route: leg.routeNo,
         primaryStopId: leg.stopId!,
         primaryIsKmb: isKmbPrimary,

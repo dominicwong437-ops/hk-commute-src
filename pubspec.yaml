@@ -78,6 +78,7 @@ flutter:
     - assets/elderly_concession_exclusions.json
     - assets/stop_merge_overrides.json
     - assets/post_boarding_merge_overrides.json
+    - assets/ctb_joint_stop_map.json
     - assets/mtr_first_last_train.json
     - assets/route_geometries.bin
     - assets/hk_island_polygon.json

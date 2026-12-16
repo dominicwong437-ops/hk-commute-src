@@ -9,6 +9,7 @@ import 'bbi_rule_engine.dart';
 import 'fare_calculator.dart';
 import 'hk_geo_utils.dart';
 import 'hot_update_service.dart';
+import 'hk_gov_api.dart';
 import 'remote_data_service.dart';
 import 'stop_merger.dart';
 import 'zone_service.dart';
@@ -189,6 +190,7 @@ class TransitDatabase {
   }
 
   Future<void> _doLoad() async {
+    await HkGovApi.ensureCtbJointStopMapLoaded();
     try {
       final rawOverrides = await rootBundle
           .loadString('assets/post_boarding_merge_overrides.json');
