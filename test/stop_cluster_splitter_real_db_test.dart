@@ -20,9 +20,9 @@ void main() {
     final splitter = StopClusterSplitter();
     final afterR8 = splitter.split(merged, db: db);
 
-    // v14 LRT coords (LR001/LR1, LR580, LR360) shifted StopMerger count +1.
-    expect(merged.length, 10212, reason: 'Today StopMerger cluster count');
-    expect(afterR8.length, 10959, reason: 'R8 total marker count');
+    // v15 GMB 503/503K stops (20023890, 20023891) added +1 StopMerger cluster.
+    expect(merged.length, 10213, reason: 'Today StopMerger cluster count');
+    expect(afterR8.length, 10960, reason: 'R8 total marker count');
     expect(afterR8.length - merged.length, 747, reason: 'R8 split count');
 
     final todayMap = <int, int>{};
