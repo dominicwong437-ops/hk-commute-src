@@ -250,6 +250,31 @@ def apply_overrides(
             f'Unexpected 2001326 pos 2/6 indices: pos2={r_23k[7][1]} pos6={r_23k[7][5]}'
         )
 
+    # 12. GMB NT 23K (2001359): append afternoon additional service route
+    sids_2001359 = (
+        '20001212', '20008225', '20008221', '20008222', '20001193',
+        '20006554', '20008217', '20008216', '20008226', '20001212',
+    )
+    for sid_req in sids_2001359:
+        if sid_req not in id_to_idx:
+            raise ValueError(f'Missing required stop {sid_req!r} for 2001359 override')
+    stop_indices_2001359 = [id_to_idx[sid] for sid in sids_2001359]
+    row_2001359 = [
+        4, '23K', 'O', '3', '新屋家', '大埔墟', 13,
+        stop_indices_2001359, [5.7], '2001359', [[126, 960, 1200, 15]],
+    ]
+    matches_2001359 = [
+        r for r in routes
+        if r[0] == 4 and r[1] == '23K' and r[9] == '2001359'
+    ]
+    if not matches_2001359:
+        routes.append(row_2001359)
+        stats['gmb_23k_2001359_added'] = 1
+    elif len(matches_2001359) == 1 and matches_2001359[0] == row_2001359:
+        stats['gmb_23k_2001359_added'] = 0
+    else:
+        raise ValueError(f'Unexpected existing 2001359 route(s): {matches_2001359!r}')
+
     if report is not None:
         report.update(stats)
     return db_dict

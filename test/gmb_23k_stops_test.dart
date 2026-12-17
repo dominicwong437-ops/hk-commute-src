@@ -52,4 +52,34 @@ void main() {
       '20008215',
     ]));
   });
+
+  test('GMB 23K has 3 rows and 2001359 (O, st 3) has expected stops, fare, jtMin, schedule', () {
+    final db = TransitDatabase.instance;
+    final rows23k = db.routes
+        .where((r) => r.mode == TransportMode.gmb && r.routeNo == '23K')
+        .toList();
+    expect(rows23k.length, equals(3));
+
+    final route = rows23k.firstWhere(
+      (r) => r.bound == 'O' && r.serviceType == '3' && r.gtfsId == '2001359',
+    );
+    final stopIds = route.stopIndices.map((i) => db.stops[i].stopId).toList();
+    expect(stopIds, equals([
+      '20001212',
+      '20008225',
+      '20008221',
+      '20008222',
+      '20001193',
+      '20006554',
+      '20008217',
+      '20008216',
+      '20008226',
+      '20001212',
+    ]));
+    expect(route.fares, equals([5.7]));
+    expect(route.jtMin, equals(13));
+    expect(route.schedules, equals([
+      [126, 960, 1200, 15],
+    ]));
+  });
 }
