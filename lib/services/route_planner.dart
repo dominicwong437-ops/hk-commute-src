@@ -380,6 +380,18 @@ class RoutePlanner {
     return !MtrGuideData.surfaceOrElevatedStations.contains(stationCode);
   }
 
+  /// Returns true unless [dest] IS the alighting [alightStop] (by stable stopId,
+  /// or coincident coordinates when [dest.id] is empty).
+  static bool _shouldAddEgressWalkLeg(DbStop alightStop, TransitPlace dest) {
+    if (dest.id.isNotEmpty && dest.id == alightStop.stopId) return false;
+    if (dest.id.isEmpty &&
+        (dest.lat - alightStop.lat).abs() < 1e-6 &&
+        (dest.lng - alightStop.lng).abs() < 1e-6) {
+      return false;
+    }
+    return true;
+  }
+
   /// Checks whether two MTR stations share a direct single-line MTR ride without in-station transfer.
   static bool _sharesDirectMtrLine(
     TransitDatabase db,
@@ -2073,7 +2085,7 @@ class RoutePlanner {
         boardStopSeq: bestI + 1,
       ));
 
-      if (dDest > 45) {
+      if (_shouldAddEgressWalkLeg(sTo, dest)) {
         legs.add(_makeRealisticWalkLeg(
           fromName: sTo.nameZh,
           toName: dest.nameZh,
@@ -2860,7 +2872,7 @@ class RoutePlanner {
                 usesHolidayFare: r.usesHolidayFareAt(depTime, db.holidays),
                 boardStopSeq: bestBoardPos + 1,
               ));
-              if (alightWalk > 45) {
+              if (_shouldAddEgressWalkLeg(sAlight, dest)) {
                 legs.add(_makeRealisticWalkLeg(
                   fromName: sAlight.nameZh,
                   toName: dest.nameZh,
@@ -3300,7 +3312,7 @@ class RoutePlanner {
               usesHolidayFare: r2.usesHolidayFareAt(depTime, db.holidays),
               boardStopSeq: m.$2 + 1,
             ));
-            if (walk2 > 45) {
+            if (_shouldAddEgressWalkLeg(sTo2, dest)) {
               legs.add(_makeRealisticWalkLeg(
                 fromName: sTo2.nameZh,
                 toName: dest.nameZh,
