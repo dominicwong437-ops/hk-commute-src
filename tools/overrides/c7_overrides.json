@@ -15,6 +15,14 @@
       "new": "Holy Cross Path (West bound)"
     }
   },
+  "ctb_name": {
+    "002595": {
+      "old_zh": "麗閣邨, 東京街",
+      "old_en": "Lai Kok Estate, Tonkin Street",
+      "new_zh": "麗翠苑, 東京街",
+      "new_en": "Lai Tsui Court, Tonkin Street"
+    }
+  },
   "mtrbus_ws_ids": [
     "506-U075", "K51-D250", "K52P-D250", "K53S-U010", "K53S-U040",
     "K66-D190", "K66-D210", "K68-U100", "K68-D070", "K68-D090",

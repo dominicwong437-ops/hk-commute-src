@@ -66,6 +66,7 @@ def apply_overrides(
         'mtrbus_ws_changed': 0,
         'gmb_ws_changed': 0,
         'tram_typo_changed': 0,
+        'ctb_name_changed': 0,
         'ferry_routes_repointed': 0,
         'orphans_verified': [],
     }
@@ -347,6 +348,22 @@ def apply_overrides(
             stats['gmb_fares_d26_locks_restored'] += 1
         elif r[8] != db_fares:
             raise ValueError(f'Unexpected fares for D2-6a lock {(op_code, gtfs_id, bound, st, stop_count)}: {r[8]!r}')
+
+    # 14. CTB stop name overrides (zh + en)
+    for sid, spec in cfg.get('ctb_name', {}).items():
+        if sid not in id_to_idx:
+            raise ValueError(f'Missing CTB stop {sid!r}')
+        s = stops[id_to_idx[sid]]
+        if not (int(s[5]) & 2):
+            raise ValueError(f'CTB {sid} unexpected mask={s[5]!r}')
+        old_pair = (spec['old_zh'], spec['old_en'])
+        new_pair = (spec['new_zh'], spec['new_en'])
+        cur_pair = (s[1], s[2])
+        if cur_pair == old_pair:
+            s[1], s[2] = new_pair
+            stats['ctb_name_changed'] += 1
+        elif cur_pair != new_pair:
+            raise ValueError(f'CTB {sid} unexpected name pair={cur_pair!r}')
 
     if report is not None:
         report.update(stats)
