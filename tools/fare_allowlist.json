@@ -1,5 +1,6 @@
 {
   "allowlist": [
+    {"routeId": "2004761", "bound": "O", "reason": "GMB 808P: TD fullFare is not direction-specific (8.7 both ways); Hang On to PWH fare is 6.6, manually verified 2026-12-17"},
     {"routeId": "7000004", "bound": "I", "reason": "Ferry: app stores ordinary weekday fare ($21.6), official lists fast/weekend/max fare ($27.0)"},
     {"routeId": "7000004", "bound": "O", "reason": "Ferry: app stores ordinary weekday fare ($21.6), official lists fast/weekend/max fare ($27.0)"},
     {"routeId": "7000014", "bound": "I", "reason": "Ferry: app stores ordinary weekday fare ($20.0), official lists weekend/holiday fare ($30.0)"},
