@@ -209,6 +209,47 @@ def apply_overrides(
             raise ValueError(f'Orphan stop {oid!r} unexpectedly has routes')
         stats['orphans_verified'].append({'stopId': oid, 'idx': oidx, 'mask': stops[oidx][5]})
 
+    # 11. GMB NT 23K (2001326): append stop 20008227 and fix pos 2 & 6
+    s_20008227 = ['20008227', '碗窰路, 碗窰', 'Wun Yiu Road, Wun Yiu', 22.43451, 114.16373, 16]
+    if '20008227' not in id_to_idx:
+        id_to_idx['20008227'] = len(stops)
+        stops.append(s_20008227)
+        stats['gmb_23k_stop_added'] = 1
+    else:
+        existing = stops[id_to_idx['20008227']]
+        if existing != s_20008227:
+            raise ValueError(f'Unexpected 20008227 stop row: {existing!r}')
+        stats['gmb_23k_stop_added'] = 0
+
+    for sid_req in ('20008225', '20006554', '20006559', '20008227'):
+        if sid_req not in id_to_idx:
+            raise ValueError(f'Missing required stop {sid_req!r} for 23K override')
+
+    idx_8225 = id_to_idx['20008225']
+    idx_8227 = id_to_idx['20008227']
+    idx_6554 = id_to_idx['20006554']
+    idx_6559 = id_to_idx['20006559']
+
+    matches_23k = [
+        r for r in routes
+        if r[0] == 4 and r[1] == '23K' and r[2] == 'O' and r[3] == '1' and r[9] == '2001326'
+    ]
+    if len(matches_23k) != 1:
+        raise ValueError(f'Expected 1 GMB 23K 2001326 route, found {len(matches_23k)}')
+    r_23k = matches_23k[0]
+    if len(r_23k[7]) != 10:
+        raise ValueError(f'Expected 10 stops for 2001326, found {len(r_23k[7])}')
+    if r_23k[7][1] == idx_8225 and r_23k[7][5] == idx_6554:
+        r_23k[7][1] = idx_8227
+        r_23k[7][5] = idx_6559
+        stats['gmb_23k_route_updated'] = 1
+    elif r_23k[7][1] == idx_8227 and r_23k[7][5] == idx_6559:
+        stats['gmb_23k_route_updated'] = 0
+    else:
+        raise ValueError(
+            f'Unexpected 2001326 pos 2/6 indices: pos2={r_23k[7][1]} pos6={r_23k[7][5]}'
+        )
+
     if report is not None:
         report.update(stats)
     return db_dict
