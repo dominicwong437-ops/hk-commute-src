@@ -275,6 +275,79 @@ def apply_overrides(
     else:
         raise ValueError(f'Unexpected existing 2001359 route(s): {matches_2001359!r}')
 
+    # 13. GMB D2-6a fare overrides (18 target rows + 5 lock rows)
+    def _expand_fares(spec: str) -> list[float]:
+        out: list[float] = []
+        for part in spec.split():
+            val_s, cnt_s = part.split('x')
+            out.extend([float(val_s)] * int(cnt_s))
+        return out
+
+    d26_targets = (
+        (4, '2003045', 'I', '1', 21, '9.2x1 6.6x12 5.3x5 2.7x3', '9.9x1 7.1x12 5.7x5 2.9x3'),
+        (4, '2003045', 'O', '1', 31, '9.2x7 6.6x24', '9.9x7 7.1x24'),
+        (4, '2000997', 'O', '2', 28, '9.2x4 6.6x24', '9.9x4 7.1x24'),
+        (4, '2000997', 'I', '3', 19, '9.2x1 6.6x13 5.3x3 2.7x2', '9.9x1 7.1x13 5.7x3 2.9x2'),
+        (4, '2001004', 'O', '2', 21, '9.2x1 6.6x12 5.3x5 2.7x3', '9.9x1 7.1x12 5.7x5 2.9x3'),
+        (4, '2000999', 'O', '2', 28, '9.2x4 6.6x24', '9.9x4 7.1x24'),
+        (4, '2000999', 'I', '3', 18, '9.2x1 6.6x12 5.3x3 2.7x2', '9.9x1 7.1x12 5.7x3 2.9x2'),
+        (4, '2003050', 'O', '3', 31, '9.2x7 6.6x24', '9.9x7 7.1x24'),
+        (4, '2003048', 'O', '2', 10, '9.2x4 6.6x6', '9.9x4 7.1x6'),
+        (4, '2003048', 'I', '3', 14, '9.2x2 6.6x5 5.3x4 2.7x3', '9.9x2 7.1x5 5.7x4 2.9x3'),
+        (4, '2003042', 'O', '1', 27, '7.1x10 5.3x3 7.1x6 5.3x8', '7.8x10 5.7x3 7.8x6 5.7x8'),
+        (4, '2003043', 'O', '2', 9, '7.1x2 5.3x7', '7.8x2 5.7x7'),
+        (4, '2003043', 'I', '3', 12, '7.1x6 5.3x6', '7.8x6 5.7x6'),
+        (4, '2001689', 'O', '1', 6, '4.6x1', '5.0x1'),
+        (4, '2001890', 'O', '1', 28, '10.1x2 7.9x1 7.3x2 5.9x9 10.1x4 7.3x1 6.9x7 4.6x2', '10.7x2 8.5x1 7.9x2 6.4x9 10.7x4 7.9x1 7.5x7 5.0x2'),
+        (4, '2001891', 'O', '2', 22, '10.1x2 7.9x1 7.3x1 5.9x7 7.3x5 6.9x6', '10.7x2 8.5x1 7.9x1 6.4x7 7.9x5 7.5x6'),
+        (4, '2011160', 'O', '2', 9, '4.8x1', '5.8x4 4.8x5'),
+        (4, '2004761', 'O', '2', 13, '8.7x6 4.3x7', '6.6x6 4.3x7'),
+    )
+
+    # Lock rows: manually verified as correct in current DB; hkbus is wrong.
+    d26_locks = (
+        (4, '2003240', 'I', '1', 9, '10.9x4 6.6x5', '10.4x4 6.6x5'),
+        (4, '2001015', 'O', '2', 9, '11.5x1', '5.2x1'),
+        (4, '2010274', 'I', '3', 5, '4.2x1', '3.9x1'),
+        (4, '2001229', 'O', '2', 8, '9.3x1', '6.2x1'),
+        (4, '2004089', 'I', '3', 6, '12.5x1 6.6x3 4.7x2', '11.7x1 6.6x3 4.7x2'),
+    )
+
+    stats['gmb_fares_d26_updated'] = 0
+    stats['gmb_fares_d26_locks_restored'] = 0
+
+    for op_code, gtfs_id, bound, st, stop_count, old_spec, new_spec in d26_targets:
+        matches = [
+            r for r in routes
+            if len(r) > 9 and r[0] == op_code and r[9] == gtfs_id and r[2] == bound and str(r[3]) == st and len(r[7]) == stop_count
+        ]
+        if len(matches) != 1:
+            raise ValueError(f'Expected 1 row for D2-6a target {(op_code, gtfs_id, bound, st, stop_count)}, found {len(matches)}')
+        r = matches[0]
+        old_fares = _expand_fares(old_spec)
+        new_fares = _expand_fares(new_spec)
+        if r[8] == old_fares:
+            r[8] = new_fares
+            stats['gmb_fares_d26_updated'] += 1
+        elif r[8] != new_fares:
+            raise ValueError(f'Unexpected fares for D2-6a target {(op_code, gtfs_id, bound, st, stop_count)}: {r[8]!r}')
+
+    for op_code, gtfs_id, bound, st, stop_count, db_spec, hkbus_spec in d26_locks:
+        matches = [
+            r for r in routes
+            if len(r) > 9 and r[0] == op_code and r[9] == gtfs_id and r[2] == bound and str(r[3]) == st and len(r[7]) == stop_count
+        ]
+        if len(matches) != 1:
+            raise ValueError(f'Expected 1 row for D2-6a lock {(op_code, gtfs_id, bound, st, stop_count)}, found {len(matches)}')
+        r = matches[0]
+        db_fares = _expand_fares(db_spec)
+        hkbus_fares = _expand_fares(hkbus_spec)
+        if r[8] == hkbus_fares:
+            r[8] = db_fares
+            stats['gmb_fares_d26_locks_restored'] += 1
+        elif r[8] != db_fares:
+            raise ValueError(f'Unexpected fares for D2-6a lock {(op_code, gtfs_id, bound, st, stop_count)}: {r[8]!r}')
+
     if report is not None:
         report.update(stats)
     return db_dict
