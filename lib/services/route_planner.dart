@@ -380,12 +380,13 @@ class RoutePlanner {
     return !MtrGuideData.surfaceOrElevatedStations.contains(stationCode);
   }
 
-  /// Returns true unless [dest] IS the alighting [alightStop] (by stable stopId,
-  /// or coincident coordinates when [dest.id] is empty).
+  /// Returns true unless [dest] IS the alighting [alightStop]: same DB stop
+  /// index, same non-empty stopId, or coincident coordinates (< 1e-6 deg)
+  /// regardless of [dest.id].
   static bool _shouldAddEgressWalkLeg(DbStop alightStop, TransitPlace dest) {
+    if (dest.dbStopIdx != null && dest.dbStopIdx == alightStop.idx) return false;
     if (dest.id.isNotEmpty && dest.id == alightStop.stopId) return false;
-    if (dest.id.isEmpty &&
-        (dest.lat - alightStop.lat).abs() < 1e-6 &&
+    if ((dest.lat - alightStop.lat).abs() < 1e-6 &&
         (dest.lng - alightStop.lng).abs() < 1e-6) {
       return false;
     }
