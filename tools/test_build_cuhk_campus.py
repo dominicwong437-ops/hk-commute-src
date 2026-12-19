@@ -26,10 +26,24 @@ class BuildCuhkCampusTest(unittest.TestCase):
         if not bcc.DEFAULT_OUT.exists():
             self.skipTest("assets/cuhk_campus.json not generated yet")
         data = json.loads(bcc.DEFAULT_OUT.read_text(encoding="utf-8"))
-        poly = data["polygon"]
-        self.assertLessEqual(len(poly), 200)
-        self.assertGreaterEqual(len(poly), 20)
-        self.assertGreater(data["area_km2"], 0.8)
+        polys = data["polygons"]
+        self.assertIsInstance(polys, list)
+        self.assertGreater(len(polys), 0)
+        for i, ring in enumerate(polys):
+            self.assertIsInstance(ring, list, f"ring {i}")
+            self.assertGreaterEqual(len(ring), 3, f"ring {i}")
+            self.assertLessEqual(len(ring), 200, f"ring {i}")
+            for pt in ring:
+                self.assertIsInstance(pt, list, f"ring {i} point {pt!r}")
+                self.assertEqual(len(pt), 2, f"ring {i} point {pt!r}")
+                lat, lng = pt
+                self.assertIsInstance(lat, float, f"ring {i} point {pt!r}")
+                self.assertIsInstance(lng, float, f"ring {i} point {pt!r}")
+                self.assertTrue(22.40 <= lat <= 22.43, f"ring {i} lat {lat}")
+                self.assertTrue(114.19 <= lng <= 114.22, f"ring {i} lng {lng}")
+        self.assertGreaterEqual(max(len(r) for r in polys), 20)
+        total = sum(bcc.polygon_area_km2([tuple(p) for p in r]) for r in polys)
+        self.assertGreater(total, 0.8)
 
 
 if __name__ == "__main__":
