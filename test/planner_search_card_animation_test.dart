@@ -54,12 +54,12 @@ Future<void> _pumpCard(WidgetTester tester,
           child: SingleChildScrollView(
             child: ListenableBuilder(
               listenable: controller,
-              builder: (_, __) => PlannerSearchCard(
+              builder: (_, _) => PlannerSearchCard(
                 controller: controller,
                 onUseGps: () {},
                 onPickDepartureTime: () {},
                 onPlanRoutes: () {},
-                onToggleMode: (_, __) {},
+                onToggleMode: (_, _) {},
               ),
             ),
           ),
