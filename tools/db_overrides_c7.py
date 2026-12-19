@@ -365,6 +365,36 @@ def apply_overrides(
         elif cur_pair != new_pair:
             raise ValueError(f'CTB {sid} unexpected name pair={cur_pair!r}')
 
+    # 15. KMB-family route label fixes (D3-3b: routeNo/bound/serviceType only)
+    stats['kmb_route_relabels_changed'] = 0
+    for spec in cfg.get('kmb_route_relabels', []):
+        op_req = spec['op']
+        gtfs_id = spec['gtfs_id']
+        orig_zh = spec['orig_zh']
+        dest_zh = spec['dest_zh']
+        old_key = (spec['old_route'], spec['old_bound'], str(spec['old_st']))
+        new_key = (spec['new_route'], spec['new_bound'], str(spec['new_st']))
+        matches = [
+            r for r in routes
+            if len(r) > 9 and r[0] == op_req and r[9] == gtfs_id
+            and r[4] == orig_zh and r[5] == dest_zh
+        ]
+        if len(matches) != 1:
+            raise ValueError(
+                f'Expected 1 row for kmb_route_relabel op={op_req} gtfs={gtfs_id} '
+                f'{orig_zh!r}->{dest_zh!r}, found {len(matches)}'
+            )
+        r = matches[0]
+        cur_key = (r[1], r[2], str(r[3]))
+        if cur_key == old_key:
+            r[1], r[2], r[3] = new_key
+            stats['kmb_route_relabels_changed'] += 1
+        elif cur_key != new_key:
+            raise ValueError(
+                f'Unexpected key for kmb_route_relabel gtfs={gtfs_id}: '
+                f'got {cur_key!r}, expected {old_key!r} or {new_key!r}'
+            )
+
     if report is not None:
         report.update(stats)
     return db_dict

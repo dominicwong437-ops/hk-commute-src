@@ -1,7 +1,13 @@
 {
   "nlb_152_coords": {
-    "NLB_152": [22.501407, 113.945805],
-    "152": [22.501407, 113.945805]
+    "NLB_152": [
+      22.501407,
+      113.945805
+    ],
+    "152": [
+      22.501407,
+      113.945805
+    ]
   },
   "kmb_name_en": {
     "A7C1A969F48B62C0": {
@@ -24,16 +30,112 @@
     }
   },
   "mtrbus_ws_ids": [
-    "506-U075", "K51-D250", "K52P-D250", "K53S-U010", "K53S-U040",
-    "K66-D190", "K66-D210", "K68-U100", "K68-D070", "K68-D090",
-    "K68-D120", "K73-U100", "K73-U120", "K75A-D090", "K75P-D050",
-    "K75S-D030", "K75S-U011", "K75S-U010", "K75S-U020", "K76S-D010"
+    "506-U075",
+    "K51-D250",
+    "K52P-D250",
+    "K53S-U010",
+    "K53S-U040",
+    "K66-D190",
+    "K66-D210",
+    "K68-U100",
+    "K68-D070",
+    "K68-D090",
+    "K68-D120",
+    "K73-U100",
+    "K73-U120",
+    "K75A-D090",
+    "K75P-D050",
+    "K75S-D030",
+    "K75S-U011",
+    "K75S-U010",
+    "K75S-U020",
+    "K76S-D010"
   ],
   "ferry_merges": {
     "101101": "FERRY_101101",
     "101107": "FERRY_101107",
     "101109": "FERRY_101109"
   },
-  "lwb_routes": ["R33", "R42"],
-  "orphans": ["AC1E2BBDC663717F", "727AA8B21AB74300"]
+  "lwb_routes": [
+    "R33",
+    "R42"
+  ],
+  "orphans": [
+    "AC1E2BBDC663717F",
+    "727AA8B21AB74300"
+  ],
+  "kmb_route_relabels": [
+    {
+      "op": 0,
+      "gtfs_id": "1000238",
+      "orig_zh": "那打素醫院",
+      "dest_zh": "上水轉車站 - 上水站",
+      "old_route": "73B",
+      "old_bound": "O",
+      "old_st": "2",
+      "new_route": "73B",
+      "new_bound": "O",
+      "new_st": "3"
+    },
+    {
+      "op": 0,
+      "gtfs_id": "1348",
+      "orig_zh": "觀塘碼頭",
+      "dest_zh": "黃泥頭巴士總站",
+      "old_route": "83X",
+      "old_bound": "I",
+      "old_st": "1",
+      "new_route": "83X",
+      "new_bound": "I",
+      "new_st": "2"
+    },
+    {
+      "op": 5,
+      "gtfs_id": "8341",
+      "orig_zh": "觀塘 (裕民坊)",
+      "dest_zh": "聯邦新樓, 卑路乍街",
+      "old_route": "101",
+      "old_bound": "I",
+      "old_st": "1",
+      "new_route": "101",
+      "new_bound": "O",
+      "new_st": "3"
+    },
+    {
+      "op": 5,
+      "gtfs_id": "8340",
+      "orig_zh": "觀塘 (裕民坊)",
+      "dest_zh": "置地廣場, 德輔道中",
+      "old_route": "101",
+      "old_bound": "I",
+      "old_st": "2",
+      "new_route": "101",
+      "new_bound": "O",
+      "new_st": "2"
+    },
+    {
+      "op": 5,
+      "gtfs_id": "1506",
+      "orig_zh": "小西灣 (藍灣半島)",
+      "dest_zh": "基榮小學, 荔枝角道",
+      "old_route": "118P",
+      "old_bound": "O",
+      "old_st": "1",
+      "new_route": "118P",
+      "new_bound": "O",
+      "new_st": "4"
+    },
+    {
+      "op": 5,
+      "gtfs_id": "8656",
+      "orig_zh": "大埔中心",
+      "dest_zh": "永吉街, 德輔道中",
+      "old_route": "307",
+      "old_bound": "O",
+      "old_st": "1",
+      "new_route": "307",
+      "new_bound": "O",
+      "new_st": "3"
+    }
+  ]
 }
