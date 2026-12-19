@@ -445,6 +445,24 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
     );
   }
 
+  /// Animates height changes of [child] (180 ms, easeOut). With
+  /// MediaQuery.disableAnimations the child is returned unwrapped, so the
+  /// change jumps in a single frame (AnimatedSize with Duration.zero asserts).
+  Widget _heightAnim(BuildContext context, {required Widget child}) {
+    if (MediaQuery.of(context).disableAnimations) return child;
+    // Full-width SizedBox pins the width so only the height is animated
+    // (AnimatedSize would otherwise also animate width changes on resize).
+    return SizedBox(
+      width: double.infinity,
+      child: AnimatedSize(
+        alignment: Alignment.topCenter,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        child: child,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
@@ -504,7 +522,11 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IntrinsicHeight(
+          // Animates the origin/swap/destination block when entering/leaving
+          // inline editing (suggestion list is deliberately outside).
+          _heightAnim(
+            context,
+            child: IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -754,6 +776,7 @@ class _PlannerSearchCardState extends State<PlannerSearchCard> {
                   ),
                 ),
               ],
+            ),
             ),
           ),
 
