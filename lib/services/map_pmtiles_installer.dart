@@ -55,17 +55,13 @@ class MapPmTilesInstaller {
   final bool _verifyShaAfterCopy;
 
   const MapPmTilesInstaller({
-    AssetBundle? bundle,
+    this._bundle,
     Future<Directory> Function()? supportDirProvider,
-    int expectedSize = expectedByteSize,
-    String expectedSha256 = expectedSha256,
-    String assetPath = assetPath,
+    this._expectedSize = expectedByteSize,
+    this._expectedSha256 = expectedSha256,
+    this._assetPath = assetPath,
     bool? verifyShaAfterCopy,
-  })  : _bundle = bundle,
-        _supportDirProvider = supportDirProvider ?? getApplicationSupportDirectory,
-        _expectedSize = expectedSize,
-        _expectedSha256 = expectedSha256,
-        _assetPath = assetPath,
+  })  : _supportDirProvider = supportDirProvider ?? getApplicationSupportDirectory,
         _verifyShaAfterCopy = verifyShaAfterCopy ?? kDebugMode;
 
   Future<MapPmTilesInstallResult> ensureInstalled() async {
