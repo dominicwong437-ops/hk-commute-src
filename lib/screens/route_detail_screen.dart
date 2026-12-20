@@ -7,6 +7,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/local_pmtiles_provider.dart';
+import '../services/map_pmtiles_installer.dart';
 import '../services/bbi_rule_engine.dart';
 import '../services/ferry_fare_service.dart';
 import '../services/hk_gov_api.dart';
@@ -204,10 +206,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     return markers;
   }
 
+  LocalPmTilesVectorTileProvider? _vectorProvider;
+  Widget? _vectorLayer;
+
   @override
   void initState() {
     super.initState();
     _currentRoute = widget.route;
+    if (HkMapTiles.useVectorMap) {
+      _initVectorMap();
+    }
     if (!FerryFareService.instance.isLoaded) {
       FerryFareService.instance.ensureLoaded().then((_) {
         if (mounted) setState(() {});
@@ -297,8 +305,31 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
+  Future<void> _initVectorMap() async {
+    try {
+      final result = await const MapPmTilesInstaller().ensureInstalled();
+      if (!result.ok || result.filePath == null) return;
+      final provider = await LocalPmTilesVectorTileProvider.open(result.filePath!);
+      final layer = await HkMapTiles.buildVectorLayer(
+        provider: provider,
+        labelLang: 'tc',
+      );
+      if (!mounted) {
+        provider.dispose();
+        return;
+      }
+      setState(() {
+        _vectorProvider = provider;
+        _vectorLayer = layer;
+      });
+    } catch (_) {
+      // Automatic fallback to LandsD raster layers.
+    }
+  }
+
   @override
   void dispose() {
+    _vectorProvider?.dispose();
     _etaPollTimer?.cancel();
     _bbiSearchController.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -844,10 +875,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       },
                     ),
                     children: [
-                      ...HkMapTiles.buildTileLayers(
-                        isDark: Theme.of(context).brightness == Brightness.dark,
-                        ecoDataSaver: prefs.ecoDataSaver,
-                      ),
+                      if (_vectorLayer != null)
+                        _vectorLayer!
+                      else
+                        ...HkMapTiles.buildTileLayers(
+                          isDark: Theme.of(context).brightness == Brightness.dark,
+                          ecoDataSaver: prefs.ecoDataSaver,
+                        ),
                       PolylineLayer(
                         polylines: () {
                           final polyKey =
@@ -1215,7 +1249,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   Positioned(
                     right: 10,
                     bottom: 8,
-                    child: HkMapTiles.attributionBadge(),
+                    child: HkMapTiles.attributionBadge(
+                      useVector: _vectorLayer != null,
+                    ),
                   ),
                 ],
               ),
