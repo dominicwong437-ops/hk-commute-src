@@ -1,12 +1,17 @@
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Theme;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+
+import '../services/local_pmtiles_provider.dart';
 
 /// Free, API-key-free Hong Kong Lands Department (CSDI) map tile layers
 /// (WGS84 basemap + Traditional Chinese / English label overlay), styled via
@@ -36,6 +41,22 @@ class HkMapTiles {
     'MAP_TILE_URL',
     defaultValue: landsBasemapUrl,
   );
+
+  /// Build-time flag selecting the map engine ('raster' or 'vector').
+  static const String mapEngine = String.fromEnvironment(
+    'MAP_ENGINE',
+    defaultValue: 'raster',
+  );
+
+  /// Normalizes any engine flag value: only 'vector' selects vector mode;
+  /// everything else falls back to 'raster'.
+  static String resolveMapEngine(String raw) =>
+      raw == 'vector' ? 'vector' : 'raster';
+
+  /// True when the build flag selects the local PMTiles vector map engine.
+  static bool get useVectorMap => resolveMapEngine(mapEngine) == 'vector';
+
+  static const String vectorStyleAssetPath = 'assets/map/style_light.json';
 
   /// Soft low-saturation muted gray-tone matrix for Light Mode (matching hkbus.app:
   /// `saturate(60%) brightness(96%) contrast(95%)`) so polylines and markers pop.
@@ -158,6 +179,43 @@ class HkMapTiles {
     ];
   }
 
+  /// Builds a local offline [VectorTileLayer] from [provider] and the bundled
+  /// style JSON (`assets/map/style_light.json`).
+  ///
+  /// Uses platform text rendering (no `glyphs` parameter), no [ColorFiltered]
+  /// wrapper, and coalesced label fields (`tc` -> `name:zh-Hant`,
+  /// `en` -> `name:en`, fallback to plain `name`).
+  static Future<Widget> buildVectorLayer({
+    required LocalPmTilesVectorTileProvider provider,
+    String labelLang = 'tc',
+    String? styleJsonOverride,
+  }) async {
+    final raw =
+        styleJsonOverride ?? await rootBundle.loadString(vectorStyleAssetPath);
+    final jsonMap = jsonDecode(raw) as Map<String, Object?>;
+    final preferredField = labelLang == 'en' ? 'name:en' : 'name:zh-Hant';
+    final layers = jsonMap['layers'] as List<Object?>;
+    for (final layer in layers) {
+      if (layer is Map<String, Object?> && layer['type'] == 'symbol') {
+        final layout = layer['layout'] as Map<String, Object?>?;
+        if (layout != null && layout.containsKey('text-field')) {
+          layout['text-field'] = [
+            'coalesce',
+            ['get', preferredField],
+            ['get', 'name'],
+          ];
+        }
+      }
+    }
+    final theme =
+        ThemeReader().read(jsonMap, id: 'hk-commute-vector|$preferredField');
+    final providers = TileProviders({'protomaps': provider});
+    return VectorTileLayer(
+      theme: theme,
+      tileProviders: providers,
+    );
+  }
+
   /// Dark-styled North Compass indicator matching the dark basemap
   static Widget northBadge() {
     return Container(
@@ -187,8 +245,12 @@ class HkMapTiles {
     );
   }
 
-  /// Copyright attribution badge required by Hong Kong Lands Department CSDI terms.
-  static Widget attributionBadge() {
+  /// Attribution text for the given map mode.
+  static String attributionText({bool useVector = false}) =>
+      useVector ? '© OpenStreetMap contributors' : '© Map from Lands Department';
+
+  /// Copyright attribution badge required by map tile licensing terms.
+  static Widget attributionBadge({bool useVector = false}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
@@ -196,9 +258,9 @@ class HkMapTiles {
         borderRadius: BorderRadius.circular(5),
         border: Border.all(color: Colors.white12),
       ),
-      child: const Text(
-        '© Map from Lands Department',
-        style: TextStyle(fontSize: 9, color: Colors.white70),
+      child: Text(
+        attributionText(useVector: useVector),
+        style: const TextStyle(fontSize: 9, color: Colors.white70),
       ),
     );
   }
