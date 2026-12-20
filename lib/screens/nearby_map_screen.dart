@@ -9,6 +9,7 @@ import '../data/mtr_fare_savers.dart';
 import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/local_pmtiles_provider.dart';
 import '../services/hk_gov_api.dart';
 import '../services/location_service.dart';
 import '../services/map_marker_clusterer.dart';
@@ -279,9 +280,15 @@ class _NearbyMapTabState extends State<NearbyMapTab>
     }
   }
 
+  LocalPmTilesVectorTileProvider? _vectorProvider;
+  Widget? _vectorLayer;
+
   @override
   void initState() {
     super.initState();
+    if (HkMapTiles.useVectorMap) {
+      _initVectorMap();
+    }
     WidgetsBinding.instance.addObserver(this);
     _bottomTab = widget.initialBottomTab.clamp(0, 1);
     _searchCenter = widget.userGpsLocation ?? widget.initialCenter;
@@ -294,6 +301,27 @@ class _NearbyMapTabState extends State<NearbyMapTab>
     });
     if (widget.isVisible && _isAppResumed) {
       _startEtaPolling();
+    }
+  }
+
+  Future<void> _initVectorMap() async {
+    try {
+      final result = await HkMapTiles.ensureVectorMapInstalled();
+      if (!result.ok || result.filePath == null) return;
+      final opened = await HkMapTiles.openVectorLayer(
+        result.filePath!,
+        labelLang: 'tc',
+      );
+      if (!mounted) {
+        opened.provider?.dispose();
+        return;
+      }
+      setState(() {
+        _vectorProvider = opened.provider;
+        _vectorLayer = opened.layer;
+      });
+    } catch (_) {
+      // Automatic fallback to LandsD raster layers.
     }
   }
 
@@ -332,6 +360,7 @@ class _NearbyMapTabState extends State<NearbyMapTab>
 
   @override
   void dispose() {
+    _vectorProvider?.dispose();
     _pauseTimers();
     _cameraAnimCtrl?.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -1277,10 +1306,13 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   },
                 ),
                 children: [
-                  ...HkMapTiles.buildTileLayers(
-                    isDark: Theme.of(context).brightness == Brightness.dark,
-                    ecoDataSaver: prefs.ecoDataSaver,
-                  ),
+                  if (_vectorLayer != null)
+                    _vectorLayer!
+                  else
+                    ...HkMapTiles.buildTileLayers(
+                      isDark: Theme.of(context).brightness == Brightness.dark,
+                      ecoDataSaver: prefs.ecoDataSaver,
+                    ),
                   if (!isFareSaverMode)
                     CircleLayer(
                       circles: () {
@@ -1807,7 +1839,9 @@ class _NearbyMapTabState extends State<NearbyMapTab>
                   curve: Curves.easeOutCubic,
                   right: 10,
                   bottom: attributionBottom,
-                  child: HkMapTiles.attributionBadge(),
+                  child: HkMapTiles.attributionBadge(
+                    useVector: _vectorLayer != null,
+                  ),
                 ),
             ],
           ),

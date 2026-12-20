@@ -6,6 +6,8 @@ import 'package:latlong2/latlong.dart';
 
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
+import '../services/local_pmtiles_provider.dart';
+import '../services/map_pmtiles_installer.dart';
 import '../services/ped_route_service.dart';
 import '../services/place_names.dart';
 import '../theme/app_tokens.dart';
@@ -32,6 +34,8 @@ class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
   late final MapController _mapCtrl;
   late final bool _ownsController;
   List<LatLng>? _walkPolyline;
+  LocalPmTilesVectorTileProvider? _vectorProvider;
+  Widget? _vectorLayer;
 
   @override
   void initState() {
@@ -39,6 +43,31 @@ class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
     _ownsController = widget.mapController == null;
     _mapCtrl = widget.mapController ?? MapController();
     _loadWalkGeometry();
+    if (HkMapTiles.useVectorMap && widget.tileLayerOverride == null) {
+      _initVectorMap();
+    }
+  }
+
+  Future<void> _initVectorMap() async {
+    try {
+      final result = await const MapPmTilesInstaller().ensureInstalled();
+      if (!result.ok || result.filePath == null) return;
+      final provider = await LocalPmTilesVectorTileProvider.open(result.filePath!);
+      final layer = await HkMapTiles.buildVectorLayer(
+        provider: provider,
+        labelLang: 'tc',
+      );
+      if (!mounted) {
+        provider.dispose();
+        return;
+      }
+      setState(() {
+        _vectorProvider = provider;
+        _vectorLayer = layer;
+      });
+    } catch (_) {
+      // Automatic fallback to LandsD raster layers.
+    }
   }
 
   Future<void> _loadWalkGeometry() async {
@@ -63,6 +92,7 @@ class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
 
   @override
   void dispose() {
+    _vectorProvider?.dispose();
     if (_ownsController) {
       _mapCtrl.dispose();
     }
@@ -183,12 +213,15 @@ class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
         ? '約 $walkMin 分鐘 · 約 $meters 米'
         : '約 $walkMin 分鐘';
 
+    final usingVector = widget.tileLayerOverride == null && _vectorLayer != null;
     final tileChildren = widget.tileLayerOverride != null
         ? <Widget>[widget.tileLayerOverride!]
-        : HkMapTiles.buildTileLayers(
-            isDark: isDark,
-            ecoDataSaver: AppPrefs.instance.ecoDataSaver,
-          );
+        : usingVector
+            ? <Widget>[_vectorLayer!]
+            : HkMapTiles.buildTileLayers(
+                isDark: isDark,
+                ecoDataSaver: AppPrefs.instance.ecoDataSaver,
+              );
 
     return Scaffold(
       backgroundColor: tokens.canvas,
@@ -284,7 +317,7 @@ class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
                   const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: HkMapTiles.attributionBadge(),
+                    child: HkMapTiles.attributionBadge(useVector: usingVector),
                   ),
                   const SizedBox(height: 8),
                   Container(
