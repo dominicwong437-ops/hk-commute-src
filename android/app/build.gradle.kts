@@ -44,6 +44,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".pmtilesspike"
+        }
         release {
             if (hasReleaseKeystore) {
                 signingConfig = signingConfigs.getByName("release")
