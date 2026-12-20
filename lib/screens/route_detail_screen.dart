@@ -8,7 +8,6 @@ import 'package:latlong2/latlong.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
 import '../services/local_pmtiles_provider.dart';
-import '../services/map_pmtiles_installer.dart';
 import '../services/bbi_rule_engine.dart';
 import '../services/ferry_fare_service.dart';
 import '../services/hk_gov_api.dart';
@@ -307,30 +306,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   Future<void> _initVectorMap() async {
     try {
-      final result = HkMapTiles.pmtilesInstallerOverrideForTesting != null
-          ? await HkMapTiles.pmtilesInstallerOverrideForTesting!()
-          : await const MapPmTilesInstaller().ensureInstalled();
+      final result = await HkMapTiles.ensureVectorMapInstalled();
       if (!result.ok || result.filePath == null) return;
-      if (HkMapTiles.vectorLayerFactoryOverrideForTesting != null) {
-        final layer = await HkMapTiles.vectorLayerFactoryOverrideForTesting!(
-          result.filePath!,
-        );
-        if (!mounted) return;
-        setState(() => _vectorLayer = layer);
-        return;
-      }
-      final provider = await LocalPmTilesVectorTileProvider.open(result.filePath!);
-      final layer = await HkMapTiles.buildVectorLayer(
-        provider: provider,
+      final opened = await HkMapTiles.openVectorLayer(
+        result.filePath!,
         labelLang: 'tc',
       );
       if (!mounted) {
-        provider.dispose();
+        opened.provider?.dispose();
         return;
       }
       setState(() {
-        _vectorProvider = provider;
-        _vectorLayer = layer;
+        _vectorProvider = opened.provider;
+        _vectorLayer = opened.layer;
       });
     } catch (_) {
       // Automatic fallback to LandsD raster layers.

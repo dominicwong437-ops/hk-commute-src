@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/route_detail_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
 import 'package:hk_transit_app/services/ferry_fare_service.dart';
@@ -12,7 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late dynamic testRoute;
+  late DbRoute testRoute;
 
   setUp(() async {
     HkMapTiles.useVectorMapOverrideForTesting = null;

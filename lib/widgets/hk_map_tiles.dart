@@ -72,6 +72,29 @@ class HkMapTiles {
       useVectorMapOverrideForTesting ??
       (resolveMapEngine(mapEngine) == 'vector');
 
+  /// Ensures the bundled PMTiles archive is installed (or invokes the test
+  /// override when set).
+  static Future<MapPmTilesInstallResult> ensureVectorMapInstalled() =>
+      pmtilesInstallerOverrideForTesting != null
+          ? pmtilesInstallerOverrideForTesting!()
+          : const MapPmTilesInstaller().ensureInstalled();
+
+  /// Opens [filePath] and builds the local [VectorTileLayer] (or invokes the
+  /// test override when set). Caller owns and must dispose [provider] if non-null.
+  static Future<({LocalPmTilesVectorTileProvider? provider, Widget layer})>
+      openVectorLayer(String filePath, {String labelLang = 'tc'}) async {
+    if (vectorLayerFactoryOverrideForTesting != null) {
+      final layer = await vectorLayerFactoryOverrideForTesting!(filePath);
+      return (provider: null, layer: layer);
+    }
+    final provider = await LocalPmTilesVectorTileProvider.open(filePath);
+    final layer = await buildVectorLayer(
+      provider: provider,
+      labelLang: labelLang,
+    );
+    return (provider: provider, layer: layer);
+  }
+
   static const String vectorStyleAssetPath = 'assets/map/style_light.json';
 
   /// Soft low-saturation muted gray-tone matrix for Light Mode (matching hkbus.app:
