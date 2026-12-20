@@ -120,10 +120,10 @@ void main() {
     expect(res.error, isNotNull);
   });
 
-  test('engine selection resolves raster by default, vector only for exact match',
+  test('engine selection resolves vector by default, raster for explicit or invalid values',
       () {
-    expect(HkMapTiles.mapEngine, 'raster');
-    expect(HkMapTiles.useVectorMap, isFalse);
+    expect(HkMapTiles.mapEngine, 'vector');
+    expect(HkMapTiles.useVectorMap, isTrue);
     expect(HkMapTiles.resolveMapEngine('raster'), 'raster');
     expect(HkMapTiles.resolveMapEngine('vector'), 'vector');
     expect(HkMapTiles.resolveMapEngine('garbage'), 'raster');

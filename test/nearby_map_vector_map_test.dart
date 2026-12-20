@@ -43,8 +43,9 @@ void main() {
         ),
       );
 
-  testWidgets('a. default engine renders raster tile layers and LandsD attribution',
+  testWidgets('a. explicit raster engine renders raster tile layers and LandsD attribution',
       (tester) async {
+    HkMapTiles.useVectorMapOverrideForTesting = false;
     await tester.pumpWidget(buildTab());
     await tester.pump();
     expect(find.byType(TileLayer), findsWidgets);

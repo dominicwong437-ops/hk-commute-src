@@ -43,10 +43,10 @@ class HkMapTiles {
     defaultValue: landsBasemapUrl,
   );
 
-  /// Build-time flag selecting the map engine ('raster' or 'vector').
+  /// Build-time flag selecting the map engine ('vector' or 'raster').
   static const String mapEngine = String.fromEnvironment(
     'MAP_ENGINE',
-    defaultValue: 'raster',
+    defaultValue: 'vector',
   );
 
   /// Normalizes any engine flag value: only 'vector' selects vector mode;

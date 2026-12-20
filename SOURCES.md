@@ -15,5 +15,5 @@
 
 ## Vector Map Tiles (`assets/map/hong-kong.pmtiles`)
 
-- **OpenStreetMap-derived map tiles**: © OpenStreetMap contributors under **ODbL**. Source: Geofabrik Hong Kong extract built via `dominicwong437-ops/hk-pmtiles-generation` run `50575196908`; tiles produced by Protomaps basemaps. Lands Department CSDI raster tiles remain the default and fallback.
+- **OpenStreetMap-derived map tiles (default map)**: © OpenStreetMap contributors under **ODbL**. Source: Geofabrik Hong Kong extract built via `dominicwong437-ops/hk-pmtiles-generation` run `50575196908`; tiles produced by Protomaps basemaps. Lands Department CSDI raster tiles remain the automatic fallback and explicit raster mode (`--dart-define=MAP_ENGINE=raster`).
 

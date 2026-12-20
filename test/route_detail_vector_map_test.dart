@@ -35,8 +35,9 @@ void main() {
 
   Widget wrap(Widget child) => MaterialApp(home: child);
 
-  testWidgets('a. default engine renders raster tile layers and LandsD attribution',
+  testWidgets('a. explicit raster engine renders raster tile layers and LandsD attribution',
       (tester) async {
+    HkMapTiles.useVectorMapOverrideForTesting = false;
     await tester.pumpWidget(
       wrap(
         RouteDetailScreen(
