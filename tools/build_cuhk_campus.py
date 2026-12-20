@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
-"""Extract the CUHK campus boundary polygon from an HK OSM PBF into assets/cuhk_campus.json.
+"""RETIRED: Extract the CUHK campus boundary polygon from an HK OSM PBF into assets/cuhk_campus.json.
 
+RETIRED: This script's output schema (v/osm_id/name/area_km2/buffer_m/"polygon") is
+out of sync with assets/cuhk_campus.json (which contains only "polygons" with 6 rings).
+The shipped asset's provenance is unverified, this generator cannot reproduce it, and
+the HK OSM PBF is not in the repo. Do not run this CLI; it fails closed with exit code 2.
+Helper functions remain importable for existing tests.
+
+Original behavior:
 Finds the main OSM area (way/relation) named 香港中文大學 / The Chinese University
 of Hong Kong with landuse=university or amenity=university, picks the largest
 outer ring, simplifies closed-ring vertices with Douglas-Peucker if > MAX_VERTICES,
@@ -13,6 +20,7 @@ import argparse
 import json
 import math
 import pathlib
+import sys
 from typing import Sequence
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -133,15 +141,14 @@ def build_cuhk_campus_json(pbf_path: pathlib.Path, out_path: pathlib.Path) -> di
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build assets/cuhk_campus.json from HK OSM PBF.")
-    parser.add_argument("--pbf", type=pathlib.Path, default=DEFAULT_PBF)
-    parser.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
-    args = parser.parse_args()
-    payload = build_cuhk_campus_json(args.pbf, args.out)
     print(
-        f"Wrote {args.out}: osm_id={payload['osm_id']} vertices={len(payload['polygon'])} "
-        f"area={payload['area_km2']} km2"
+        "RETIRED: tools/build_cuhk_campus.py is retired because its output schema "
+        "(v/osm_id/name/area_km2/buffer_m/\"polygon\") is out of sync with "
+        "assets/cuhk_campus.json (\"polygons\", 6 rings), the asset's provenance is "
+        "unverified, this generator cannot reproduce it, and the PBF is not in the repo.",
+        file=sys.stderr,
     )
+    sys.exit(2)
 
 
 if __name__ == "__main__":

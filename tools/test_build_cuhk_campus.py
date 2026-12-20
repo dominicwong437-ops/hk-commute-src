@@ -2,6 +2,10 @@
 """Unit tests for tools/build_cuhk_campus.py."""
 
 import json
+import pathlib
+import subprocess
+import sys
+import tempfile
 import unittest
 
 import build_cuhk_campus as bcc
@@ -44,6 +48,19 @@ class BuildCuhkCampusTest(unittest.TestCase):
         self.assertGreaterEqual(max(len(r) for r in polys), 20)
         total = sum(bcc.polygon_area_km2([tuple(p) for p in r]) for r in polys)
         self.assertGreater(total, 0.8)
+
+    def test_cli_retired_fails_closed(self):
+        script = pathlib.Path(bcc.__file__).resolve()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_path = pathlib.Path(tmpdir) / "out.json"
+            proc = subprocess.run(
+                [sys.executable, str(script), "--out", str(out_path)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 2, f"stderr={proc.stderr!r}")
+            self.assertIn("RETIRED", proc.stderr)
+            self.assertFalse(out_path.exists())
 
 
 if __name__ == "__main__":
