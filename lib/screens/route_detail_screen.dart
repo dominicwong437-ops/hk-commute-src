@@ -307,8 +307,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   Future<void> _initVectorMap() async {
     try {
-      final result = await const MapPmTilesInstaller().ensureInstalled();
+      final result = HkMapTiles.pmtilesInstallerOverrideForTesting != null
+          ? await HkMapTiles.pmtilesInstallerOverrideForTesting!()
+          : await const MapPmTilesInstaller().ensureInstalled();
       if (!result.ok || result.filePath == null) return;
+      if (HkMapTiles.vectorLayerFactoryOverrideForTesting != null) {
+        final layer = await HkMapTiles.vectorLayerFactoryOverrideForTesting!(
+          result.filePath!,
+        );
+        if (!mounted) return;
+        setState(() => _vectorLayer = layer);
+        return;
+      }
       final provider = await LocalPmTilesVectorTileProvider.open(result.filePath!);
       final layer = await HkMapTiles.buildVectorLayer(
         provider: provider,

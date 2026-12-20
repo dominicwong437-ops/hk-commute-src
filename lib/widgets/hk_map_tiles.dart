@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../services/local_pmtiles_provider.dart';
+import '../services/map_pmtiles_installer.dart';
 
 /// Free, API-key-free Hong Kong Lands Department (CSDI) map tile layers
 /// (WGS84 basemap + Traditional Chinese / English label overlay), styled via
@@ -53,8 +54,23 @@ class HkMapTiles {
   static String resolveMapEngine(String raw) =>
       raw == 'vector' ? 'vector' : 'raster';
 
+  /// Optional test overrides for exercising vector-map mode without
+  /// `--dart-define=MAP_ENGINE=vector` or copying the 30 MB archive.
+  @visibleForTesting
+  static bool? useVectorMapOverrideForTesting;
+
+  @visibleForTesting
+  static Future<MapPmTilesInstallResult> Function()?
+      pmtilesInstallerOverrideForTesting;
+
+  @visibleForTesting
+  static Future<Widget> Function(String filePath)?
+      vectorLayerFactoryOverrideForTesting;
+
   /// True when the build flag selects the local PMTiles vector map engine.
-  static bool get useVectorMap => resolveMapEngine(mapEngine) == 'vector';
+  static bool get useVectorMap =>
+      useVectorMapOverrideForTesting ??
+      (resolveMapEngine(mapEngine) == 'vector');
 
   static const String vectorStyleAssetPath = 'assets/map/style_light.json';
 
