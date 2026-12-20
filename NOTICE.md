@@ -34,6 +34,12 @@ and licence terms. It is not legal advice.
 ## Maps
 - Map tiles: © Map from Lands Department, HKSAR Government. Use is subject to the
   provider's terms.
+- Offline vector map tiles (`assets/map/hong-kong.pmtiles`): derived from
+  **OpenStreetMap** data © OpenStreetMap contributors, available under the
+  **Open Database Licence (ODbL) 1.0**
+  (https://www.openstreetmap.org/copyright). Built from the Geofabrik Hong Kong
+  extract via `dominicwong437-ops/hk-pmtiles-generation` run `50575196908`,
+  using Protomaps basemaps.
 
 ## Real-time information
 - Arrival times: public APIs of KMB/LWB, Citybus, NLB, GMB (Transport Department),

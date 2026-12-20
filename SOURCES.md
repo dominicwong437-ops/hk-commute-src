@@ -13,3 +13,7 @@
 
 - **OSM walking road network distances**: Derived from **© OpenStreetMap contributors** under **ODbL** (Geofabrik Hong Kong extract `2026-12-01`; matrix generated `2026-12-02`, 117,456 place–stop/exit pairs).
 
+## Vector Map Tiles (`assets/map/hong-kong.pmtiles`)
+
+- **OpenStreetMap-derived map tiles**: © OpenStreetMap contributors under **ODbL**. Source: Geofabrik Hong Kong extract built via `dominicwong437-ops/hk-pmtiles-generation` run `50575196908`; tiles produced by Protomaps basemaps. Lands Department CSDI raster tiles remain the default and fallback.
+
