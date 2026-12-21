@@ -29,7 +29,7 @@ void main() {
       );
 
       const url =
-          'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/basemap/wgs84/15/26800/14200.png';
+          'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/basemap/WGS84/15/26776/14301.png';
       final first = await debugSharedTileProvider.fetchBytes(url);
       expect(first, equals(tileBytes));
       expect(httpCalls, 1);
@@ -109,7 +109,7 @@ void main() {
       );
 
       final res = await debugSharedTileProvider.fetchBytes(
-        'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/wgs84/14/13388/7149.png',
+        'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/basemap/WGS84/14/13388/7149.png',
         userAgentPackageName: 'com.hktransit.hk_transit_app',
       );
       expect(res, equals(tileBytes));
@@ -135,7 +135,7 @@ void main() {
       );
 
       const url =
-          'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/wgs84/14/13388/7149.png';
+          'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/basemap/WGS84/14/13388/7149.png';
       final first = await debugSharedTileProvider.fetchBytes(url);
       expect(first, isNull);
       expect(httpCalls, 1);
@@ -151,6 +151,20 @@ void main() {
     } finally {
       debugSharedTileProvider.resetForTesting();
       if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+    }
+  });
+
+  test('LandsD raster fallback URLs use hkmapservice host and uppercase WGS84',
+      () {
+    for (final url in [
+      HkMapTiles.landsBasemapUrl,
+      HkMapTiles.landsLabelTcUrl,
+      HkMapTiles.landsLabelEnUrl,
+    ]) {
+      expect(url, contains('mapapi.hkmapservice.gov.hk'));
+      expect(url, contains('/WGS84/'));
+      expect(url, isNot(contains('geodata.gov.hk')));
+      expect(url, isNot(contains('/wgs84/')));
     }
   });
 }
