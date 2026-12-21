@@ -322,4 +322,242 @@ void main() {
       }
     }
   });
+
+  String routeJsonWithLength(double totalLength) => '''
+{
+  "routes": {
+    "features": [
+      {
+        "attributes": { "Total_Length": $totalLength },
+        "geometry": {
+          "paths": [
+            [
+              [114.2090, 22.4130, 12.0],
+              [114.2095, 22.4134, 14.0],
+              [114.2102, 22.4140, 15.0]
+            ]
+          ]
+        }
+      }
+    ]
+  }
+}
+''';
+
+  test('isAnomalousRoute threshold boundaries', () {
+    // shownMeters condition: apiLen > shownMeters*1.5 && (apiLen - shownMeters) > 120
+    expect(
+      PedRouteService.isAnomalousRoute(apiLen: 300, shownMeters: 200),
+      isFalse, // exact 1.5x and diff 100
+    );
+    expect(
+      PedRouteService.isAnomalousRoute(apiLen: 301, shownMeters: 200),
+      isFalse, // > 1.5x but diff 101 <= 120
+    );
+    expect(
+      PedRouteService.isAnomalousRoute(apiLen: 320, shownMeters: 200),
+      isFalse, // diff == 120 (not > 120)
+    );
+    expect(
+      PedRouteService.isAnomalousRoute(apiLen: 321, shownMeters: 200),
+      isTrue, // > 1.5x AND diff 121 > 120
+    );
+    expect(
+      PedRouteService.isAnomalousRoute(apiLen: 450, shownMeters: 300),
+      isFalse, // exact 1.5x even though diff == 150 > 120
+    );
+    expect(
+      PedRouteService.isAnomalousRoute(apiLen: 451, shownMeters: 300),
+      isTrue, // > 1.5x AND diff 151 > 120
+    );
+
+    // straightM condition: straightM > 30 && apiLen > straightM*2.5 + 150
+    expect(
+      PedRouteService.isAnomalousRoute(apiLen: 1000, straightM: 30),
+      isFalse, // straightM == 30 (not > 30)
+    );
+    expect(
+      PedRouteService.isAnomalousRoute(apiLen: 400, straightM: 100),
+      isFalse, // exact 100*2.5 + 150 == 400
+    );
+    expect(
+      PedRouteService.isAnomalousRoute(apiLen: 401, straightM: 100),
+      isTrue, // > 100*2.5 + 150
+    );
+  });
+
+  test('legitimate hillside-like route just under thresholds is NOT rejected',
+      () {
+    // Example: 200m straight-line hillside walk with switchbacks -> 649m actual path
+    // straightM*2.5 + 150 = 650m (649m is just under).
+    // shownMeters = 440m -> 440*1.5 = 660m (649m is just under).
+    final pts = PedRouteService.parsePedRouteResponse(
+      routeJsonWithLength(649.0),
+      shownMeters: 440,
+      straightM: 200.0,
+    );
+    expect(pts, isNotNull);
+    expect(pts!.length, 3);
+  });
+
+  test('anomalous mode 1 retries with travelMode 3 and succeeds', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('ped_route_detour3_');
+    final modes = <String>[];
+    try {
+      final client = MockClient((req) async {
+        final mode = req.url.queryParameters['travelMode']!;
+        modes.add(mode);
+        if (mode == '1') return http.Response(routeJsonWithLength(900), 200);
+        return http.Response(routeJsonWithLength(250), 200);
+      });
+
+      PedRouteService.instance.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+      );
+
+      final pts = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+        shownMeters: 200,
+      );
+      expect(pts, isNotNull);
+      expect(modes, ['1', '3']);
+    } finally {
+      PedRouteService.instance.resetForTesting();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    }
+  });
+
+  test('anomalous modes 1 and 3 retry with travelMode 5 and succeed', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('ped_route_detour5_');
+    final modes = <String>[];
+    try {
+      final client = MockClient((req) async {
+        final mode = req.url.queryParameters['travelMode']!;
+        modes.add(mode);
+        if (mode == '1' || mode == '3') {
+          return http.Response(routeJsonWithLength(900), 200);
+        }
+        return http.Response(routeJsonWithLength(250), 200);
+      });
+
+      PedRouteService.instance.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+      );
+
+      final pts = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+        shownMeters: 200,
+      );
+      expect(pts, isNotNull);
+      expect(modes, ['1', '3', '5']);
+    } finally {
+      PedRouteService.instance.resetForTesting();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    }
+  });
+
+  test('persistent anomaly across modes 1, 3, 5 returns null', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('ped_route_anom_all_');
+    final modes = <String>[];
+    try {
+      final client = MockClient((req) async {
+        modes.add(req.url.queryParameters['travelMode']!);
+        return http.Response(routeJsonWithLength(1200), 200);
+      });
+
+      PedRouteService.instance.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+      );
+
+      final pts = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+        shownMeters: 200,
+      );
+      expect(pts, isNull);
+      expect(modes, ['1', '3', '5']);
+    } finally {
+      PedRouteService.instance.resetForTesting();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    }
+  });
+
+  test('normal route untouched (single request with travelMode 1)', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('ped_route_normal_');
+    final modes = <String>[];
+    try {
+      final client = MockClient((req) async {
+        modes.add(req.url.queryParameters['travelMode']!);
+        return http.Response(routeJsonWithLength(240), 200);
+      });
+
+      PedRouteService.instance.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+      );
+
+      final pts = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+        shownMeters: 200,
+      );
+      expect(pts, isNotNull);
+      expect(modes, ['1']);
+    } finally {
+      PedRouteService.instance.resetForTesting();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    }
+  });
+
+  test('disk cache uses ped_route_cache_v2.json filename', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('ped_route_v2_');
+    try {
+      expect(PedRouteService.cacheFileName, 'ped_route_cache_v2.json');
+      final client = MockClient((_) async {
+        return http.Response(_samplePedRouteJson, 200);
+      });
+
+      PedRouteService.instance.setTestOverrides(
+        client: client,
+        dirProvider: () async => tmpDir,
+      );
+
+      final pts = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.4130,
+        fromLng: 114.2090,
+        toLat: 22.4140,
+        toLng: 114.2102,
+      );
+      expect(pts, isNotNull);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(File('${tmpDir.path}/ped_route_cache_v2.json').existsSync(), isTrue);
+      expect(File('${tmpDir.path}/ped_route_cache_v1.json').existsSync(), isFalse);
+    } finally {
+      PedRouteService.instance.resetForTesting();
+      if (await tmpDir.exists()) {
+        await tmpDir.delete(recursive: true);
+      }
+    }
+  });
 }

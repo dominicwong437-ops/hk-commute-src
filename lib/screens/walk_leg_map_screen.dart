@@ -346,7 +346,9 @@ class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '概略步行路線（直線示意）',
+                          _walkPolyline != null
+                              ? '實際行人路路線'
+                              : '概略步行路線（直線示意）',
                           style: TextStyle(
                             fontSize: 12,
                             color: tokens.subtle,

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,8 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/screens/walk_leg_map_screen.dart';
 import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/ped_route_service.dart';
 import 'package:hk_transit_app/widgets/hk_map_tiles.dart';
 import 'package:hk_transit_app/widgets/route_leg_timeline.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void _noopPick(TransitPlace _, bool _) {}
 
@@ -299,6 +304,66 @@ void main() {
         await tester.pump();
       }
       expect(ctrl.camera.zoom, HkMapTiles.minZoom);
+    },
+  );
+
+  testWidgets(
+    'info card shows 實際行人路路線 when PedRouteService returns a polyline',
+    (tester) async {
+      PedRouteService.instance.resetForTesting();
+      final client = MockClient((_) async {
+        return http.Response(
+          '{"routes":{"features":[{"attributes":{"Total_Length":310.0},'
+          '"geometry":{"paths":[[[114.1580,22.2819,10.0],'
+          '[114.1580,22.2832,12.0],[114.1580,22.2846,14.0]]]}}]}}',
+          200,
+        );
+      });
+      PedRouteService.instance.setTestOverrides(
+        client: client,
+        dirProvider: () async => throw const FileSystemException('no disk'),
+      );
+      addTearDown(PedRouteService.instance.resetForTesting);
+      final pts = await PedRouteService.instance.getWalkPolyline(
+        fromLat: 22.2819,
+        fromLng: 114.1580,
+        toLat: 22.2846,
+        toLng: 114.1580,
+        shownMeters: 300,
+      );
+      expect(pts, isNotNull);
+
+      final walk300m = RouteLeg(
+        mode: TransportMode.walk,
+        routeNo: '步行',
+        routeDisplay: '步行',
+        fromName: '中環站',
+        toName: '交易廣場',
+        stopsCount: 0,
+        durationMin: 4,
+        adultFare: 0,
+        note: '行人天橋',
+        walkMin: 4,
+        walkMeters: 300,
+        fromLat: 22.2819,
+        fromLng: 114.1580,
+        toLat: 22.2846,
+        toLng: 114.1580,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.light(),
+          home: WalkLegMapScreen(
+            leg: walk300m,
+            tileLayerOverride: const SizedBox.shrink(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('實際行人路路線'), findsOneWidget);
+      expect(find.text('概略步行路線（直線示意）'), findsNothing);
     },
   );
 }

@@ -27,7 +27,14 @@ class PedRouteService {
   static const Duration initialBackoff = Duration(milliseconds: 250);
   static const Duration requestTimeout = Duration(seconds: 3);
   static const Duration negativeCacheTtl = Duration(minutes: 10);
+  static const String cacheFileName = 'ped_route_cache_v2.json';
   static const String travelModeShortestPath = '1';
+  static const List<String> _travelModes = [
+    travelModeShortestPath,
+    '3',
+    '5',
+  ];
+  static const Distance _distance = Distance();
   static const String _endpoint =
       'https://mapapi.hkmapservice.gov.hk/PedRoute/NAServer/route/solve';
 
@@ -139,6 +146,23 @@ class PedRouteService {
     }
   }
 
+  @visibleForTesting
+  static bool isAnomalousRoute({
+    required double apiLen,
+    int? shownMeters,
+    double straightM = 0,
+  }) {
+    if (shownMeters != null &&
+        apiLen > shownMeters * 1.5 &&
+        (apiLen - shownMeters) > 120) {
+      return true;
+    }
+    if (straightM > 30 && apiLen > straightM * 2.5 + 150) {
+      return true;
+    }
+    return false;
+  }
+
   Future<({List<LatLng>? pts, bool isTransient})> _fetchFromApi({
     required double fromLat,
     required double fromLng,
@@ -146,91 +170,132 @@ class PedRouteService {
     required double toLng,
     int? shownMeters,
   }) async {
-    final uri = Uri.parse(_endpoint).replace(
-      queryParameters: {
-        'stops': '$fromLng,$fromLat;$toLng,$toLat',
-        'travelMode': travelModeShortestPath,
-        'returnZ': 'true',
-        'outSR': '4326',
-        'f': 'json',
-      },
+    final straightM = _distance.as(
+      LengthUnit.Meter,
+      LatLng(fromLat, fromLng),
+      LatLng(toLat, toLng),
     );
 
     final client = _injectedClient ?? http.Client();
     final ownClient = _injectedClient == null;
     try {
-      for (int attempt = 0; attempt <= maxTransientRetries; attempt++) {
-        if (attempt > 0) {
-          await _delay(initialBackoff * (1 << (attempt - 1)));
-        }
-        try {
-          final resp = await client.get(uri).timeout(requestTimeout);
-          if (resp.statusCode == 429 || resp.statusCode >= 500) {
-            if (attempt < maxTransientRetries) continue;
-            return (pts: null, isTransient: true);
+      for (final travelMode in _travelModes) {
+        final uri = Uri.parse(_endpoint).replace(
+          queryParameters: {
+            'stops': '$fromLng,$fromLat;$toLng,$toLat',
+            'travelMode': travelMode,
+            'returnZ': 'true',
+            'outSR': '4326',
+            'f': 'json',
+          },
+        );
+
+        String? body;
+        bool isTransient = false;
+        for (int attempt = 0; attempt <= maxTransientRetries; attempt++) {
+          if (attempt > 0) {
+            await _delay(initialBackoff * (1 << (attempt - 1)));
           }
-          if (resp.statusCode != 200) {
+          try {
+            final resp = await client.get(uri).timeout(requestTimeout);
+            if (resp.statusCode == 429 || resp.statusCode >= 500) {
+              if (attempt < maxTransientRetries) continue;
+              isTransient = true;
+              break;
+            }
+            if (resp.statusCode != 200) {
+              return (pts: null, isTransient: false);
+            }
+            body = resp.body;
+            break;
+          } on TimeoutException {
+            if (attempt < maxTransientRetries) continue;
+            isTransient = true;
+            break;
+          } on SocketException {
+            if (attempt < maxTransientRetries) continue;
+            isTransient = true;
+            break;
+          } on HttpException {
+            if (attempt < maxTransientRetries) continue;
+            isTransient = true;
+            break;
+          } on http.ClientException {
+            if (attempt < maxTransientRetries) continue;
+            isTransient = true;
+            break;
+          } catch (_) {
             return (pts: null, isTransient: false);
           }
-          final pts = parsePedRouteResponse(resp.body, shownMeters: shownMeters);
-          return (pts: pts, isTransient: false);
-        } on TimeoutException {
-          if (attempt < maxTransientRetries) continue;
+        }
+
+        if (isTransient) {
           return (pts: null, isTransient: true);
-        } on SocketException {
-          if (attempt < maxTransientRetries) continue;
-          return (pts: null, isTransient: true);
-        } on HttpException {
-          if (attempt < maxTransientRetries) continue;
-          return (pts: null, isTransient: true);
-        } on http.ClientException {
-          if (attempt < maxTransientRetries) continue;
-          return (pts: null, isTransient: true);
-        } catch (_) {
+        }
+        if (body == null) {
           return (pts: null, isTransient: false);
         }
+
+        final parsed = _parsePedRouteWithLength(body);
+        if (parsed.pts == null) {
+          return (pts: null, isTransient: false);
+        }
+        if (parsed.totalLength != null &&
+            isAnomalousRoute(
+              apiLen: parsed.totalLength!,
+              shownMeters: shownMeters,
+              straightM: straightM,
+            )) {
+          debugPrint(
+            '[PedRouteService] Anomalous detour on travelMode $travelMode: '
+            'apiLen=${parsed.totalLength!.round()}m, '
+            'shown=${shownMeters}m, straight=${straightM.round()}m',
+          );
+          continue;
+        }
+        return (pts: parsed.pts, isTransient: false);
       }
-      return (pts: null, isTransient: true);
+      return (pts: null, isTransient: false);
     } finally {
       if (ownClient) client.close();
     }
   }
 
-  @visibleForTesting
-  static List<LatLng>? parsePedRouteResponse(
-    String jsonBody, {
-    int? shownMeters,
-  }) {
+  static ({List<LatLng>? pts, double? totalLength}) _parsePedRouteWithLength(
+    String jsonBody,
+  ) {
     try {
       final decoded = jsonDecode(jsonBody);
-      if (decoded is! Map<String, dynamic>) return null;
+      if (decoded is! Map<String, dynamic>) {
+        return (pts: null, totalLength: null);
+      }
       final routes = decoded['routes'];
-      if (routes is! Map<String, dynamic>) return null;
+      if (routes is! Map<String, dynamic>) {
+        return (pts: null, totalLength: null);
+      }
       final features = routes['features'];
-      if (features is! List || features.isEmpty) return null;
+      if (features is! List || features.isEmpty) {
+        return (pts: null, totalLength: null);
+      }
       final first = features.first;
-      if (first is! Map<String, dynamic>) return null;
+      if (first is! Map<String, dynamic>) {
+        return (pts: null, totalLength: null);
+      }
 
+      double? totalLength;
       final attrs = first['attributes'];
-      if (shownMeters != null &&
-          shownMeters > 0 &&
-          attrs is Map<String, dynamic>) {
-        final apiLen = (attrs['Total_Length'] as num?)?.toDouble();
-        if (apiLen != null && apiLen > 0) {
-          final diffRatio = (apiLen - shownMeters).abs() / shownMeters;
-          if (diffRatio > 0.35) {
-            debugPrint(
-              '[PedRouteService] API length ${apiLen.round()}m differs from '
-              'shown ${shownMeters}m by ${(diffRatio * 100).round()}%',
-            );
-          }
-        }
+      if (attrs is Map<String, dynamic>) {
+        totalLength = (attrs['Total_Length'] as num?)?.toDouble();
       }
 
       final geometry = first['geometry'];
-      if (geometry is! Map<String, dynamic>) return null;
+      if (geometry is! Map<String, dynamic>) {
+        return (pts: null, totalLength: totalLength);
+      }
       final paths = geometry['paths'];
-      if (paths is! List || paths.isEmpty) return null;
+      if (paths is! List || paths.isEmpty) {
+        return (pts: null, totalLength: totalLength);
+      }
 
       final result = <LatLng>[];
       for (final path in paths) {
@@ -243,10 +308,32 @@ class PedRouteService {
           result.add(LatLng(lat, lng));
         }
       }
-      return result.length >= 2 ? result : null;
+      return (
+        pts: result.length >= 2 ? result : null,
+        totalLength: totalLength,
+      );
     } catch (_) {
+      return (pts: null, totalLength: null);
+    }
+  }
+
+  @visibleForTesting
+  static List<LatLng>? parsePedRouteResponse(
+    String jsonBody, {
+    int? shownMeters,
+    double straightM = 0,
+  }) {
+    final parsed = _parsePedRouteWithLength(jsonBody);
+    if (parsed.pts == null) return null;
+    if (parsed.totalLength != null &&
+        isAnomalousRoute(
+          apiLen: parsed.totalLength!,
+          shownMeters: shownMeters,
+          straightM: straightM,
+        )) {
       return null;
     }
+    return parsed.pts;
   }
 
   Future<File?> _cacheFile() async {
@@ -254,7 +341,7 @@ class PedRouteService {
       final dir = _dirProvider != null
           ? await _dirProvider!()
           : await getApplicationSupportDirectory();
-      return File('${dir.path}/ped_route_cache_v1.json');
+      return File('${dir.path}/$cacheFileName');
     } catch (_) {
       return null;
     }
