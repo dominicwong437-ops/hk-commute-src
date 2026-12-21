@@ -95,6 +95,23 @@ class HkMapTiles {
     return (provider: provider, layer: layer);
   }
 
+  /// Installs and opens the local PMTiles vector map layer when available.
+  ///
+  /// Returns `null` when installation fails, returns no path, or throws,
+  /// allowing callers to fall back silently to LandsD raster layers.
+  /// Caller owns and must dispose `provider` if non-null.
+  static Future<({LocalPmTilesVectorTileProvider? provider, Widget layer})?>
+      initVectorMap({String labelLang = 'tc'}) async {
+    try {
+      final result = await ensureVectorMapInstalled();
+      if (!result.ok || result.filePath == null) return null;
+      return await openVectorLayer(result.filePath!, labelLang: labelLang);
+    } catch (_) {
+      // Automatic fallback to LandsD raster layers.
+      return null;
+    }
+  }
+
   static const String vectorStyleAssetPath = 'assets/map/style_light.json';
 
   /// Soft low-saturation muted gray-tone matrix for Light Mode (matching hkbus.app:

@@ -305,24 +305,16 @@ class _NearbyMapTabState extends State<NearbyMapTab>
   }
 
   Future<void> _initVectorMap() async {
-    try {
-      final result = await HkMapTiles.ensureVectorMapInstalled();
-      if (!result.ok || result.filePath == null) return;
-      final opened = await HkMapTiles.openVectorLayer(
-        result.filePath!,
-        labelLang: 'tc',
-      );
-      if (!mounted) {
-        opened.provider?.dispose();
-        return;
-      }
-      setState(() {
-        _vectorProvider = opened.provider;
-        _vectorLayer = opened.layer;
-      });
-    } catch (_) {
-      // Automatic fallback to LandsD raster layers.
+    final opened = await HkMapTiles.initVectorMap(labelLang: 'tc');
+    if (opened == null) return;
+    if (!mounted) {
+      opened.provider?.dispose();
+      return;
     }
+    setState(() {
+      _vectorProvider = opened.provider;
+      _vectorLayer = opened.layer;
+    });
   }
 
   @override

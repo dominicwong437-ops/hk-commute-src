@@ -7,7 +7,6 @@ import 'package:latlong2/latlong.dart';
 import '../models/transit_models.dart';
 import '../services/app_prefs.dart';
 import '../services/local_pmtiles_provider.dart';
-import '../services/map_pmtiles_installer.dart';
 import '../services/ped_route_service.dart';
 import '../services/place_names.dart';
 import '../theme/app_tokens.dart';
@@ -49,25 +48,16 @@ class _WalkLegMapScreenState extends State<WalkLegMapScreen> {
   }
 
   Future<void> _initVectorMap() async {
-    try {
-      final result = await const MapPmTilesInstaller().ensureInstalled();
-      if (!result.ok || result.filePath == null) return;
-      final provider = await LocalPmTilesVectorTileProvider.open(result.filePath!);
-      final layer = await HkMapTiles.buildVectorLayer(
-        provider: provider,
-        labelLang: 'tc',
-      );
-      if (!mounted) {
-        provider.dispose();
-        return;
-      }
-      setState(() {
-        _vectorProvider = provider;
-        _vectorLayer = layer;
-      });
-    } catch (_) {
-      // Automatic fallback to LandsD raster layers.
+    final opened = await HkMapTiles.initVectorMap(labelLang: 'tc');
+    if (opened == null) return;
+    if (!mounted) {
+      opened.provider?.dispose();
+      return;
     }
+    setState(() {
+      _vectorProvider = opened.provider;
+      _vectorLayer = opened.layer;
+    });
   }
 
   Future<void> _loadWalkGeometry() async {
