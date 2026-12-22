@@ -111,3 +111,122 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
           path: logs/
+
+  build:
+    needs: crawl
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out hk-commute-src
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Python environment
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+
+      - name: Install pytest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --upgrade pip
+          python3 -m pip install pytest
+
+      - name: Download crawl-outputs artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: crawl-outputs
+          path: crawl-outputs
+
+      - name: Prepare logs directory
+        shell: bash
+        run: mkdir -p logs
+
+      - name: Build transit DB, route flags, and refresh official routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            cp assets/hk_transit_db.bin "$RUNNER_TEMP/baseline_hk_transit_db.bin"
+            python3 tools/build_transit_db.py \
+              --hb crawl-outputs/routeFareList.min.json \
+              --base assets/hk_transit_db.bin \
+              --kaito tools/kaito_ferry.json \
+              --nlb-fares tools/nlb_holiday_fares.json \
+              --emit-stale "$RUNNER_TEMP/stale_routes.json" \
+              --out "$RUNNER_TEMP/hk_transit_db.bin"
+            cp "$RUNNER_TEMP/hk_transit_db.bin" assets/hk_transit_db.bin
+            python3 tools/build_route_flags.py \
+              --stale "$RUNNER_TEMP/stale_routes.json" \
+              --hb crawl-outputs/routeFareList.min.json
+            python3 tools/refresh_official_routes.py
+          } 2>&1 | tee logs/build.log
+
+      - name: Gate - compare_transit_db.py --normalize
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/compare_transit_db.py --normalize "$RUNNER_TEMP/baseline_hk_transit_db.bin" assets/hk_transit_db.bin 2>&1 | tee logs/compare_transit_db.log
+
+      - name: Gate - route count >= 95% of bundled DB
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c "
+          import gzip, json, os, pathlib, sys
+          old_n = len(json.loads(gzip.decompress(pathlib.Path(os.environ['RUNNER_TEMP'], 'baseline_hk_transit_db.bin').read_bytes()))['routes'])
+          new_n = len(json.loads(gzip.decompress(pathlib.Path('assets/hk_transit_db.bin').read_bytes()))['routes'])
+          min_n = old_n * 0.95
+          print(f'Route count: baseline={old_n}, built={new_n}, min_required(95%)={min_n:.1f}')
+          if new_n < min_n:
+              print(f'FAIL: built route count {new_n} < 95% of baseline {old_n} ({min_n:.1f})', file=sys.stderr)
+              sys.exit(1)
+          print('PASS: route count >= 95% of baseline')
+          " 2>&1 | tee logs/route_count.log
+
+      - name: Gate - compare_fares.py (non-allowlisted=0)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/compare_fares.py 2>&1 | tee logs/compare_fares.log
+          grep -q 'non-allowlisted=0' logs/compare_fares.log
+
+      - name: Gate - pytest
+        shell: bash
+        run: |
+          set -euo pipefail
+          pytest \
+            tools/test_build_transit_db.py \
+            tools/test_db_overrides_c7.py \
+            tools/test_publish_remote_data.py \
+            tools/test_push_remote_data.py \
+            tools/test_refresh_official_routes.py \
+            2>&1 | tee logs/pytest.log
+
+      - name: Upload built assets artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: built-assets
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            assets/hk_transit_db.bin
+            assets/route_flags.json
+            tools/official/official_routes.csv
+            ${{ runner.temp }}/stale_routes.json
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          retention-days: 7
+          if-no-files-found: warn
+          path: logs/
+
