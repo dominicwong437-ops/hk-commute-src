@@ -168,4 +168,24 @@ void main() {
       'Lower Deck',
     );
   });
+
+  test('Location search uses www.map.gov.hk as primary host without duplicate fallback', () async {
+    HkLocationSearchService.clearCache();
+    final requestedHosts = <String>[];
+    final mockClient = MockClient((req) async {
+      requestedHosts.add(req.url.host);
+      return http.Response('[]', 200);
+    });
+    await HkLocationSearchService.searchLocations(
+      'central',
+      client: mockClient,
+      enableFallbacks: true,
+    );
+    expect(requestedHosts.first, 'www.map.gov.hk');
+    expect(
+      requestedHosts.where((h) => h == 'www.map.gov.hk').length,
+      1,
+    );
+    expect(requestedHosts, isNot(contains('geodata.gov.hk')));
+  });
 }

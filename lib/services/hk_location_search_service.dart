@@ -19,8 +19,7 @@ class _CachedGeoResults {
 class HkLocationSearchService {
   HkLocationSearchService._();
 
-  static const String geoDataHost = 'geodata.gov.hk';
-  static const String mapGovHost = 'www.map.gov.hk';
+  static const String geoDataHost = 'www.map.gov.hk';
   static const String locationSearchPath = '/gs/api/v1.0.0/locationSearch';
   static const Duration defaultDebounce = Duration(milliseconds: 450);
   static const Duration _cacheTtl = Duration(minutes: 10);
@@ -384,21 +383,9 @@ class HkLocationSearchService {
 
       if (!enableFallbacks) return const [];
 
-      // 2. Official CSDI mirror (www.map.gov.hk — Lands Department)
-      final mapGovResults = await _queryLocationSearchHost(
-        activeClient,
-        host: mapGovHost,
-        query: trimmed,
-        maxResults: maxResults,
-      );
-      if (mapGovResults.isNotEmpty) {
-        _cache[cacheKey] = _CachedGeoResults(mapGovResults, DateTime.now());
-        return mapGovResults;
-      }
-
       if (landsDepartmentOnly) return const [];
 
-      // 3. Fallback: OGCIO Address Lookup Service (ALS)
+      // 2. Fallback: OGCIO Address Lookup Service (ALS)
       final alsResults = await _queryOgcioAls(activeClient, trimmed);
       if (alsResults.isNotEmpty) {
         _cache[cacheKey] = _CachedGeoResults(alsResults, DateTime.now());
