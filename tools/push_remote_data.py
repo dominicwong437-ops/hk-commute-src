@@ -28,9 +28,17 @@ POLL_TIMEOUT_SEC = 120
 POLL_INTERVAL_SEC = 5
 
 
-def _run_publish() -> int:
+def _run_publish(
+    seed_from: pathlib.Path | None = None,
+    min_versions: list[str] | None = None,
+) -> int:
+    cmd = [sys.executable, str(PUBLISH_SCRIPT)]
+    if seed_from is not None:
+        cmd.extend(["--seed-from", str(seed_from)])
+    for spec in min_versions or []:
+        cmd.extend(["--min-version", spec])
     proc = subprocess.run(
-        [sys.executable, str(PUBLISH_SCRIPT)],
+        cmd,
         cwd=str(ROOT),
         capture_output=True,
         text=True,
@@ -169,6 +177,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Push remote data bundle to GitHub Pages docs/.")
     parser.add_argument("--dry-run", action="store_true", help="Do everything except push; print file list and diff.")
     parser.add_argument("--verify-live", action="store_true", help="Verify live site files against live manifest.json.")
+    parser.add_argument(
+        "--min-version",
+        action="append",
+        default=[],
+        metavar="NAME=N",
+        help="Repeatable floor version passed through unchanged to publish_remote_data.py.",
+    )
     args = parser.parse_args()
 
     if args.verify_live:
@@ -177,12 +192,6 @@ def main() -> int:
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     if not token and not args.dry_run:
         print("Error: GITHUB_TOKEN environment variable is not set.", file=sys.stderr)
-        return 1
-
-    try:
-        data_version = _run_publish()
-    except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
         return 1
 
     tmpdir = pathlib.Path(tempfile.mkdtemp(prefix="hk_transit_push_"))
@@ -198,6 +207,12 @@ def main() -> int:
 
         docs_dir = repo_dir / "docs"
         docs_dir.mkdir(parents=True, exist_ok=True)
+
+        try:
+            data_version = _run_publish(docs_dir, args.min_version)
+        except Exception as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
         if _docs_data_matches(docs_dir, OUT_DIR):
             print("No data changes; nothing to push")

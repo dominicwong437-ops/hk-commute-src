@@ -113,6 +113,80 @@ class PushRemoteDataTests(unittest.TestCase):
             with mock.patch("sys.argv", ["push_remote_data.py", "--verify-live"]):
                 self.assertEqual(push_remote_data.main(), 1)
 
+    def test_clone_before_publish_passes_seed_from_and_min_versions(self) -> None:
+        calls: list[tuple[str, list[str]]] = []
+
+        def fake_git(args, cwd, env):
+            calls.append(("git", list(args)))
+            if args[0] == "clone":
+                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+            if args[0] == "status":
+                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+            return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+
+        def fake_run_publish(*args, **kwargs):
+            calls.append(("publish", list(args)))
+            return 15
+
+        with mock.patch.object(push_remote_data, "_git", side_effect=fake_git):
+            with mock.patch.object(push_remote_data, "_run_publish", side_effect=fake_run_publish):
+                with mock.patch.object(push_remote_data, "_docs_data_matches", return_value=True):
+                    with mock.patch(
+                        "sys.argv",
+                        [
+                            "push_remote_data.py",
+                            "--dry-run",
+                            "--min-version",
+                            "search_denylist.json=2",
+                            "--min-version",
+                            "hk_transit_db.bin=22",
+                        ],
+                    ):
+                        rc = push_remote_data.main()
+
+        self.assertEqual(rc, 0)
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertEqual(calls[0][0], "git")
+        self.assertEqual(calls[0][1][0], "clone")
+        self.assertEqual(calls[1][0], "publish")
+        clone_repo_dir = pathlib.Path(calls[0][1][4])
+        expected_seed = clone_repo_dir / "docs"
+        # _run_publish(seed_from=..., min_versions=...)
+        self.assertEqual(len(calls[1][1]), 2)
+        self.assertEqual(calls[1][1][0], expected_seed)
+        self.assertEqual(calls[1][1][1], ["search_denylist.json=2", "hk_transit_db.bin=22"])
+
+    def test_failed_clone_aborts_before_publish_and_commit(self) -> None:
+        with mock.patch.object(
+            push_remote_data,
+            "_git",
+            side_effect=subprocess.CalledProcessError(128, ["git", "clone"], stderr="clone failed"),
+        ):
+            with mock.patch.object(push_remote_data, "_run_publish") as mock_publish:
+                with mock.patch("sys.argv", ["push_remote_data.py", "--dry-run"]):
+                    rc = push_remote_data.main()
+        self.assertEqual(rc, 1)
+        mock_publish.assert_not_called()
+
+    def test_failed_publish_aborts_before_commit(self) -> None:
+        git_calls: list[list[str]] = []
+
+        def fake_git(args, cwd, env):
+            git_calls.append(list(args))
+            return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(push_remote_data, "_git", side_effect=fake_git):
+            with mock.patch.object(
+                push_remote_data,
+                "_run_publish",
+                side_effect=RuntimeError("publish failed"),
+            ):
+                with mock.patch("sys.argv", ["push_remote_data.py", "--dry-run"]):
+                    rc = push_remote_data.main()
+        self.assertEqual(rc, 1)
+        self.assertEqual([c[0] for c in git_calls], ["clone"])
+
 
 if __name__ == "__main__":
     unittest.main()
+
