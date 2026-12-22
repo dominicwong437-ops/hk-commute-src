@@ -186,7 +186,198 @@ class PushRemoteDataTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual([c[0] for c in git_calls], ["clone"])
 
+    def _make_throwaway_key_and_out(self, root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path, str]:
+        import hashlib
+        import json
+
+        key_path = root / "test_key.pem"
+        key_path.write_text("-----BEGIN PRIVATE KEY-----\nTHROWAWAY\n-----END PRIVATE KEY-----\n", encoding="utf-8")
+        key_id = "test-key-001"
+        trusted_keys_path = root / "trusted_keys.dart"
+        trusted_keys_path.write_text(
+            f"const kTrustedManifestKeys = [TrustedPublicKey(keyId: '{key_id}', publicKeyBase64: 'AAAA')];\n",
+            encoding="utf-8",
+        )
+        out_dir = root / "out"
+        out_dir.mkdir()
+        payload = b'{"ok":true}'
+        (out_dir / "a.json").write_bytes(payload)
+        manifest = {
+            "schemaVersion": 1,
+            "dataVersion": 15,
+            "files": {"a.json": {"url": "a.json", "sha256": hashlib.sha256(payload).hexdigest(), "version": 1}},
+        }
+        (out_dir / "manifest.json").write_bytes(
+            (json.dumps(manifest, indent=2) + "\r\n").encode("utf-8")
+        )
+        return key_path, trusted_keys_path, out_dir, key_id
+
+    def test_changed_data_without_key_aborts_before_commit(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            out_dir = root / "out"
+            out_dir.mkdir()
+            (out_dir / "manifest.json").write_text('{"dataVersion": 15, "files": {}}\n', encoding="utf-8")
+            git_calls: list[list[str]] = []
+
+            def fake_git(args, cwd, env):
+                git_calls.append(list(args))
+                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+
+            with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "fake-token"}, clear=False):
+                with mock.patch.object(push_remote_data, "OUT_DIR", out_dir):
+                    with mock.patch.object(push_remote_data, "MANIFEST_PATH", out_dir / "manifest.json"):
+                        with mock.patch.object(push_remote_data, "_git", side_effect=fake_git):
+                            with mock.patch.object(push_remote_data, "_run_publish", return_value=15):
+                                with mock.patch.object(push_remote_data, "_docs_data_matches", return_value=False):
+                                    with mock.patch("sys.argv", ["push_remote_data.py"]):
+                                        rc = push_remote_data.main()
+
+            self.assertEqual(rc, 1)
+            self.assertNotIn("commit", [c[0] for c in git_calls])
+            self.assertNotIn("add", [c[0] for c in git_calls])
+
+    def test_sign_and_verify_before_commit_with_lf(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            key_path, _trusted_keys_path, out_dir, key_id = self._make_throwaway_key_and_out(root)
+            calls: list[tuple[str, list[str]]] = []
+
+            def fake_git(args, cwd, env):
+                calls.append(("git", list(args)))
+                if args[0] == "status":
+                    return subprocess.CompletedProcess(
+                        args=args, returncode=0, stdout=" M docs/manifest.json\n", stderr=""
+                    )
+                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+
+            orig_run = subprocess.run
+
+            def fake_subprocess_run(cmd, *args, **kwargs):
+                calls.append(("subprocess", [str(c) for c in cmd]))
+                return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="OK\n", stderr="")
+
+            env = {k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}
+            with mock.patch.dict(os.environ, env, clear=True):
+                with mock.patch.object(push_remote_data, "OUT_DIR", out_dir):
+                    with mock.patch.object(push_remote_data, "MANIFEST_PATH", out_dir / "manifest.json"):
+                        with mock.patch.object(push_remote_data, "_git", side_effect=fake_git):
+                            with mock.patch.object(push_remote_data, "_run_publish", return_value=15):
+                                with mock.patch.object(push_remote_data, "_docs_data_matches", return_value=False):
+                                    with mock.patch("subprocess.run", side_effect=fake_subprocess_run):
+                                        with mock.patch(
+                                            "sys.argv",
+                                            [
+                                                "push_remote_data.py",
+                                                "--dry-run",
+                                                "--key",
+                                                str(key_path),
+                                                "--key-id",
+                                                key_id,
+                                            ],
+                                        ):
+                                            rc = push_remote_data.main()
+
+            self.assertEqual(rc, 0)
+            sub_cmds = [c[1] for c in calls if c[0] == "subprocess"]
+            self.assertEqual(len(sub_cmds), 2)
+            self.assertIn("sign_manifest.py", sub_cmds[0][1])
+            self.assertIn("--no-bump", sub_cmds[0])
+            self.assertIn("--key", sub_cmds[0])
+            self.assertIn(str(key_path), sub_cmds[0])
+            self.assertIn("--key-id", sub_cmds[0])
+            self.assertIn(key_id, sub_cmds[0])
+            self.assertIn("verify_manifest.py", sub_cmds[1][1])
+            self.assertNotIn(b"\r\n", (out_dir / "manifest.json").read_bytes())
+
+    def test_failed_sign_aborts_before_commit(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            key_path, _trusted_keys_path, out_dir, key_id = self._make_throwaway_key_and_out(root)
+            git_calls: list[list[str]] = []
+
+            def fake_git(args, cwd, env):
+                git_calls.append(list(args))
+                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+
+            def fake_subprocess_run(cmd, *args, **kwargs):
+                return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr="sign error")
+
+            env = {k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}
+            with mock.patch.dict(os.environ, env, clear=True):
+                with mock.patch.object(push_remote_data, "OUT_DIR", out_dir):
+                    with mock.patch.object(push_remote_data, "MANIFEST_PATH", out_dir / "manifest.json"):
+                        with mock.patch.object(push_remote_data, "_git", side_effect=fake_git):
+                            with mock.patch.object(push_remote_data, "_run_publish", return_value=15):
+                                with mock.patch.object(push_remote_data, "_docs_data_matches", return_value=False):
+                                    with mock.patch("subprocess.run", side_effect=fake_subprocess_run):
+                                        with mock.patch(
+                                            "sys.argv",
+                                            [
+                                                "push_remote_data.py",
+                                                "--dry-run",
+                                                "--key",
+                                                str(key_path),
+                                                "--key-id",
+                                                key_id,
+                                            ],
+                                        ):
+                                            rc = push_remote_data.main()
+
+            self.assertEqual(rc, 1)
+            self.assertNotIn("add", [c[0] for c in git_calls])
+            self.assertNotIn("commit", [c[0] for c in git_calls])
+
+    def test_failed_verify_aborts_before_commit(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            key_path, _trusted_keys_path, out_dir, key_id = self._make_throwaway_key_and_out(root)
+            git_calls: list[list[str]] = []
+
+            def fake_git(args, cwd, env):
+                git_calls.append(list(args))
+                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+
+            def fake_subprocess_run(cmd, *args, **kwargs):
+                if "sign_manifest.py" in str(cmd[1]):
+                    return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="Signed\n", stderr="")
+                return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr="Invalid signature")
+
+            env = {k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}
+            with mock.patch.dict(os.environ, env, clear=True):
+                with mock.patch.object(push_remote_data, "OUT_DIR", out_dir):
+                    with mock.patch.object(push_remote_data, "MANIFEST_PATH", out_dir / "manifest.json"):
+                        with mock.patch.object(push_remote_data, "_git", side_effect=fake_git):
+                            with mock.patch.object(push_remote_data, "_run_publish", return_value=15):
+                                with mock.patch.object(push_remote_data, "_docs_data_matches", return_value=False):
+                                    with mock.patch("subprocess.run", side_effect=fake_subprocess_run):
+                                        with mock.patch(
+                                            "sys.argv",
+                                            [
+                                                "push_remote_data.py",
+                                                "--dry-run",
+                                                "--key",
+                                                str(key_path),
+                                                "--key-id",
+                                                key_id,
+                                            ],
+                                        ):
+                                            rc = push_remote_data.main()
+
+            self.assertEqual(rc, 1)
+            self.assertNotIn("add", [c[0] for c in git_calls])
+            self.assertNotIn("commit", [c[0] for c in git_calls])
+
 
 if __name__ == "__main__":
     unittest.main()
+
 

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import stat
 import subprocess
@@ -19,6 +20,9 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PUBLISH_SCRIPT = ROOT / "tools" / "publish_remote_data.py"
+SIGN_SCRIPT = ROOT / "tools" / "sign_manifest.py"
+VERIFY_SCRIPT = ROOT / "tools" / "verify_manifest.py"
+TRUSTED_KEYS_PATH = ROOT / "lib" / "config" / "trusted_keys.dart"
 OUT_DIR = ROOT / "tools" / "out" / "remote_data"
 MANIFEST_PATH = OUT_DIR / "manifest.json"
 REPO_URL = "https://github.com/dominicwong437-ops/hk_transit_app.git"
@@ -26,6 +30,73 @@ LIVE_BASE_URL = "https://dominicwong437-ops.github.io/hk_transit_app"
 LIVE_MANIFEST_URL = f"{LIVE_BASE_URL}/manifest.json"
 POLL_TIMEOUT_SEC = 120
 POLL_INTERVAL_SEC = 5
+
+
+def _normalize_lf(path: pathlib.Path) -> None:
+    if not path.exists():
+        return
+    raw = path.read_bytes()
+    lf = raw.replace(b"\r\n", b"\n")
+    if lf != raw:
+        path.write_bytes(lf)
+
+
+def _lookup_trusted_pub(key_id: str | None) -> str | None:
+    if not key_id or not TRUSTED_KEYS_PATH.exists():
+        return None
+    text = TRUSTED_KEYS_PATH.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"keyId\s*:\s*['\"]" + re.escape(key_id) + r"['\"].*?publicKeyBase64\s*:\s*['\"]([^'\"]+)['\"]",
+        re.S,
+    )
+    match = pattern.search(text)
+    return match.group(1) if match else None
+
+
+def _sign_and_verify(manifest_path: pathlib.Path, key_path: str, key_id: str | None) -> bool:
+    _normalize_lf(manifest_path)
+    sign_cmd = [sys.executable, str(SIGN_SCRIPT), str(manifest_path), "--key", key_path, "--no-bump"]
+    if key_id:
+        sign_cmd.extend(["--key-id", key_id])
+    sign_proc = subprocess.run(sign_cmd, cwd=str(ROOT), capture_output=True, text=True)
+    if sign_proc.stdout:
+        print(sign_proc.stdout.rstrip())
+    if sign_proc.stderr:
+        print(sign_proc.stderr.rstrip(), file=sys.stderr)
+    if sign_proc.returncode != 0:
+        print(f"Error: sign_manifest.py failed with exit code {sign_proc.returncode}", file=sys.stderr)
+        return False
+
+    sig_path = manifest_path.with_suffix(".json.sig")
+    _normalize_lf(manifest_path)
+    _normalize_lf(sig_path)
+
+    resolved_key_id = key_id
+    if not resolved_key_id and sig_path.exists():
+        try:
+            resolved_key_id = json.loads(sig_path.read_text(encoding="utf-8")).get("keyId")
+        except Exception:
+            resolved_key_id = None
+
+    pub_b64 = _lookup_trusted_pub(resolved_key_id) or ""
+    verify_cmd = [
+        sys.executable,
+        str(VERIFY_SCRIPT),
+        str(manifest_path),
+        "--pub",
+        pub_b64,
+        "--sig",
+        str(sig_path),
+    ]
+    verify_proc = subprocess.run(verify_cmd, cwd=str(ROOT), capture_output=True, text=True)
+    if verify_proc.stdout:
+        print(verify_proc.stdout.rstrip())
+    if verify_proc.stderr:
+        print(verify_proc.stderr.rstrip(), file=sys.stderr)
+    if verify_proc.returncode != 0:
+        print(f"Error: verify_manifest.py failed with exit code {verify_proc.returncode}", file=sys.stderr)
+        return False
+    return True
 
 
 def _run_publish(
@@ -184,6 +255,8 @@ def main() -> int:
         metavar="NAME=N",
         help="Repeatable floor version passed through unchanged to publish_remote_data.py.",
     )
+    parser.add_argument("--key", default=None, help="Path to Ed25519 private key PEM for signing manifest.json.")
+    parser.add_argument("--key-id", default=None, help="Key ID passed to sign_manifest.py.")
     args = parser.parse_args()
 
     if args.verify_live:
@@ -217,6 +290,13 @@ def main() -> int:
         if _docs_data_matches(docs_dir, OUT_DIR):
             print("No data changes; nothing to push")
             return 0
+
+        if not args.key:
+            if not args.dry_run:
+                print("Error: Data changed but no --key was provided for signing.", file=sys.stderr)
+                return 1
+        elif not _sign_and_verify(MANIFEST_PATH, args.key, args.key_id):
+            return 1
 
         copied_files: list[str] = []
         for src in sorted(OUT_DIR.iterdir()):
