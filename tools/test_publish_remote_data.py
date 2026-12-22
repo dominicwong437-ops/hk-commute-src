@@ -130,6 +130,42 @@ class PublishRemoteDataTest(unittest.TestCase):
             m = json.loads((out_ok / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(m["files"]["walk_matrix.bin"]["version"], 12)
 
+    def test_changed_file_bumps_above_bundled_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            seed_dir = tmp_path / "seed"
+            out_dir = tmp_path / "out"
+            seed_dir.mkdir()
+            import gzip
+
+            old_blob = gzip.compress(json.dumps({"routes": []}).encode("utf-8"))
+            (seed_dir / "hk_transit_db.bin").write_bytes(old_blob)
+            (seed_dir / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "dataVersion": 5,
+                        "files": {
+                            "hk_transit_db.bin": {
+                                "url": "hk_transit_db.bin",
+                                "sha256": hashlib.sha256(old_blob).hexdigest(),
+                                "version": 2,
+                                "minAppSchema": 2,
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            rc = prd.main([
+                "--seed-from", str(seed_dir),
+                "--only", "hk_transit_db.bin",
+                "--out-dir", str(out_dir),
+            ])
+            self.assertEqual(rc, 0)
+            m = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(m["files"]["hk_transit_db.bin"]["version"], 21)
+
 
 if __name__ == "__main__":
     unittest.main()

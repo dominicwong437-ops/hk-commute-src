@@ -318,8 +318,11 @@ def main(
         sha = hashlib.sha256(raw_bytes).hexdigest()
         prev_entry = prev_files.get(name, {})
         prev_ver = int(prev_entry.get("version", 0))
+        is_changed = name in prev_files and prev_entry.get("sha256") != sha
         version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
         version = max(version, min_versions.get(name, 0))
+        if is_changed and not args.allow_stale_remote and name in bundled_versions:
+            version = max(version, int(bundled_versions[name]) + 1)
         shutil.copy2(src, out_dir / name)
         new_files[name] = {
             "url": name,
@@ -352,8 +355,11 @@ def main(
         sha = hashlib.sha256(raw_bytes).hexdigest()
         prev_entry = prev_files.get(name, {})
         prev_ver = int(prev_entry.get("version", 0))
+        is_changed = name in prev_files and prev_entry.get("sha256") != sha
         version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
         version = max(version, min_versions.get(name, 0))
+        if is_changed and not args.allow_stale_remote and name in bundled_versions:
+            version = max(version, int(bundled_versions[name]) + 1)
         shutil.copy2(src, prev_bin_path)
         new_files[name] = {
             "url": name,
@@ -372,8 +378,11 @@ def main(
             sha = hashlib.sha256(h_bytes).hexdigest()
             prev_entry = prev_files.get("holidays.json", {})
             prev_ver = int(prev_entry.get("version", 0))
+            is_changed = "holidays.json" in prev_files and prev_entry.get("sha256") != sha
             version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
             version = max(version, min_versions.get("holidays.json", 0))
+            if is_changed and not args.allow_stale_remote and "holidays.json" in bundled_versions:
+                version = max(version, int(bundled_versions["holidays.json"]) + 1)
             (out_dir / "holidays.json").write_bytes(h_bytes)
             new_files["holidays.json"] = {
                 "url": "holidays.json",
