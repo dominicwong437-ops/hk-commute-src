@@ -373,6 +373,30 @@ class BuildTransitDbTest(unittest.TestCase):
         self.assertEqual(by_no['1'][8], [5.8, 4.2])
         self.assertEqual(by_no['2'][8], [12.2])
 
+    def test_mtr_bus_missing_fare_fallback(self):
+        from build_transit_db import _normalize_fares
+
+        # Missing / all-zero source fares for (op_code=7, route='K66A') -> 5.1
+        fares_missing, warn_missing = _normalize_fares(
+            None, 3, op_code=7, route_no='K66A', gtfs_id='9999', bound='O'
+        )
+        self.assertEqual(fares_missing, [5.1])
+        self.assertIsNone(warn_missing)
+
+        # Non-zero source fare for K66A must NEVER be overridden
+        fares_nz, warn_nz = _normalize_fares(
+            ['6.0'], 3, op_code=7, route_no='K66A', gtfs_id='9999', bound='O'
+        )
+        self.assertEqual(fares_nz, [6.0])
+        self.assertIsNone(warn_nz)
+
+        # Other zero-fare MTR Bus routes must remain unchanged (0.0 + warning)
+        fares_other, warn_other = _normalize_fares(
+            None, 3, op_code=7, route_no='K99', gtfs_id='9998', bound='O'
+        )
+        self.assertEqual(fares_other, [0.0])
+        self.assertEqual(warn_other, 'new_route_no_base_no_data')
+
     def test_schedules_none_split_and_overnight(self):
         from build_transit_db import _schedules_from_freq
 

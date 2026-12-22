@@ -11,7 +11,7 @@ Run from `hk-commute-src` root:
 
 1. **Rebuild transit database (`assets/hk_transit_db.bin`)**
    ```bash
-   python3 tools/build_transit_db.py --hb <path/to/routeFareList.min.json> --base assets/hk_transit_db.bin --out /tmp/hk_transit_db.bin
+   python3 tools/build_transit_db.py --hb <path/to/routeFareList.min.json> --base assets/hk_transit_db.bin --kaito tools/kaito_ferry.json --nlb-fares tools/nlb_holiday_fares.json --out /tmp/hk_transit_db.bin
    ```
 2. **Rebuild route flags (`assets/route_flags.json`)**
    ```bash

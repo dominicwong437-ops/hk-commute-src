@@ -324,11 +324,19 @@ def find_disallowed_zero_fare_routes(
     return bad
 
 
+# Missing-only official fare fallbacks keyed by (op_code, route_no).
+# Applied only after zero-fare repairs when ALL fares are still 0.0/missing.
+MISSING_FARE_FALLBACKS: dict[tuple[int, str], float] = {
+    (7, 'K66A'): 5.1,  # MTR Bus K66A (Long Ping - Tai Tong Shan Rd), MTR official website 2026-12-22
+}
+
+
 def _normalize_fares(
     raw_fares: Any,
     stop_count: int,
     *,
     op_code: int = 0,
+    route_no: str = '',
     gtfs_id: str = '',
     bound: str = '',
     base_route: list[Any] | None = None,
@@ -375,6 +383,12 @@ def _normalize_fares(
                 last_nz = f
             elif last_nz > 0.0:
                 fares[i] = last_nz
+
+        # Priority 3: missing-only official fallback keyed by (op_code, route_no)
+        if all(f == 0.0 for f in fares):
+            fallback = MISSING_FARE_FALLBACKS.get((op_code, _norm_route_no(route_no)))
+            if fallback is not None:
+                fares = [fallback] * stop_count
 
     fixed = FARE_UPDATES.get((gtfs_id, bound))
     if fixed is not None:
@@ -985,6 +999,7 @@ def build_db(
             v.get('fares'),
             len(stop_ids),
             op_code=op_code,
+            route_no=route_no,
             gtfs_id=cand['gtfs_id'],
             bound=cand['bound'],
             base_route=base_skey_match,
