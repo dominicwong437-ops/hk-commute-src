@@ -2,6 +2,12 @@ name: Auto Update DB (Crawl)
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Actually commit and push to hk_transit_app (false = --dry-run)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -209,17 +215,25 @@ jobs:
             tools/test_refresh_official_routes.py \
             2>&1 | tee logs/pytest.log
 
+      - name: Stage built assets into flat directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/built-assets"
+          mkdir -p "$RUNNER_TEMP/built-assets"
+          cp assets/hk_transit_db.bin "$RUNNER_TEMP/built-assets/hk_transit_db.bin"
+          cp assets/route_flags.json "$RUNNER_TEMP/built-assets/route_flags.json"
+          cp tools/official/official_routes.csv "$RUNNER_TEMP/built-assets/official_routes.csv"
+          cp "$RUNNER_TEMP/stale_routes.json" "$RUNNER_TEMP/built-assets/stale_routes.json"
+          ls -lh "$RUNNER_TEMP/built-assets"
+
       - name: Upload built assets artifact
         uses: actions/upload-artifact@v4
         with:
           name: built-assets
           retention-days: 7
           if-no-files-found: error
-          path: |
-            assets/hk_transit_db.bin
-            assets/route_flags.json
-            tools/official/official_routes.csv
-            ${{ runner.temp }}/stale_routes.json
+          path: ${{ runner.temp }}/built-assets/
 
       - name: Upload build logs
         if: always()
@@ -229,4 +243,76 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
           path: logs/
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out hk-commute-src
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Python environment
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+
+      - name: Install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --upgrade pip
+          python3 -m pip install cryptography==50.0.2
+
+      - name: Download built-assets artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: built-assets
+          path: built-assets
+
+      - name: Restore built assets to repo paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp built-assets/hk_transit_db.bin assets/hk_transit_db.bin
+          cp built-assets/route_flags.json assets/route_flags.json
+          cp built-assets/official_routes.csv tools/official/official_routes.csv
+
+      - name: Sign and publish remote data
+        shell: bash
+        env:
+          HK_ED25519_PRIVATE_KEY: ${{ secrets.HK_ED25519_PRIVATE_KEY }}
+          GITHUB_TOKEN: ${{ secrets.HK_TRANSIT_APP_TOKEN }}
+          PUBLISH_ENABLED: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HK_ED25519_PRIVATE_KEY}" ]; then
+            echo "::error::Secret HK_ED25519_PRIVATE_KEY is missing or empty"
+            exit 1
+          fi
+          if [ -z "${GITHUB_TOKEN}" ]; then
+            echo "::error::Secret HK_TRANSIT_APP_TOKEN is missing or empty"
+            exit 1
+          fi
+          KEY_PATH="$RUNNER_TEMP/ed25519_key.pem"
+          umask 077
+          printf '%s\n' "${HK_ED25519_PRIVATE_KEY}" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          ARGS=(--key "$KEY_PATH" --key-id key-20261203-1730)
+          if [ "${PUBLISH_ENABLED}" != "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          python3 tools/push_remote_data.py "${ARGS[@]}"
+
+      - name: Delete temporary signing key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/ed25519_key.pem"
 
