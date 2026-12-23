@@ -37,3 +37,17 @@ def test_norm_dest_rules() -> None:
     assert "trim" in rules
     assert "strip_wang" in rules
     assert "fullwidth_brackets_spaces" in rules
+
+
+def test_real_alias_only_match() -> None:
+    report = build_alignment_report()
+    matches = [
+        e
+        for e in report["non_exact"]
+        if e["operator"] == "CTB" and e["leg"] == "15C@花園道纜車總站"
+    ]
+    assert len(matches) == 1
+    entry = matches[0]
+    assert entry["class"] == "NORMALIZED"
+    assert entry["rules_used"] == ["direction_aliases"]
+    assert entry["candidates"] == ["1|15C|O|1|1511"]

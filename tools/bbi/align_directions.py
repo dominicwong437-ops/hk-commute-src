@@ -163,7 +163,26 @@ def build_alignment_report(
 
     by_op_route = load_db_routes(db_path)
 
-    # Index blueprint direction_aliases by (op, route, raw_alias_dir) -> std_dir
+    # Build reverse index: (op, route, raw_direction) -> all std directions and sibling raw directions
+    reverse_aliases: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    for key, raw_keys in direction_aliases.items():
+        parts = key.split("|", 2)
+        if len(parts) != 3:
+            continue
+        a_op, a_route, std_dir = parts
+        raw_dirs: list[str] = []
+        for ak in raw_keys:
+            _, ad = split_leg(ak)
+            if ad:
+                raw_dirs.append(ad)
+        group = set(raw_dirs)
+        if std_dir and std_dir != "(無方向)":
+            group.add(std_dir)
+        for rd in raw_dirs:
+            reverse_aliases[(a_op, a_route, rd)].update(group)
+        if std_dir and std_dir != "(無方向)":
+            reverse_aliases[(a_op, a_route, std_dir)].update(group)
+
     op_class_counts: dict[str, dict[str, int]] = defaultdict(lambda: {c: 0 for c in VALID_CLASSES})
     non_exact: list[dict[str, Any]] = []
 
@@ -245,22 +264,23 @@ def build_alignment_report(
         norm_hits: list[list[Any]] = []
         used_rules: set[str] = set(leg_rules)
 
-        # Also check direction_aliases for this (op, route, direction)
-        std_dir_key = f"{op}|{route_no}|{direction}"
+        # Reverse index lookup: std directions + sibling raw directions (excluding self)
         alias_dirs: set[str] = set()
-        if std_dir_key in direction_aliases:
-            for ak in direction_aliases[std_dir_key]:
-                _, ad = split_leg(ak)
-                if ad:
-                    alias_dirs.add(norm_dest(ad)[0])
-                    used_rules.add("direction_aliases")
+        for ad in reverse_aliases.get((op, route_no, direction), ()):
+            nad, _ = norm_dest(ad)
+            if nad != norm_leg_dir:
+                alias_dirs.add(nad)
 
         for r in db_candidates:
             db_dest = str(r[5])
             norm_db_dest, db_rules = norm_dest(db_dest)
-            if norm_db_dest == norm_leg_dir or norm_db_dest in alias_dirs:
+            direct_hit = norm_db_dest == norm_leg_dir
+            alias_hit = (not direct_hit) and (norm_db_dest in alias_dirs)
+            if direct_hit or alias_hit:
                 norm_hits.append(r)
                 used_rules.update(db_rules)
+                if alias_hit:
+                    used_rules.add("direction_aliases")
 
         if norm_hits:
             cids = sorted(route_id(r) for r in norm_hits)
