@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -99,13 +100,51 @@ def _sign_and_verify(manifest_path: pathlib.Path, key_path: str, key_id: str | N
     return True
 
 
+def _count_routes_by_opcode(raw_bytes: bytes) -> dict[str, int]:
+    decoded = json.loads(gzip.decompress(raw_bytes).decode("utf-8"))
+    if not isinstance(decoded, dict):
+        raise ValueError("route_geometries.bin root is not a JSON object")
+    counts: dict[str, int] = {}
+    for key in decoded:
+        op = str(key).split("|", 1)[0]
+        counts[op] = counts.get(op, 0) + 1
+    return counts
+
+
+def _check_route_geom_coverage(
+    old_bytes: bytes,
+    new_bytes: bytes,
+    max_drop_ratio: float = 0.05,
+) -> list[str]:
+    old_counts = _count_routes_by_opcode(old_bytes)
+    new_counts = _count_routes_by_opcode(new_bytes)
+    failures: list[str] = []
+    for op in sorted(old_counts, key=lambda x: (int(x) if x.isdigit() else 999999, x)):
+        old_n = old_counts[op]
+        new_n = new_counts.get(op, 0)
+        if old_n <= 0:
+            continue
+        if new_n == 0:
+            failures.append(f"opCode {op}: old={old_n}, new=0 (disappeared)")
+        elif (old_n - new_n) / old_n > max_drop_ratio:
+            drop_pct = (old_n - new_n) / old_n * 100.0
+            failures.append(f"opCode {op}: old={old_n}, new={new_n} (dropped {drop_pct:.1f}%)")
+    return failures
+
+
 def _run_publish(
     seed_from: pathlib.Path | None = None,
     min_versions: list[str] | None = None,
+    only: str | None = None,
+    route_geometries: pathlib.Path | None = None,
 ) -> int:
     cmd = [sys.executable, str(PUBLISH_SCRIPT)]
     if seed_from is not None:
         cmd.extend(["--seed-from", str(seed_from)])
+    if only is not None:
+        cmd.extend(["--only", only])
+    if route_geometries is not None:
+        cmd.extend(["--route-geometries", str(route_geometries)])
     for spec in min_versions or []:
         cmd.extend(["--min-version", spec])
     proc = subprocess.run(
@@ -257,10 +296,23 @@ def main() -> int:
     )
     parser.add_argument("--key", default=None, help="Path to Ed25519 private key PEM for signing manifest.json.")
     parser.add_argument("--key-id", default=None, help="Key ID passed to sign_manifest.py.")
+    parser.add_argument(
+        "--route-geometries",
+        type=pathlib.Path,
+        default=None,
+        help="Geometry-only mode: update only route_geometries.bin from PATH, leaving all other remote files untouched.",
+    )
     args = parser.parse_args()
 
     if args.verify_live:
         return 0 if _verify_live_files() else 1
+
+    geom_path: pathlib.Path | None = None
+    if args.route_geometries is not None:
+        geom_path = args.route_geometries.expanduser().resolve()
+        if not geom_path.exists():
+            print(f"Error: route_geometries.bin not found: {geom_path}", file=sys.stderr)
+            return 1
 
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     if not token and not args.dry_run:
@@ -281,8 +333,40 @@ def main() -> int:
         docs_dir = repo_dir / "docs"
         docs_dir.mkdir(parents=True, exist_ok=True)
 
+        if geom_path is not None:
+            remote_geom_path = docs_dir / "route_geometries.bin"
+            fallback_geom_path = ROOT / "assets" / "route_geometries.bin"
+            if remote_geom_path.exists():
+                base_geom_bytes = remote_geom_path.read_bytes()
+            elif fallback_geom_path.exists():
+                base_geom_bytes = fallback_geom_path.read_bytes()
+            else:
+                print(
+                    f"Error: No baseline route_geometries.bin found in remote docs/ or {fallback_geom_path}.",
+                    file=sys.stderr,
+                )
+                return 1
+            try:
+                guard_failures = _check_route_geom_coverage(base_geom_bytes, geom_path.read_bytes())
+            except Exception as exc:
+                print(f"Error: Coverage guard failed to parse route_geometries.bin: {exc}", file=sys.stderr)
+                return 1
+            if guard_failures:
+                print("Error: Coverage guard aborted route_geometries.bin publish:", file=sys.stderr)
+                for msg in guard_failures:
+                    print(f"  {msg}", file=sys.stderr)
+                return 1
+
         try:
-            data_version = _run_publish(docs_dir, args.min_version)
+            if geom_path is not None:
+                data_version = _run_publish(
+                    docs_dir,
+                    args.min_version,
+                    only="route_geometries.bin",
+                    route_geometries=geom_path,
+                )
+            else:
+                data_version = _run_publish(docs_dir, args.min_version)
         except Exception as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
@@ -299,10 +383,17 @@ def main() -> int:
             return 1
 
         copied_files: list[str] = []
-        for src in sorted(OUT_DIR.iterdir()):
-            if src.is_file():
-                shutil.copy2(src, docs_dir / src.name)
-                copied_files.append(f"docs/{src.name}")
+        if geom_path is not None:
+            for name in ("route_geometries.bin", "manifest.json", "manifest.json.sig"):
+                src = OUT_DIR / name
+                if src.is_file():
+                    shutil.copy2(src, docs_dir / name)
+                    copied_files.append(f"docs/{name}")
+        else:
+            for src in sorted(OUT_DIR.iterdir()):
+                if src.is_file():
+                    shutil.copy2(src, docs_dir / src.name)
+                    copied_files.append(f"docs/{src.name}")
 
         status = _git(["status", "--porcelain", "--", "docs/"], cwd=repo_dir, env=git_env)
         if not status.stdout.strip():
