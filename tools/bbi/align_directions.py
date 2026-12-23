@@ -214,8 +214,9 @@ def build_alignment_report(
 
     by_op_route, db_stops = load_db_with_stops(db_path)
 
-    # Build reverse index: (op, route, raw_direction) -> all std directions and sibling raw directions
-    reverse_aliases: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    # First pass: find raw directions belonging to >1 std_direction per (op, route)
+    raw_to_stds: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    parsed_alias_entries: list[tuple[str, str, str, list[str]]] = []
     for key, raw_keys in direction_aliases.items():
         parts = key.split("|", 2)
         if len(parts) != 3:
@@ -226,10 +227,22 @@ def build_alignment_report(
             _, ad = split_leg(ak)
             if ad:
                 raw_dirs.append(ad)
-        group = set(raw_dirs)
+                if std_dir and std_dir != "(無方向)":
+                    raw_to_stds[(a_op, a_route, ad)].add(std_dir)
+        parsed_alias_entries.append((a_op, a_route, std_dir, raw_dirs))
+
+    multi_dir_set: set[tuple[str, str, str]] = {
+        k for k, stds in raw_to_stds.items() if len(stds) > 1
+    }
+
+    # Build reverse index excluding multi-direction strings from both keys and siblings
+    reverse_aliases: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    for a_op, a_route, std_dir, raw_dirs in parsed_alias_entries:
+        filtered_raw = [rd for rd in raw_dirs if (a_op, a_route, rd) not in multi_dir_set]
+        group = set(filtered_raw)
         if std_dir and std_dir != "(無方向)":
             group.add(std_dir)
-        for rd in raw_dirs:
+        for rd in filtered_raw:
             reverse_aliases[(a_op, a_route, rd)].update(group)
         if std_dir and std_dir != "(無方向)":
             reverse_aliases[(a_op, a_route, std_dir)].update(group)
@@ -415,6 +428,23 @@ def build_alignment_report(
             if cls == "LAST_STOP":
                 entry_last["matched_stop_names"] = sorted(last_stop_names)
             non_exact.append(entry_last)
+            continue
+
+        # 5. Multi-direction alias strings that did not match on their own string -> WILDCARD
+        if (op, route_no, direction) in multi_dir_set:
+            cls = "WILDCARD"
+            cids = sorted(route_id(r) for r in db_candidates)
+            op_class_counts[op][cls] += 1
+            non_exact.append(
+                {
+                    "operator": op,
+                    "leg": leg,
+                    "class": cls,
+                    "rules_used": ["alias_multi_direction"],
+                    "candidates": cids,
+                    "affected_pairs": pair_count,
+                }
+            )
             continue
 
         cls = "DIRECTION_UNMATCHED"

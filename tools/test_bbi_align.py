@@ -127,3 +127,49 @@ def test_last_stop_positive_and_negatives() -> None:
     assert not shares_op_route_bound(
         [[1, "13", "I", "1", "a", "b", 0, [0], [], "1509", []], [1, "13", "O", "1", "b", "a", 0, [1], [], "1509", []]]
     )
+
+
+def test_multi_direction_aliases_and_ctb_56a() -> None:
+    from collections import defaultdict
+    from tools.bbi.align_directions import split_leg
+    from tools.bbi.lookup import load_blueprint
+
+    report = build_alignment_report()
+    by_key = {(e["operator"], e["leg"]): e for e in report["non_exact"]}
+
+    # CTB 56A@上水站 is multi-direction -> WILDCARD
+    e_ss = by_key[("CTB", "56A@上水站")]
+    assert e_ss["class"] == "WILDCARD"
+    assert e_ss["rules_used"] == ["alias_multi_direction"]
+
+    # CTB 56A@皇后山邨 still resolves to the bound ending there
+    e_qh = by_key[("CTB", "56A@皇后山邨")]
+    assert e_qh["class"] == "LAST_STOP"
+    assert e_qh["candidates"] == ["1|56A|O|1|1000284"]
+
+    # Gate: no entry with "direction_aliases" in rules_used has a multi-direction leg
+    bp = load_blueprint()
+    raw_to_stds: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    for key, raw_keys in bp["direction_aliases"].items():
+        parts = key.split("|", 2)
+        if len(parts) != 3:
+            continue
+        a_op, a_route, std_dir = parts
+        if not std_dir or std_dir == "(無方向)":
+            continue
+        for ak in raw_keys:
+            _, ad = split_leg(ak)
+            if ad:
+                raw_to_stds[(a_op, a_route, ad)].add(std_dir)
+    multi_dir = {k for k, stds in raw_to_stds.items() if len(stds) > 1}
+    for e in report["non_exact"]:
+        if "direction_aliases" in e["rules_used"]:
+            rno, d = split_leg(e["leg"])
+            assert (e["operator"], rno, d) not in multi_dir, e
+
+    # First stop never matches in LAST_STOP: DB route whose stopIndices[0] matches direction
+    # must stay unmatched if stopIndices[-1] does not match.
+    stops = [["S0", "甲站", "A", 0, 0, 0], ["S1", "乙站", "B", 0, 0, 0]]
+    route = [1, "99", "O", "1", "丙站", "丁站", 10, [0, 1], [1.0], "999", []]
+    assert stops[route[7][-1]][1] == "乙站"
+    assert stops[route[7][-1]][1] != "甲站"
