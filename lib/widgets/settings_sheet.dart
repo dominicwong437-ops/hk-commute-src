@@ -611,7 +611,10 @@ void showAppSettingsSheet(
                                             '• © OpenStreetMap contributors (ODbL) — 地點及步行距離資料 (2026-12-02)\n'
                                             '• 本地交通路線及港鐵出口參考資料\n'
                                             '• 巴士轉乘優惠資料參考 香港巴士大典 (hkbus.fandom.com)，CC-BY-SA 3.0\n'
-                                            '• 路線及車費資料參考 HK Bus Crawling@2021 (github.com/hkbus/hk-bus-crawling)',
+                                            '• 路線及車費資料參考 HK Bus Crawling@2021 (github.com/hkbus/hk-bus-crawling)\n'
+                                            '• 路線幾何資料來自香港特別行政區政府空間數據共享平台 (CSDI) 門戶網站，須遵守 CSDI 使用條款 (https://portal.csdi.gov.hk/csdi-webpage/doc/TNC)；相關知識產權屬香港特別行政區政府及有關機構所有\n'
+                                            '• 路線幾何整合參考 hkbus/route-waypoints (GPL-2.0, https://github.com/hkbus/route-waypoints)\n'
+                                            '• © OpenStreetMap contributors（部份路線幾何參考資料）',
                                             style: TextStyle(
                                               fontSize: 13,
                                               height: 1.5,
