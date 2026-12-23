@@ -131,12 +131,73 @@ def test_r8_joint_route_fallback() -> None:
         assert f"GMB|{leg}" not in leg_map
         assert unresolved[("GMB", leg)]["reason"] == "GMB_AMBIGUOUS_ROUTE"
 
-    # Task 8 expected counts (+3 R8 manual + 5 GMB manual = +8 bound, -8 unresolved)
+    # Task 10 expected counts (36 MTR & MTR/LRT legs moved to mtr_legs:
+    # 28 previously unresolved + 8 TML@ previously in leg_to_route_ids)
     stats = payload["stats"]
-    assert stats["bound_leg_count"] == 3777
-    assert stats["unresolved_leg_count"] == 1018
+    assert stats["bound_leg_count"] == 3769
+    assert stats["unresolved_leg_count"] == 990
     assert stats["rule_count"] == 8728
     assert stats["expanded_pair_count"] == 128396
-    assert stats["pair_coverage"]["HAS_WILDCARD"] == 4029
-    assert len(leg_map) == 3777
-    assert len(unresolved) == 1018
+    assert stats["pair_coverage"]["BOTH_RESOLVED"] == 97280
+    assert stats["pair_coverage"]["HAS_WILDCARD"] == 4322
+    assert stats["pair_coverage"]["HAS_UNRESOLVED"] == 26794
+    assert sum(stats["pair_coverage"].values()) == 128396
+    assert len(leg_map) == 3769
+    assert len(unresolved) == 990
+
+
+def test_mtr_legs() -> None:
+    payload = build_bin_payload()
+    mtr_legs = payload["mtr_legs"]
+    leg_map = payload["leg_to_route_ids"]
+    unresolved = {(u["operator"], u["leg"]) for u in payload["unresolved_legs"]}
+
+    assert len(mtr_legs) == 36
+
+    # All 36 entries must NOT be in leg_to_route_ids or unresolved_legs
+    for key in mtr_legs:
+        op, leg = key.split("|", 1)
+        assert key not in leg_map
+        assert (op, leg) not in unresolved
+
+    # "*" sentinels only for 'MTR', 'MTR@不限', and 所有港鐵站
+    star_keys = {k for k, v in mtr_legs.items() if v["codes"] == "*"}
+    assert star_keys == {
+        "MTR|MTR",
+        "MTR|MTR@不限",
+        "MTR|ANY@所有港鐵站（輕鐵及機場快綫除外）出閘",
+    }
+    for k in star_keys:
+        assert mtr_legs[k]["lrt_codes"] == []
+
+    # Exact LR codes for MTR/LRT legs (Long Ping has no LR stop in DB)
+    expected_lrt = {
+        "MTR/LRT|ANY@屯門站入閘/入站": ["LR295"],
+        "MTR/LRT|ANY@屯門站出閘/出站": ["LR295"],
+        "MTR/LRT|ANY@天水圍站入閘/入站": ["LR430"],
+        "MTR/LRT|ANY@天水圍站出閘/出站": ["LR430"],
+        "MTR/LRT|ANY@兆康站入閘/入站": ["LR100"],
+        "MTR/LRT|ANY@兆康站出閘/出站": ["LR100"],
+        "MTR/LRT|ANY@元朗站入閘/入站": ["LR600"],
+        "MTR/LRT|ANY@元朗站出閘/出站": ["LR600"],
+        "MTR/LRT|ANY@朗屏站入閘/入站": [],
+        "MTR/LRT|ANY@朗屏站出閘/出站": [],
+    }
+    for k, exp_lr in expected_lrt.items():
+        assert mtr_legs[k]["lrt_codes"] == exp_lr
+        assert isinstance(mtr_legs[k]["codes"], list)
+        assert len(mtr_legs[k]["codes"]) == 1
+
+    # MTR legs (including TML@) must have empty lrt_codes and no line field
+    for k, v in mtr_legs.items():
+        assert set(v.keys()) == {"codes", "lrt_codes"}
+        if k.startswith("MTR|"):
+            assert v["lrt_codes"] == []
+            if v["codes"] != "*":
+                assert isinstance(v["codes"], list) and len(v["codes"]) >= 1
+
+    # Station lists expand to all listed codes
+    assert len(mtr_legs["MTR|ANY@啟德 / 宋皇臺站出閘"]["codes"]) == 2
+    assert len(mtr_legs["MTR|ANY@調景嶺 / 將軍澳站出閘"]["codes"]) == 2
+    assert len(mtr_legs["MTR|ANY@馬鞍山 / 烏溪沙站出閘"]["codes"]) == 2
+

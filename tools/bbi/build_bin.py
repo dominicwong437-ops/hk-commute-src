@@ -66,8 +66,51 @@ VALID_UNTIL_MAP: dict[str, str] = {
     "R0039": "2028-06-30",
     "R8722": "2028-06-30",
 }
+MTR_OPS = frozenset({"MTR", "MTR/LRT"})
+# Explicit table of all 36 MTR and MTR/LRT blueprint legs.
+# Values: (heavy_rail_names_or_star, lrt_station_names)
+#   "*" = any heavy-rail station, Airport Express (AEL) excluded.
+MTR_LEG_TABLE: dict[tuple[str, str], tuple[str | tuple[str, ...], tuple[str, ...]]] = {
+    ("MTR", "MTR"): ("*", ()),
+    ("MTR", "MTR@不限"): ("*", ()),
+    ("MTR", "ANY@所有港鐵站（輕鐵及機場快綫除外）出閘"): ("*", ()),
+    ("MTR", "ANY@上水站出閘"): (("上水",), ()),
+    ("MTR", "ANY@何文田站出閘"): (("何文田",), ()),
+    ("MTR", "ANY@利東站出閘"): (("利東",), ()),
+    ("MTR", "ANY@啟德 / 宋皇臺站出閘"): (("啟德", "宋皇臺"), ()),
+    ("MTR", "ANY@大埔墟站入閘"): (("大埔墟",), ()),
+    ("MTR", "ANY@大埔墟站出閘"): (("大埔墟",), ()),
+    ("MTR", "ANY@太和站出閘"): (("太和",), ()),
+    ("MTR", "ANY@會展站出閘"): (("會展",), ()),
+    ("MTR", "ANY@東涌站入閘"): (("東涌",), ()),
+    ("MTR", "ANY@東涌站出閘"): (("東涌",), ()),
+    ("MTR", "ANY@海洋公園站出閘"): (("海洋公園",), ()),
+    ("MTR", "ANY@調景嶺 / 將軍澳站出閘"): (("調景嶺", "將軍澳"), ()),
+    ("MTR", "ANY@鑽石山站出閘"): (("鑽石山",), ()),
+    ("MTR", "ANY@馬鞍山 / 烏溪沙站出閘"): (("馬鞍山", "烏溪沙"), ()),
+    ("MTR", "ANY@黃竹坑站出閘"): (("黃竹坑",), ()),
+    ("MTR", "TML@兆康站入閘"): (("兆康",), ()),
+    ("MTR", "TML@兆康站出閘"): (("兆康",), ()),
+    ("MTR", "TML@元朗站入閘"): (("元朗",), ()),
+    ("MTR", "TML@元朗站出閘"): (("元朗",), ()),
+    ("MTR", "TML@天水圍站入閘"): (("天水圍",), ()),
+    ("MTR", "TML@天水圍站出閘"): (("天水圍",), ()),
+    ("MTR", "TML@屯門站入閘"): (("屯門",), ()),
+    ("MTR", "TML@屯門站出閘"): (("屯門",), ()),
+    ("MTR/LRT", "ANY@兆康站入閘/入站"): (("兆康",), ("兆康",)),
+    ("MTR/LRT", "ANY@兆康站出閘/出站"): (("兆康",), ("兆康",)),
+    ("MTR/LRT", "ANY@元朗站入閘/入站"): (("元朗",), ("元朗",)),
+    ("MTR/LRT", "ANY@元朗站出閘/出站"): (("元朗",), ("元朗",)),
+    ("MTR/LRT", "ANY@天水圍站入閘/入站"): (("天水圍",), ("天水圍",)),
+    ("MTR/LRT", "ANY@天水圍站出閘/出站"): (("天水圍",), ("天水圍",)),
+    ("MTR/LRT", "ANY@屯門站入閘/入站"): (("屯門",), ("屯門",)),
+    ("MTR/LRT", "ANY@屯門站出閘/出站"): (("屯門",), ("屯門",)),
+    # Long Ping is heavy-rail only (no opCode 6 Light Rail stop in DB).
+    ("MTR/LRT", "ANY@朗屏站入閘/入站"): (("朗屏",), ()),
+    ("MTR/LRT", "ANY@朗屏站出閘/出站"): (("朗屏",), ()),
+}
 RESOLVED_CLASSES = frozenset(
-    {"EXACT", "NORMALIZED", "MULTI_VARIANT", "LOOP", "LAST_STOP"}
+    {"EXACT", "NORMALIZED", "MULTI_VARIANT", "LOOP", "LAST_STOP", "MTR_STATION_SET"}
 )
 UNRESOLVED_CLASSES = frozenset(
     {
@@ -147,6 +190,7 @@ def build_bin_payload(
                 expanded_pairs.add((rid, op1, l1, op2, l2))
 
     leg_to_route_ids: dict[str, list[str]] = {}
+    mtr_legs: dict[str, dict[str, Any]] = {}
     unresolved_legs: list[dict[str, Any]] = []
     leg_status: dict[tuple[str, str], str] = {}
 
@@ -157,6 +201,36 @@ def build_bin_payload(
     missing_manual_gmb = set(MANUAL_GMB_GTFS_OVERRIDES.keys()) - distinct_legs
     if missing_manual_gmb:
         raise ValueError(f"Manual GMB override leg(s) not found in blueprint: {sorted(missing_manual_gmb)}")
+
+    # Validate MTR_LEG_TABLE covers every MTR and MTR/LRT leg in blueprint exactly
+    blueprint_mtr_legs = {(op, leg) for op, leg in distinct_legs if op in MTR_OPS}
+    uncovered_mtr = blueprint_mtr_legs - set(MTR_LEG_TABLE.keys())
+    if uncovered_mtr:
+        raise ValueError(f"Uncovered MTR/MTR/LRT blueprint leg(s): {sorted(uncovered_mtr)}")
+    stale_mtr = set(MTR_LEG_TABLE.keys()) - blueprint_mtr_legs
+    if stale_mtr:
+        raise ValueError(f"Stale MTR_LEG_TABLE leg(s) not in blueprint: {sorted(stale_mtr)}")
+
+    # Index exact stop codes by Chinese name for heavy-rail MTR (opCode 2) and Light Rail (opCode 6)
+    mtr_name_to_codes: dict[str, set[str]] = {}
+    lrt_name_to_codes: dict[str, set[str]] = {}
+    for (op_code, _), routes in by_op_route.items():
+        if op_code == 2:
+            for r in routes:
+                for sid in r[7]:
+                    s = db_stops[sid]
+                    mtr_name_to_codes.setdefault(str(s[1]), set()).add(str(s[0]))
+        elif op_code == 6:
+            for r in routes:
+                for sid in r[7]:
+                    s = db_stops[sid]
+                    lrt_name_to_codes.setdefault(str(s[1]), set()).add(str(s[0]))
+
+    def _resolve_exact_code(name: str, mapping: dict[str, set[str]], label: str) -> str:
+        hits = sorted(mapping.get(name, set()))
+        if len(hits) != 1:
+            raise ValueError(f"{label} station {name!r}: expected 1 exact code, got {hits}")
+        return hits[0]
 
     # Pre-index GMB DB route IDs by gtfsId and validate all manual override gtfsIds exist
     gmb_routes_by_gtfs: dict[str, list[str]] = {}
@@ -175,6 +249,19 @@ def build_bin_payload(
     for op, leg in sorted(distinct_legs):
         key_str = f"{op}|{leg}"
         route_no, direction = split_leg(leg)
+
+        # MTR and MTR/LRT legs encoded as station-code sets (not in leg_to_route_ids)
+        if (op, leg) in MTR_LEG_TABLE:
+            hr_spec, lrt_names = MTR_LEG_TABLE[(op, leg)]
+            codes: str | list[str]
+            if hr_spec == "*":
+                codes = "*"
+            else:
+                codes = sorted(_resolve_exact_code(n, mtr_name_to_codes, "MTR") for n in hr_spec)
+            lrt_codes = sorted(_resolve_exact_code(n, lrt_name_to_codes, "LRT") for n in lrt_names)
+            mtr_legs[key_str] = {"codes": codes, "lrt_codes": lrt_codes}
+            leg_status[(op, leg)] = "MTR_STATION_SET"
+            continue
 
         # Manual R8 interchange leg bindings (exact match)
         if (op, leg) in MANUAL_R8_BINDINGS:
@@ -363,6 +450,7 @@ def build_bin_payload(
         "rules": out_rules,
         "route_sets": route_sets,
         "leg_to_route_ids": leg_to_route_ids,
+        "mtr_legs": mtr_legs,
         "unresolved_legs": unresolved_legs,
         "stats": {
             "rule_count": len(out_rules),
