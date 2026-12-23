@@ -49,6 +49,18 @@ JOINT_ROUTE_OP_FALLBACK: dict[tuple[str, str], int] = {
     ("CTB", "R8"): 5,
     ("LWB", "R8"): 5,
 }
+MANUAL_R8_BINDINGS: dict[tuple[str, str], list[str]] = {
+    ("CTB", "R8@青嶼幹線巴士轉乘站"): ["5|R8|O|1|1453", "5|R8|O|2|8769"],
+    ("CTB", "R8@青嶼幹線轉乘站"): ["5|R8|O|1|1453", "5|R8|O|2|8769"],
+    ("LWB", "R8@往青嶼幹線轉車站"): ["5|R8|O|1|1453", "5|R8|O|2|8769"],
+}
+MANUAL_GMB_GTFS_OVERRIDES: dict[tuple[str, str], str] = {
+    ("GMB", "26@土瓜灣(浙江街)方向班次"): "2002815",
+    ("GMB", "31@往港島"): "2006738",
+    ("GMB", "4A@往港島"): "2004095",
+    ("GMB", "4A@往銅鑼灣/灣仔方向，只限石排灣至香港仔"): "2004095",
+    ("GMB", "69A@往港島"): "2000819",
+}
 GENERAL_MTR_GMB_RULES = frozenset({"R0039", "R8722"})
 VALID_UNTIL_MAP: dict[str, str] = {
     "R0039": "2028-06-30",
@@ -138,9 +150,44 @@ def build_bin_payload(
     unresolved_legs: list[dict[str, Any]] = []
     leg_status: dict[tuple[str, str], str] = {}
 
+    # Fail if any manual R8 binding or GMB gtfsId override leg no longer exists
+    missing_manual_r8 = set(MANUAL_R8_BINDINGS.keys()) - distinct_legs
+    if missing_manual_r8:
+        raise ValueError(f"Manual R8 binding leg(s) not found in blueprint: {sorted(missing_manual_r8)}")
+    missing_manual_gmb = set(MANUAL_GMB_GTFS_OVERRIDES.keys()) - distinct_legs
+    if missing_manual_gmb:
+        raise ValueError(f"Manual GMB override leg(s) not found in blueprint: {sorted(missing_manual_gmb)}")
+
+    # Pre-index GMB DB route IDs by gtfsId and validate all manual override gtfsIds exist
+    gmb_routes_by_gtfs: dict[str, list[str]] = {}
+    for (op_code, _), routes in by_op_route.items():
+        if op_code != 4:
+            continue
+        for r in routes:
+            gid = str(r[9])
+            gmb_routes_by_gtfs.setdefault(gid, []).append(route_id(r))
+    for gid in gmb_routes_by_gtfs:
+        gmb_routes_by_gtfs[gid].sort()
+    for key, target_gid in MANUAL_GMB_GTFS_OVERRIDES.items():
+        if not gmb_routes_by_gtfs.get(target_gid):
+            raise ValueError(f"Manual GMB override {key}: gtfsId {target_gid!r} not found in DB")
+
     for op, leg in sorted(distinct_legs):
         key_str = f"{op}|{leg}"
         route_no, direction = split_leg(leg)
+
+        # Manual R8 interchange leg bindings (exact match)
+        if (op, leg) in MANUAL_R8_BINDINGS:
+            leg_to_route_ids[key_str] = sorted(MANUAL_R8_BINDINGS[(op, leg)])
+            leg_status[(op, leg)] = "MANUAL"
+            continue
+
+        # Manual GMB single-gtfsId overrides (exact match, no strip/normalization)
+        if (op, leg) in MANUAL_GMB_GTFS_OVERRIDES:
+            target_gid = MANUAL_GMB_GTFS_OVERRIDES[(op, leg)]
+            leg_to_route_ids[key_str] = list(gmb_routes_by_gtfs[target_gid])
+            leg_status[(op, leg)] = "MANUAL"
+            continue
 
         # Operator-wide wildcard ANY_GMB resolves to all GMB routes (explicit marker)
         if op == "GMB" and (route_no == "ANY_GMB"):

@@ -49,8 +49,9 @@ def test_build_bin_contract_and_roundtrip() -> None:
         compiled["rules"], compiled["route_sets"]
     )
 
-    # GMB multi-gtfsId wildcard must NOT bind (all 190 caught, including alias_multi_direction)
+    # GMB multi-gtfsId wildcard must NOT bind except the 5 explicit MANUAL_GMB_GTFS_OVERRIDES
     from tools.bbi.align_directions import build_alignment_report
+    from tools.bbi.build_bin import MANUAL_GMB_GTFS_OVERRIDES
 
     alignment = build_alignment_report()
     leg_map = payload["leg_to_route_ids"]
@@ -66,12 +67,19 @@ def test_build_bin_contract_and_roundtrip() -> None:
         op, leg = e["operator"], e["leg"]
         key_str = f"{op}|{leg}"
         if op == "GMB" and len({c.split("|")[4] for c in e["candidates"]}) > 1:
-            gmb_ambig_count += 1
-            assert key_str not in leg_map, f"Bound multi-gtfsId GMB wildcard: {key_str}"
-            assert unresolved[(op, leg)]["reason"] == "GMB_AMBIGUOUS_ROUTE"
+            if (op, leg) in MANUAL_GMB_GTFS_OVERRIDES:
+                target_gid = MANUAL_GMB_GTFS_OVERRIDES[(op, leg)]
+                bound = leg_map[key_str]
+                assert len(bound) >= 1
+                assert {c.split("|")[4] for c in bound} == {target_gid}
+                assert (op, leg) not in unresolved
+            else:
+                gmb_ambig_count += 1
+                assert key_str not in leg_map, f"Bound multi-gtfsId GMB wildcard: {key_str}"
+                assert unresolved[(op, leg)]["reason"] == "GMB_AMBIGUOUS_ROUTE"
         elif op in ("KMB", "CTB"):
             assert leg_map[key_str] == e["candidates"], f"Changed {op} wildcard: {key_str}"
-    assert gmb_ambig_count == 190
+    assert gmb_ambig_count == 185
 
     # ANY_GMB resolves as operator-wide wildcard
     assert leg_map["GMB|ANY_GMB@指定港鐵站轉乘"] == ["OPERATOR_WILDCARD:GMB"]
@@ -98,20 +106,37 @@ def test_r8_joint_route_fallback() -> None:
     unresolved = {(u["operator"], u["leg"]): u for u in payload["unresolved_legs"]}
 
     expected_ids = ["5|R8|O|1|1453", "5|R8|O|2|8769"]
-    assert leg_map["CTB|R8@迪士尼樂園"] == expected_ids
-    assert leg_map["LWB|R8@往迪士尼樂園"] == expected_ids
-    assert ("CTB", "R8@迪士尼樂園") not in unresolved
-    assert ("LWB", "R8@往迪士尼樂園") not in unresolved
-
     for op, leg in [
+        ("CTB", "R8@迪士尼樂園"),
+        ("LWB", "R8@往迪士尼樂園"),
         ("CTB", "R8@青嶼幹線巴士轉乘站"),
-        ("CTB", "R8@青嶼幹線繳費廣場"),
         ("CTB", "R8@青嶼幹線轉乘站"),
         ("LWB", "R8@往青嶼幹線轉車站"),
     ]:
-        assert f"{op}|{leg}" not in leg_map
-        assert unresolved[(op, leg)]["reason"] == "ROUTE_NOT_FOUND"
+        assert leg_map[f"{op}|{leg}"] == expected_ids
+        assert (op, leg) not in unresolved
 
-    # Only these 2 R8 legs changed compared to cb4d0e4 (3767 -> 3769, 1028 -> 1026)
-    assert len(leg_map) == 3769
-    assert len(unresolved) == 1026
+    # Toll plaza leg must stay unresolved
+    assert "CTB|R8@青嶼幹線繳費廣場" not in leg_map
+    assert unresolved[("CTB", "R8@青嶼幹線繳費廣場")]["reason"] == "ROUTE_NOT_FOUND"
+
+    # 4M, 52, 58, 59A alias_multi_direction GMB legs must remain unresolved
+    for leg in [
+        "4M@往港島",
+        "52@往港島",
+        "52@海洋公園站轉乘",
+        "58@往港島",
+        "59A@往港島",
+    ]:
+        assert f"GMB|{leg}" not in leg_map
+        assert unresolved[("GMB", leg)]["reason"] == "GMB_AMBIGUOUS_ROUTE"
+
+    # Task 8 expected counts (+3 R8 manual + 5 GMB manual = +8 bound, -8 unresolved)
+    stats = payload["stats"]
+    assert stats["bound_leg_count"] == 3777
+    assert stats["unresolved_leg_count"] == 1018
+    assert stats["rule_count"] == 8728
+    assert stats["expanded_pair_count"] == 128396
+    assert stats["pair_coverage"]["HAS_WILDCARD"] == 4029
+    assert len(leg_map) == 3777
+    assert len(unresolved) == 1018
