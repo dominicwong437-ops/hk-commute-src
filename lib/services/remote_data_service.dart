@@ -11,6 +11,7 @@ import '../config/trusted_keys.dart';
 import 'app_prefs.dart';
 import 'error_diagnostics_service.dart';
 import 'manifest_verifier.dart';
+import 'route_geometry_service.dart';
 
 /// Per-file diagnostics snapshot shown in Settings > 診斷.
 class RemoteFileStatus {
@@ -76,7 +77,10 @@ class RemoteDataService {
         _trustedKeys = trustedKeys ?? kTrustedManifestKeys,
         _bundledFileVersions = bundledFileVersions ?? defaultBundledFileVersions,
         _ecoDataSaverProvider =
-            ecoDataSaverProvider ?? (() => AppPrefs.instance.ecoDataSaver);
+            ecoDataSaverProvider ?? (() => AppPrefs.instance.ecoDataSaver) {
+    _binaryValidators['route_geometries.bin'] =
+        RouteGeometryService.validateGeometryBytes;
+  }
 
   static final RemoteDataService instance = RemoteDataService();
 

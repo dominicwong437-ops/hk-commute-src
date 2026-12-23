@@ -187,4 +187,62 @@ void main() {
       expect(decoded['route_geometries.bin'], 1);
     });
   });
+
+  group('Real asset and pre-ensureLoaded download path', () {
+    test('validateGeometryBytes accepts real assets/route_geometries.bin', () async {
+      final data = await rootBundle.load('assets/route_geometries.bin');
+      final bytes = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
+      expect(RouteGeometryService.validateGeometryBytes(bytes), isNull);
+    });
+
+    test('checkForUpdates rejects invalid route_geometries.bin before ensureLoaded()', () async {
+      // Do NOT call RouteGeometryService.instance.ensureLoaded() here.
+      final badMap = _validGeometryMap(count: 2501);
+      badMap['KMB|1|O|1|'] = [
+        [22.3000, 114.1700],
+        [23.1291, 113.2644], // outside HK
+      ];
+      final badBytes = _gzipJson(badMap);
+      final badSha = RemoteDataService.sha256Hex(badBytes);
+
+      final manifest = jsonEncode({
+        'schemaVersion': 4,
+        'manifestVersion': 1,
+        'files': {
+          'route_geometries.bin': {
+            'version': 2,
+            'sha256': badSha,
+            'url': 'route_geometries.bin',
+            'size': badBytes.length,
+          },
+        },
+      });
+
+      final svc = RemoteDataService(
+        cacheDirProvider: () async => tempDir,
+        allowUnsignedForDebug: true,
+        isReleaseModeOverride: false,
+        baseUrlOverride: 'https://example.invalid/',
+        httpClient: MockClient((req) async {
+          if (req.url.path.endsWith('manifest.json')) {
+            return http.Response(manifest, 200);
+          }
+          if (req.url.path.endsWith('route_geometries.bin')) {
+            return http.Response.bytes(badBytes, 200);
+          }
+          return http.Response('', 404);
+        }),
+      );
+
+      final result = await svc.checkForUpdates(force: true);
+      expect(result, isNot(RemoteDataCheckResult.updated));
+      expect(File('${tempDir.path}/route_geometries.bin').existsSync(), isFalse);
+      final fileStatus = svc.fileStatuses['route_geometries.bin'];
+      expect(fileStatus, isNotNull);
+      expect(fileStatus!.lastRejection, contains('fewer than 2 points inside HK'));
+    });
+  });
 }
