@@ -167,9 +167,62 @@ def test_multi_direction_aliases_and_ctb_56a() -> None:
             rno, d = split_leg(e["leg"])
             assert (e["operator"], rno, d) not in multi_dir, e
 
-    # First stop never matches in LAST_STOP: DB route whose stopIndices[0] matches direction
-    # must stay unmatched if stopIndices[-1] does not match.
-    stops = [["S0", "甲站", "A", 0, 0, 0], ["S1", "乙站", "B", 0, 0, 0]]
-    route = [1, "99", "O", "1", "丙站", "丁站", 10, [0, 1], [1.0], "999", []]
-    assert stops[route[7][-1]][1] == "乙站"
-    assert stops[route[7][-1]][1] != "甲站"
+
+def test_first_stop_never_matches_in_last_stop(tmp_path) -> None:
+    import gzip
+    import json
+    from pathlib import Path
+    from tools.bbi.align_directions import DEFAULT_DB, OP_TO_CODES, split_leg
+
+    base_report = build_alignment_report()
+    target = next(
+        e for e in base_report["non_exact"] if e["class"] == "DIRECTION_UNMATCHED"
+    )
+    op = target["operator"]
+    leg = target["leg"]
+    route_no, direction = split_leg(leg)
+    op_codes = set(OP_TO_CODES[op])
+
+    with gzip.open(DEFAULT_DB, "rb") as f:
+        base_db = json.loads(f.read().decode("utf-8"))
+
+    # Find first candidate route with non-empty stopIndices
+    cand_idx = next(
+        i
+        for i, r in enumerate(base_db["routes"])
+        if int(r[0]) in op_codes and str(r[1]) == route_no and len(r[7]) >= 2
+    )
+
+    def write_modified_db(out_path: Path, stop_pos: int) -> None:
+        db = json.loads(json.dumps(base_db))
+        stop_indices = db["routes"][cand_idx][7]
+        orig_stop = db["stops"][stop_indices[stop_pos]]
+        cloned_stop = list(orig_stop)
+        cloned_stop[1] = direction
+        new_idx = len(db["stops"])
+        db["stops"].append(cloned_stop)
+        stop_indices[stop_pos] = new_idx
+        with gzip.open(out_path, "wb") as f:
+            f.write(json.dumps(db, ensure_ascii=False).encode("utf-8"))
+
+    # First stop modified -> must stay DIRECTION_UNMATCHED
+    first_db = tmp_path / "first_stop.bin"
+    write_modified_db(first_db, 0)
+    first_report = build_alignment_report(db_path=first_db)
+    first_entry = next(
+        e
+        for e in first_report["non_exact"]
+        if e["operator"] == op and e["leg"] == leg
+    )
+    assert first_entry["class"] == "DIRECTION_UNMATCHED"
+
+    # Control: last stop modified -> must become LAST_STOP
+    last_db = tmp_path / "last_stop.bin"
+    write_modified_db(last_db, -1)
+    last_report = build_alignment_report(db_path=last_db)
+    last_entry = next(
+        e
+        for e in last_report["non_exact"]
+        if e["operator"] == op and e["leg"] == leg
+    )
+    assert last_entry["class"] == "LAST_STOP"
