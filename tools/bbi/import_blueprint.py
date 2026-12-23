@@ -9,8 +9,10 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import shutil
 import sys
-from collections import Counter, defaultdict
+import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -83,7 +85,7 @@ def clean_optional_str(val: Any) -> str | None:
     return s if s != "" else None
 
 
-def clean_optional_num(val: Any) -> float | int | None:
+def clean_optional_num(val: Any, rule_id: str = "", column: str = "") -> float | int | None:
     if val is None:
         return None
     if isinstance(val, (int, float)):
@@ -93,8 +95,10 @@ def clean_optional_num(val: Any) -> float | int | None:
         return None
     try:
         return int(s) if "." not in s else float(s)
-    except ValueError:
-        return None
+    except ValueError as exc:
+        raise ValueError(
+            f"Rule {rule_id} column {column!r}: cannot parse numeric value {val!r}"
+        ) from exc
 
 
 def write_deterministic_gzip_json(path: Path, data: Any) -> None:
@@ -109,7 +113,7 @@ def write_deterministic_gzip_json(path: Path, data: Any) -> None:
             gz.write(payload)
 
 
-def import_blueprint(xlsx_path: Path, out_dir: Path, skip_roundtrip: bool = False) -> int:
+def import_blueprint(xlsx_path: Path, out_dir: Path) -> int:
     wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=False)
 
     # 1. Route sets (路線集合)
@@ -202,24 +206,32 @@ def import_blueprint(xlsx_path: Path, out_dir: Path, skip_roundtrip: bool = Fals
                 "from_legs": from_legs_store,
                 "to_legs": to_legs_store,
                 "discount_type": clean_str(row[idx_r["discount_type"]]),
-                "adult_hkd": clean_optional_num(row[idx_r["adult_hkd"]]),
-                "child_hkd": clean_optional_num(row[idx_r["child_hkd"]]),
-                "elderly_hkd": clean_optional_num(row[idx_r["elderly_hkd"]]),
-                "student_hkd": clean_optional_num(row[idx_r["student_hkd"]]),
-                "other_hkd": clean_optional_num(row[idx_r["other_hkd"]]),
+                "adult_hkd": clean_optional_num(row[idx_r["adult_hkd"]], rule_id, "adult_hkd"),
+                "child_hkd": clean_optional_num(row[idx_r["child_hkd"]], rule_id, "child_hkd"),
+                "elderly_hkd": clean_optional_num(row[idx_r["elderly_hkd"]], rule_id, "elderly_hkd"),
+                "student_hkd": clean_optional_num(row[idx_r["student_hkd"]], rule_id, "student_hkd"),
+                "other_hkd": clean_optional_num(row[idx_r["other_hkd"]], rule_id, "other_hkd"),
                 "formula": clean_optional_str(row[idx_r["formula"]]),
                 "formula_zh": clean_optional_str(row[idx_r["formula_zh"]]),
                 "formula_semantics": clean_optional_str(row[idx_r["formula_semantics"]]),
                 "second_leg_payable_formula": clean_optional_str(
                     row[idx_r["second_leg_payable_formula"]]
                 ),
-                "second_leg_payable_hkd": clean_optional_num(row[idx_r["second_leg_payable_hkd"]]),
-                "total_adult_hkd": clean_optional_num(row[idx_r["total_adult_hkd"]]),
+                "second_leg_payable_hkd": clean_optional_num(
+                    row[idx_r["second_leg_payable_hkd"]], rule_id, "second_leg_payable_hkd"
+                ),
+                "total_adult_hkd": clean_optional_num(
+                    row[idx_r["total_adult_hkd"]], rule_id, "total_adult_hkd"
+                ),
                 "interchange_stop_name": clean_optional_str(row[idx_r["interchange_stop_name"]]),
                 "stop_restriction": clean_optional_str(row[idx_r["stop_restriction"]]),
-                "time_limit_minutes": clean_optional_num(row[idx_r["time_limit_minutes"]]),
+                "time_limit_minutes": clean_optional_num(
+                    row[idx_r["time_limit_minutes"]], rule_id, "time_limit_minutes"
+                ),
                 "max_consecutive_interchanges": clean_optional_num(
-                    row[idx_r["max_consecutive_interchanges"]]
+                    row[idx_r["max_consecutive_interchanges"]],
+                    rule_id,
+                    "max_consecutive_interchanges",
                 ),
                 "payment": clean_optional_str(row[idx_r["payment"]]),
                 "conditions": clean_optional_str(row[idx_r["conditions"]]),
@@ -273,19 +285,15 @@ def import_blueprint(xlsx_path: Path, out_dir: Path, skip_roundtrip: bool = Fals
             }
         )
 
-    # Write deterministic gzipped JSON outputs
-    out_dir.mkdir(parents=True, exist_ok=True)
-    write_deterministic_gzip_json(out_dir / "rules.json.gz", rules)
-    write_deterministic_gzip_json(out_dir / "route_sets.json.gz", route_sets)
-    write_deterministic_gzip_json(out_dir / "direction_aliases.json.gz", direction_aliases)
-    write_deterministic_gzip_json(out_dir / "test_cases.json.gz", test_cases)
-
-    # --- Gates ---
+    # --- Gates (explicit raises so python -O cannot skip them) ---
     unique_rule_ids = len({r["rule_id"] for r in rules})
     print(f"GATE rules: {len(rules)}, unique rule_id: {unique_rule_ids}, route_sets: {len(route_sets)}")
-    assert len(rules) == 8733
-    assert unique_rule_ids == 8733
-    assert len(route_sets) == 890
+    if len(rules) != 8733:
+        raise ValueError(f"Expected 8733 rules, got {len(rules)}")
+    if unique_rule_ids != 8733:
+        raise ValueError(f"Expected 8733 unique rule_ids, got {unique_rule_ids}")
+    if len(route_sets) != 890:
+        raise ValueError(f"Expected 890 route_sets, got {len(route_sets)}")
     print("GATE leg counts & self_excluded_count: OK (all rules verified)")
 
     status_by_pairs: Counter[str] = Counter()
@@ -300,55 +308,67 @@ def import_blueprint(xlsx_path: Path, out_dir: Path, skip_roundtrip: bool = Fals
         f"unverified={status_by_pairs['unverified']} "
         f"(rules: {' '.join(sorted(unverified_rules))})"
     )
-    assert status_by_pairs["verified"] == 122459
-    assert status_by_pairs["secondary"] == 5937
-    assert status_by_pairs["unverified"] == 72
-    assert sorted(unverified_rules) == ["R0340", "R1436", "R1437", "R6122", "R6152"]
+    if status_by_pairs["verified"] != 122459:
+        raise ValueError(f"Expected verified=122459, got {status_by_pairs['verified']}")
+    if status_by_pairs["secondary"] != 5937:
+        raise ValueError(f"Expected secondary=5937, got {status_by_pairs['secondary']}")
+    if status_by_pairs["unverified"] != 72:
+        raise ValueError(f"Expected unverified=72, got {status_by_pairs['unverified']}")
+    expected_unverified = ["R0340", "R1436", "R1437", "R6122", "R6152"]
+    if sorted(unverified_rules) != expected_unverified:
+        raise ValueError(
+            f"Expected unverified rules {expected_unverified}, got {sorted(unverified_rules)}"
+        )
 
-    if not skip_roundtrip:
-        expanded: set[tuple[str, str, str, str, str]] = set()
-        pair_counts: Counter[tuple[str, str, str, str]] = Counter()
-        for r in rules:
-            rid = r["rule_id"]
-            op1 = r["first_operator"]
-            op2 = r["second_operator"]
-            excl = r["exclude_self"]
-            flegs = rule_leg_set(r, "from", route_sets)
-            tlegs = rule_leg_set(r, "to", route_sets)
-            for l1 in flegs:
-                for l2 in tlegs:
-                    if excl and op1 == op2 and l1 == l2:
-                        continue
-                    expanded.add((rid, op1, l1, op2, l2))
-                    pair_counts[(op1, l1, op2, l2)] += 1
+    # Always run round-trip check
+    expanded: set[tuple[str, str, str, str, str]] = set()
+    pair_counts: Counter[tuple[str, str, str, str]] = Counter()
+    for r in rules:
+        rid = r["rule_id"]
+        op1 = r["first_operator"]
+        op2 = r["second_operator"]
+        excl = r["exclude_self"]
+        flegs = rule_leg_set(r, "from", route_sets)
+        tlegs = rule_leg_set(r, "to", route_sets)
+        for l1 in flegs:
+            for l2 in tlegs:
+                if excl and op1 == op2 and l1 == l2:
+                    continue
+                expanded.add((rid, op1, l1, op2, l2))
+                pair_counts[(op1, l1, op2, l2)] += 1
 
-        multi_pairs = sum(1 for c in pair_counts.values() if c > 1)
-        multi_rows = sum(c for c in pair_counts.values() if c > 1)
-        print(f"GATE multi-rule: {multi_pairs} pairs, {multi_rows} rows")
-        assert multi_pairs == 596
-        assert multi_rows == 1288
+    multi_pairs = sum(1 for c in pair_counts.values() if c > 1)
+    multi_rows = sum(c for c in pair_counts.values() if c > 1)
+    print(f"GATE multi-rule: {multi_pairs} pairs, {multi_rows} rows")
+    if multi_pairs != 596:
+        raise ValueError(f"Expected multi_pairs=596, got {multi_pairs}")
+    if multi_rows != 1288:
+        raise ValueError(f"Expected multi_rows=1288, got {multi_rows}")
 
-        sheet_pairs: set[tuple[str, str, str, str, str]] = set()
-        ws_pairs = wb["配對明細_補回欄位"]
-        rows_pairs = ws_pairs.iter_rows(values_only=True)
-        header_p = [clean_str(h) for h in next(rows_pairs)]
-        idx_p = {h: i for i, h in enumerate(header_p)}
-        for row in rows_pairs:
-            rid = clean_str(row[idx_p["rule_id"]])
-            if not rid:
-                continue
-            op1 = clean_str(row[idx_p["first_operator"]])
-            l1 = normalize_leg(row[idx_p["first_route"]], row[idx_p["first_direction"]])
-            op2 = clean_str(row[idx_p["second_operator"]])
-            l2 = normalize_leg(row[idx_p["second_route"]], row[idx_p["second_direction"]])
-            sheet_pairs.add((rid, op1, l1, op2, l2))
+    sheet_pairs: set[tuple[str, str, str, str, str]] = set()
+    ws_pairs = wb["配對明細_補回欄位"]
+    rows_pairs = ws_pairs.iter_rows(values_only=True)
+    header_p = [clean_str(h) for h in next(rows_pairs)]
+    idx_p = {h: i for i, h in enumerate(header_p)}
+    for row in rows_pairs:
+        rid = clean_str(row[idx_p["rule_id"]])
+        if not rid:
+            continue
+        op1 = clean_str(row[idx_p["first_operator"]])
+        l1 = normalize_leg(row[idx_p["first_route"]], row[idx_p["first_direction"]])
+        op2 = clean_str(row[idx_p["second_operator"]])
+        l2 = normalize_leg(row[idx_p["second_route"]], row[idx_p["second_direction"]])
+        sheet_pairs.add((rid, op1, l1, op2, l2))
 
-        missing = len(sheet_pairs - expanded)
-        extra = len(expanded - sheet_pairs)
-        print(f"GATE round-trip: expanded={len(expanded)}, missing={missing}, extra={extra}")
-        assert len(expanded) == 128468
-        assert missing == 0
-        assert extra == 0
+    missing = len(sheet_pairs - expanded)
+    extra = len(expanded - sheet_pairs)
+    print(f"GATE round-trip: expanded={len(expanded)}, missing={missing}, extra={extra}")
+    if len(expanded) != 128468:
+        raise ValueError(f"Expected expanded=128468, got {len(expanded)}")
+    if missing != 0:
+        raise ValueError(f"Expected missing=0, got {missing}")
+    if extra != 0:
+        raise ValueError(f"Expected extra=0, got {extra}")
 
     # Test cases TC01-TC24
     passed = 0
@@ -368,15 +388,32 @@ def import_blueprint(xlsx_path: Path, out_dir: Path, skip_roundtrip: bool = Fals
         exp_rule = EXPECTED_TC_RULES.get(tc["id"])
         ok_rule = True if exp_rule is None else (exp_rule in matched)
         if not (ok_count and ok_rule):
-            raise AssertionError(
+            raise ValueError(
                 f"{tc['id']} FAILED: expected hits={tc['expected_hits']} rule={exp_rule}, "
                 f"got hits={len(matched)} matched={matched}"
             )
         passed += 1
     print(f"GATE test cases: {passed}/{len(test_cases)} PASS")
-    assert passed == 24
+    if passed != 24:
+        raise ValueError(f"Expected 24 passed test cases, got {passed}")
 
     wb.close()
+
+    # Write deterministic gzipped JSON outputs to a temp dir first, then move into out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out_dir) as tmp_dir_str:
+        tmp_dir = Path(tmp_dir_str)
+        outputs = {
+            "rules.json.gz": rules,
+            "route_sets.json.gz": route_sets,
+            "direction_aliases.json.gz": direction_aliases,
+            "test_cases.json.gz": test_cases,
+        }
+        for name, data in outputs.items():
+            write_deterministic_gzip_json(tmp_dir / name, data)
+        for name in outputs:
+            shutil.move(str(tmp_dir / name), str(out_dir / name))
+
     return 0
 
 
@@ -384,9 +421,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Import BBI Excel blueprint to gzipped JSON.")
     parser.add_argument("--input", type=Path, default=DEFAULT_XLSX)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
-    parser.add_argument("--skip-roundtrip", action="store_true")
     args = parser.parse_args()
-    return import_blueprint(args.input, args.out, skip_roundtrip=args.skip_roundtrip)
+    return import_blueprint(args.input, args.out)
 
 
 if __name__ == "__main__":

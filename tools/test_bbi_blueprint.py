@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections import Counter
 
 from tools.bbi.lookup import load_blueprint, lookup_rules, normalize_leg, rule_leg_set
@@ -137,3 +138,25 @@ def test_whitespace_variant_legs_stay_distinct() -> None:
     variants = {k: v for k, v in stripped_map.items() if len(v) > 1}
     assert len(variants) > 0, "Expected at least one whitespace-variant leg pair"
     assert normalize_leg("281", "往新田圍 ") != normalize_leg("281", "往新田圍")
+
+
+def test_expanded_content_sha256() -> None:
+    bp = load_blueprint()
+    route_sets = bp["route_sets"]
+    expanded: set[tuple[str, str, str, str, str]] = set()
+    for r in bp["rules"]:
+        rid = r["rule_id"]
+        op1 = r["first_operator"]
+        op2 = r["second_operator"]
+        excl = r["exclude_self"]
+        flegs = rule_leg_set(r, "from", route_sets)
+        tlegs = rule_leg_set(r, "to", route_sets)
+        for l1 in flegs:
+            for l2 in tlegs:
+                if excl and op1 == op2 and l1 == l2:
+                    continue
+                expanded.add((rid, op1, l1, op2, l2))
+
+    lines = ("\t".join(t) + "\n" for t in sorted(expanded))
+    digest = hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+    assert digest == "c28e828583323944dc695545a4b31dda77e492947e200f3256d51cff9bd14d53"
