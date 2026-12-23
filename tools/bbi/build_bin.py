@@ -1,0 +1,325 @@
+"""Build bbi_rules_v2.bin (deterministic gzipped JSON) from blueprint and transit DB.
+
+Reuses compile_blueprint() and build_alignment_report().
+All gates use explicit raises so `python -O` cannot skip them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import shutil
+import sys
+import tempfile
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+try:
+    from tools.bbi.align_directions import (
+        DEFAULT_DB,
+        OP_TO_CODES,
+        build_alignment_report,
+        load_db_routes,
+        route_id,
+        split_leg,
+    )
+    from tools.bbi.compile_rules import compile_blueprint
+    from tools.bbi.lookup import BLUEPRINT_DIR, rule_leg_set
+except ImportError:
+    from align_directions import (
+        DEFAULT_DB,
+        OP_TO_CODES,
+        build_alignment_report,
+        load_db_routes,
+        route_id,
+        split_leg,
+    )
+    from compile_rules import compile_blueprint
+    from lookup import BLUEPRINT_DIR, rule_leg_set
+
+DEFAULT_OUT = Path("bbi_rules_v2.bin")
+GENERAL_MTR_GMB_RULES = frozenset({"R0039", "R8722"})
+VALID_UNTIL_MAP: dict[str, str] = {
+    "R0039": "2028-06-30",
+    "R8722": "2028-06-30",
+}
+RESOLVED_CLASSES = frozenset(
+    {"EXACT", "NORMALIZED", "MULTI_VARIANT", "LOOP", "LAST_STOP"}
+)
+UNRESOLVED_CLASSES = frozenset(
+    {
+        "GMB_AMBIGUOUS_ROUTE",
+        "AMBIGUOUS",
+        "DIRECTION_UNMATCHED",
+        "ROUTE_NOT_FOUND",
+        "OPERATOR_NOT_IN_DB",
+    }
+)
+BLUEPRINT_FILES = (
+    "rules.json.gz",
+    "route_sets.json.gz",
+    "direction_aliases.json.gz",
+    "test_cases.json.gz",
+)
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def write_deterministic_gzip_json(path: Path, data: Any) -> None:
+    payload = json.dumps(
+        data,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    with open(path, "wb") as raw_f:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw_f, mtime=0) as gz:
+            gz.write(payload)
+
+
+def build_bin_payload(
+    db_path: Path = DEFAULT_DB,
+    blueprint_dir: Path = BLUEPRINT_DIR,
+) -> dict[str, Any]:
+    compiled = compile_blueprint(blueprint_dir=blueprint_dir)
+    alignment = build_alignment_report(db_path=db_path, blueprint_dir=blueprint_dir)
+    by_op_route = load_db_routes(db_path)
+
+    source_db_sha256 = _sha256_file(db_path)
+    blueprint_hashes = {
+        name: _sha256_file(blueprint_dir / name) for name in BLUEPRINT_FILES
+    }
+
+    raw_rules: list[dict[str, Any]] = compiled["rules"]
+    route_sets: dict[str, dict[str, Any]] = compiled["route_sets"]
+
+    # Build leg -> route_id table and unresolved legs list
+    non_exact_map: dict[tuple[str, str], dict[str, Any]] = {
+        (e["operator"], e["leg"]): e for e in alignment["non_exact"]
+    }
+
+    distinct_legs: set[tuple[str, str]] = set()
+    expanded_pairs: set[tuple[str, str, str, str, str]] = set()
+    for r in raw_rules:
+        rid = r["rule_id"]
+        op1 = r["first_operator"]
+        op2 = r["second_operator"]
+        excl = r["exclude_self"]
+        flegs = rule_leg_set(r, "from", route_sets)
+        tlegs = rule_leg_set(r, "to", route_sets)
+        for l1 in flegs:
+            distinct_legs.add((op1, l1))
+        for l2 in tlegs:
+            distinct_legs.add((op2, l2))
+        for l1 in flegs:
+            for l2 in tlegs:
+                if excl and op1 == op2 and l1 == l2:
+                    continue
+                expanded_pairs.add((rid, op1, l1, op2, l2))
+
+    leg_to_route_ids: dict[str, list[str]] = {}
+    unresolved_legs: list[dict[str, Any]] = []
+    leg_status: dict[tuple[str, str], str] = {}
+
+    for op, leg in sorted(distinct_legs):
+        key_str = f"{op}|{leg}"
+        route_no, direction = split_leg(leg)
+
+        # Operator-wide wildcard ANY_GMB resolves to all GMB routes (explicit marker)
+        if op == "GMB" and (route_no == "ANY_GMB"):
+            leg_to_route_ids[key_str] = ["OPERATOR_WILDCARD:GMB"]
+            leg_status[(op, leg)] = "WILDCARD"
+            continue
+
+        entry = non_exact_map.get((op, leg))
+        if entry is None:
+            # EXACT: look up exact route_id from DB
+            cids = sorted(
+                route_id(r)
+                for code in OP_TO_CODES[op]
+                for r in by_op_route.get((code, route_no), [])
+                if str(r[5]) == direction
+            )
+            if len(cids) != 1:
+                raise ValueError(
+                    f"EXACT leg {op} {leg!r}: expected 1 DB route_id, got {cids}"
+                )
+            leg_to_route_ids[key_str] = cids
+            leg_status[(op, leg)] = "EXACT"
+            continue
+
+        cls = entry["class"]
+        if (
+            cls == "WILDCARD"
+            and op == "GMB"
+            and route_no != "ANY_GMB"
+            and len({c.split("|")[4] for c in entry["candidates"]}) > 1
+        ):
+            leg_status[(op, leg)] = "GMB_AMBIGUOUS_ROUTE"
+            rules_used = list(entry["rules_used"])
+            if "gmb_multi_gtfs_id" not in rules_used:
+                rules_used.append("gmb_multi_gtfs_id")
+            unresolved_legs.append(
+                {
+                    "operator": op,
+                    "leg": leg,
+                    "reason": "GMB_AMBIGUOUS_ROUTE",
+                    "rules_used": rules_used,
+                    "affected_pairs": entry["affected_pairs"],
+                }
+            )
+            continue
+
+        leg_status[(op, leg)] = cls
+        if cls in RESOLVED_CLASSES or cls == "WILDCARD":
+            leg_to_route_ids[key_str] = list(entry["candidates"])
+        else:
+            unresolved_legs.append(
+                {
+                    "operator": op,
+                    "leg": leg,
+                    "reason": cls,
+                    "rules_used": list(entry["rules_used"]),
+                    "affected_pairs": entry["affected_pairs"],
+                }
+            )
+
+    # Build output rules (preserve all rules per pair, no de-duplication; exclude unverified)
+    out_rules: list[dict[str, Any]] = []
+    for r in raw_rules:
+        if r["status"] == "unverified":
+            raise ValueError(f"Unverified rule leaked into compiled rules: {r['rule_id']}")
+        rid = r["rule_id"]
+        op1 = r["first_operator"]
+        op2 = r["second_operator"]
+        is_mtr_gmb = {op1, op2} == {"MTR", "GMB"}
+        priority = 1 if (is_mtr_gmb and rid not in GENERAL_MTR_GMB_RULES) else 0
+        valid_until = VALID_UNTIL_MAP.get(rid)
+
+        out_rules.append(
+            {
+                "rule_id": rid,
+                "first_operator": op1,
+                "second_operator": op2,
+                "from_set_id": r["from_set_id"],
+                "to_set_id": r["to_set_id"],
+                "from_legs": list(r["from_legs"]),
+                "to_legs": list(r["to_legs"]),
+                "exclude_self": r["exclude_self"],
+                "covered_pairs": r["covered_pairs"],
+                "mode": r["mode"],
+                "mode_params": dict(r["mode_params"]),
+                "discount_type": r["discount_type"],
+                "adult_hkd": r["adult_hkd"],
+                "child_hkd": r["child_hkd"],
+                "elderly_hkd": r["elderly_hkd"],
+                "student_hkd": r["student_hkd"],
+                "other_hkd": r["other_hkd"],
+                "formula": r["formula"],
+                "formula_zh": r["formula_zh"],
+                "formula_semantics": r["formula_semantics"],
+                "second_leg_payable_formula": r["second_leg_payable_formula"],
+                "second_leg_payable_hkd": r["second_leg_payable_hkd"],
+                "total_adult_hkd": r["total_adult_hkd"],
+                "stop_restriction": r["stop_restriction_enum"],
+                "time_limit_minutes": r["time_limit_minutes"],
+                "max_consecutive_interchanges": r["max_consecutive_interchanges"],
+                "payment": r["payment"],
+                "conditions": r["conditions"],
+                "group_id": r["group_id"],
+                "joint_route": r["joint_route"],
+                "status": r["status"],
+                "priority": priority,
+                "valid_until": valid_until,
+            }
+        )
+
+    out_rules.sort(key=lambda x: x["rule_id"])
+
+    # Compute pair coverage summary
+    pair_counts: Counter[str] = Counter()
+    for _, op1, l1, op2, l2 in expanded_pairs:
+        c1 = leg_status[(op1, l1)]
+        c2 = leg_status[(op2, l2)]
+        if c1 in UNRESOLVED_CLASSES or c2 in UNRESOLVED_CLASSES:
+            pair_counts["HAS_UNRESOLVED"] += 1
+        elif c1 == "WILDCARD" or c2 == "WILDCARD":
+            pair_counts["HAS_WILDCARD"] += 1
+        else:
+            pair_counts["BOTH_RESOLVED"] += 1
+
+    # Explicit gates
+    if len(out_rules) != 8728:
+        raise ValueError(f"Expected 8728 rules, got {len(out_rules)}")
+    if len(expanded_pairs) != 128396:
+        raise ValueError(f"Expected 128396 expanded pairs, got {len(expanded_pairs)}")
+    if sum(pair_counts.values()) != 128396:
+        raise ValueError(
+            f"Pair class sum != 128396: {dict(pair_counts)}"
+        )
+
+    print(
+        f"GATE bbi_rules_v2: rules={len(out_rules)}, pairs={len(expanded_pairs)}, "
+        f"bound_legs={len(leg_to_route_ids)}, unresolved_legs={len(unresolved_legs)}"
+    )
+    print(
+        f"GATE coverage: BOTH_RESOLVED={pair_counts['BOTH_RESOLVED']}, "
+        f"HAS_WILDCARD={pair_counts['HAS_WILDCARD']}, "
+        f"HAS_UNRESOLVED={pair_counts['HAS_UNRESOLVED']}"
+    )
+
+    return {
+        "formatVersion": 2,
+        "sourceDbSha256": source_db_sha256,
+        "blueprintHashes": blueprint_hashes,
+        "exclusions": {
+            "light_rail_and_airport_express": True,
+            "description": "Light Rail and Airport Express excluded from general MTR interchange rules",
+        },
+        "rules": out_rules,
+        "route_sets": route_sets,
+        "leg_to_route_ids": leg_to_route_ids,
+        "unresolved_legs": unresolved_legs,
+        "stats": {
+            "rule_count": len(out_rules),
+            "expanded_pair_count": len(expanded_pairs),
+            "bound_leg_count": len(leg_to_route_ids),
+            "unresolved_leg_count": len(unresolved_legs),
+            "pair_coverage": dict(pair_counts),
+        },
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Build bbi_rules_v2.bin from blueprint JSON and hk_transit_db.bin."
+    )
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--blueprint-dir", type=Path, default=BLUEPRINT_DIR)
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    args = parser.parse_args()
+
+    payload = build_bin_payload(db_path=args.db, blueprint_dir=args.blueprint_dir)
+
+    out_path: Path = args.out
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out_path.parent) as tmp_dir_str:
+        tmp_file = Path(tmp_dir_str) / out_path.name
+        write_deterministic_gzip_json(tmp_file, payload)
+        shutil.move(str(tmp_file), str(out_path))
+
+    print(f"Wrote {out_path} ({out_path.stat().st_size} bytes, sha256={_sha256_file(out_path)})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

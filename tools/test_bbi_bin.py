@@ -1,0 +1,92 @@
+"""Tests for tools/bbi/build_bin.py (bbi_rules_v2.bin)."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+from tools.bbi.build_bin import (
+    GENERAL_MTR_GMB_RULES,
+    build_bin_payload,
+    write_deterministic_gzip_json,
+)
+from tools.bbi.compile_rules import compile_blueprint
+from tools.bbi.lookup import rule_leg_set
+
+
+def test_build_bin_determinism(tmp_path: Path) -> None:
+    p1 = tmp_path / "run1.bin"
+    p2 = tmp_path / "run2.bin"
+    write_deterministic_gzip_json(p1, build_bin_payload())
+    write_deterministic_gzip_json(p2, build_bin_payload())
+    h1 = hashlib.sha256(p1.read_bytes()).hexdigest()
+    h2 = hashlib.sha256(p2.read_bytes()).hexdigest()
+    assert h1 == h2
+
+
+def test_build_bin_contract_and_roundtrip() -> None:
+    payload = build_bin_payload()
+    compiled = compile_blueprint()
+
+    assert payload["formatVersion"] == 2
+    assert payload["exclusions"]["light_rail_and_airport_express"] is True
+    assert len(payload["rules"]) == 8728
+    assert all(r["status"] != "unverified" for r in payload["rules"])
+
+    # Round-trip expanded pair set equals compile_blueprint() output
+    def expand(rules: list[dict], route_sets: dict) -> set[tuple[str, str, str, str, str]]:
+        out: set[tuple[str, str, str, str, str]] = set()
+        for r in rules:
+            rid, op1, op2, excl = r["rule_id"], r["first_operator"], r["second_operator"], r["exclude_self"]
+            for l1 in rule_leg_set(r, "from", route_sets):
+                for l2 in rule_leg_set(r, "to", route_sets):
+                    if excl and op1 == op2 and l1 == l2:
+                        continue
+                    out.add((rid, op1, l1, op2, l2))
+        return out
+
+    assert expand(payload["rules"], payload["route_sets"]) == expand(
+        compiled["rules"], compiled["route_sets"]
+    )
+
+    # GMB multi-gtfsId wildcard must NOT bind (all 190 caught, including alias_multi_direction)
+    from tools.bbi.align_directions import build_alignment_report
+
+    alignment = build_alignment_report()
+    leg_map = payload["leg_to_route_ids"]
+    unresolved = {(u["operator"], u["leg"]): u for u in payload["unresolved_legs"]}
+    assert "GMB|101M" not in leg_map
+    assert ("GMB", "101M") in unresolved
+    assert unresolved[("GMB", "101M")]["reason"] == "GMB_AMBIGUOUS_ROUTE"
+
+    gmb_ambig_count = 0
+    for e in alignment["non_exact"]:
+        if e["class"] != "WILDCARD":
+            continue
+        op, leg = e["operator"], e["leg"]
+        key_str = f"{op}|{leg}"
+        if op == "GMB" and len({c.split("|")[4] for c in e["candidates"]}) > 1:
+            gmb_ambig_count += 1
+            assert key_str not in leg_map, f"Bound multi-gtfsId GMB wildcard: {key_str}"
+            assert unresolved[(op, leg)]["reason"] == "GMB_AMBIGUOUS_ROUTE"
+        elif op in ("KMB", "CTB"):
+            assert leg_map[key_str] == e["candidates"], f"Changed {op} wildcard: {key_str}"
+    assert gmb_ambig_count == 190
+
+    # ANY_GMB resolves as operator-wide wildcard
+    assert leg_map["GMB|ANY_GMB@指定港鐵站轉乘"] == ["OPERATOR_WILDCARD:GMB"]
+    assert ("GMB", "ANY_GMB@指定港鐵站轉乘") not in unresolved
+
+    # Priority & valid_until & R8723
+    by_id = {r["rule_id"]: r for r in payload["rules"]}
+    assert by_id["R0039"]["valid_until"] == "2028-06-30"
+    assert by_id["R8722"]["valid_until"] == "2028-06-30"
+    assert by_id["R0039"]["priority"] == 0
+    assert by_id["R8722"]["priority"] == 0
+    assert by_id["R8723"]["adult_hkd"] is None
+
+    for r in payload["rules"]:
+        if r["rule_id"] not in GENERAL_MTR_GMB_RULES:
+            assert r["valid_until"] is None
+        if {r["first_operator"], r["second_operator"]} == {"MTR", "GMB"} and r["rule_id"] not in GENERAL_MTR_GMB_RULES:
+            assert r["priority"] == 1
