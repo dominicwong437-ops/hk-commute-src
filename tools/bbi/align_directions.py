@@ -1,0 +1,351 @@
+"""Measure how BBI blueprint legs align to route/direction IDs in assets/hk_transit_db.bin.
+
+Report only; no fuzzy guessing, no substring/similarity matching.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import re
+import shutil
+import sys
+import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any
+
+try:
+    from tools.bbi.compile_rules import compile_blueprint
+    from tools.bbi.lookup import BLUEPRINT_DIR, rule_leg_set
+except ImportError:
+    from compile_rules import compile_blueprint
+    from lookup import BLUEPRINT_DIR, rule_leg_set
+
+DEFAULT_DB = Path("assets/hk_transit_db.bin")
+
+OP_TO_CODES: dict[str, tuple[int, ...]] = {
+    "KMB": (0,),
+    "CTB": (1,),
+    "MTR": (2,),
+    "LWB": (3,),
+    "GMB": (4,),
+    "KMB/CTB": (5,),
+    "LRT": (6,),
+    "MTRBUS": (7,),
+    "NLB": (8,),
+    "FERRY": (9, 10),
+    "TRAM": (11,),
+}
+
+EXPECTED_OPERATOR_LEG_COUNTS: dict[str, int] = {
+    "KMB": 2090,
+    "CTB": 1094,
+    "GMB": 815,
+    "KMB/CTB": 334,
+    "LWB": 230,
+    "MTRBUS": 98,
+    "NLB": 57,
+    "LRT": 36,
+    "MTR": 26,
+    "MTR/LRT": 10,
+    "TRAM": 2,
+    "FERRY": 1,
+    "LOKMA_CHAU_SHUTTLE": 1,
+    "PARKISLAND": 1,
+}
+
+VALID_CLASSES = (
+    "EXACT",
+    "NORMALIZED",
+    "WILDCARD",
+    "AMBIGUOUS",
+    "DIRECTION_UNMATCHED",
+    "ROUTE_NOT_FOUND",
+    "OPERATOR_NOT_IN_DB",
+)
+
+
+def split_leg(leg: str) -> tuple[str, str]:
+    """Split 'route@direction' into (route, direction). Empty direction if no '@'."""
+    if "@" in leg:
+        route, direction = leg.split("@", 1)
+        return route, direction
+    return leg, ""
+
+
+def norm_dest(text: str) -> tuple[str, list[str]]:
+    """Apply allowed normalization rules only, returning (normalized, rules_used)."""
+    rules: list[str] = []
+    s = text
+
+    t = s.strip()
+    if t != s:
+        rules.append("trim")
+        s = t
+
+    if s.startswith("往"):
+        rules.append("strip_wang")
+        s = s[1:]
+        t2 = s.strip()
+        if t2 != s:
+            rules.append("trim")
+            s = t2
+
+    fw = s.replace("（", "(").replace("）", ")").replace("\u3000", " ")
+    fw = re.sub(r"\s*\(\s*", "(", fw)
+    fw = re.sub(r"\s*\)\s*", ")", fw)
+    fw = re.sub(r"\s+", " ", fw).strip()
+    if fw != s:
+        rules.append("fullwidth_brackets_spaces")
+        s = fw
+
+    return s, rules
+
+
+def route_id(r: list[Any]) -> str:
+    return f"{r[0]}|{r[1]}|{r[2]}|{r[3]}|{r[9]}"
+
+
+def load_db_routes(db_path: Path) -> dict[tuple[int, str], list[list[Any]]]:
+    with gzip.open(db_path, "rb") as f:
+        db = json.loads(f.read().decode("utf-8"))
+    by_op_route: dict[tuple[int, str], list[list[Any]]] = defaultdict(list)
+    for r in db["routes"]:
+        by_op_route[(int(r[0]), str(r[1]))].append(r)
+    return by_op_route
+
+
+def build_alignment_report(
+    db_path: Path = DEFAULT_DB,
+    blueprint_dir: Path = BLUEPRINT_DIR,
+) -> dict[str, Any]:
+    compiled = compile_blueprint(blueprint_dir)
+    rules = compiled["rules"]
+    route_sets = compiled["route_sets"]
+    direction_aliases: dict[str, list[str]] = compiled["direction_aliases"]
+
+    # Collect distinct (operator, leg) and count affected expanded pairs per (operator, leg)
+    distinct_legs: set[tuple[str, str]] = set()
+    affected_pairs: Counter[tuple[str, str]] = Counter()
+
+    for r in rules:
+        op1 = r["first_operator"]
+        op2 = r["second_operator"]
+        excl = r["exclude_self"]
+        flegs = rule_leg_set(r, "from", route_sets)
+        tlegs = rule_leg_set(r, "to", route_sets)
+        for l1 in flegs:
+            distinct_legs.add((op1, l1))
+        for l2 in tlegs:
+            distinct_legs.add((op2, l2))
+        for l1 in flegs:
+            for l2 in tlegs:
+                if excl and op1 == op2 and l1 == l2:
+                    continue
+                affected_pairs[(op1, l1)] += 1
+                if (op2, l2) != (op1, l1):
+                    affected_pairs[(op2, l2)] += 1
+
+    # --- Gates on distinct (operator, leg) ---
+    if len(distinct_legs) != 4795:
+        raise ValueError(f"Expected 4795 distinct (operator, leg), got {len(distinct_legs)}")
+
+    op_counts = Counter(op for op, _ in distinct_legs)
+    for op, expected_n in EXPECTED_OPERATOR_LEG_COUNTS.items():
+        actual_n = op_counts.get(op, 0)
+        if actual_n != expected_n:
+            raise ValueError(f"Operator {op}: expected {expected_n} legs, got {actual_n}")
+    extra_ops = set(op_counts.keys()) - set(EXPECTED_OPERATOR_LEG_COUNTS.keys())
+    if extra_ops:
+        raise ValueError(f"Unexpected operators: {sorted(extra_ops)}")
+
+    by_op_route = load_db_routes(db_path)
+
+    # Index blueprint direction_aliases by (op, route, raw_alias_dir) -> std_dir
+    op_class_counts: dict[str, dict[str, int]] = defaultdict(lambda: {c: 0 for c in VALID_CLASSES})
+    non_exact: list[dict[str, Any]] = []
+
+    for op, leg in sorted(distinct_legs):
+        route_no, direction = split_leg(leg)
+        pair_count = affected_pairs[(op, leg)]
+
+        if op not in OP_TO_CODES:
+            cls = "OPERATOR_NOT_IN_DB"
+            op_class_counts[op][cls] += 1
+            non_exact.append(
+                {
+                    "operator": op,
+                    "leg": leg,
+                    "class": cls,
+                    "rules_used": [],
+                    "candidates": [],
+                    "affected_pairs": pair_count,
+                }
+            )
+            continue
+
+        db_candidates: list[list[Any]] = []
+        for code in OP_TO_CODES[op]:
+            db_candidates.extend(by_op_route.get((code, route_no), []))
+
+        if not db_candidates:
+            cls = "ROUTE_NOT_FOUND"
+            op_class_counts[op][cls] += 1
+            non_exact.append(
+                {
+                    "operator": op,
+                    "leg": leg,
+                    "class": cls,
+                    "rules_used": [],
+                    "candidates": [],
+                    "affected_pairs": pair_count,
+                }
+            )
+            continue
+
+        if direction == "":
+            cls = "WILDCARD"
+            cids = sorted(route_id(r) for r in db_candidates)
+            op_class_counts[op][cls] += 1
+            non_exact.append(
+                {
+                    "operator": op,
+                    "leg": leg,
+                    "class": cls,
+                    "rules_used": [],
+                    "candidates": cids,
+                    "affected_pairs": pair_count,
+                }
+            )
+            continue
+
+        # 1. Exact destination match (no normalization)
+        exact_hits = [r for r in db_candidates if str(r[5]) == direction]
+        if exact_hits:
+            cids = sorted(route_id(r) for r in exact_hits)
+            cls = "EXACT" if len(cids) == 1 else "AMBIGUOUS"
+            op_class_counts[op][cls] += 1
+            if cls != "EXACT":
+                non_exact.append(
+                    {
+                        "operator": op,
+                        "leg": leg,
+                        "class": cls,
+                        "rules_used": [],
+                        "candidates": cids,
+                        "affected_pairs": pair_count,
+                    }
+                )
+            continue
+
+        # 2. Normalized destination match (allowed rules only)
+        norm_leg_dir, leg_rules = norm_dest(direction)
+        norm_hits: list[list[Any]] = []
+        used_rules: set[str] = set(leg_rules)
+
+        # Also check direction_aliases for this (op, route, direction)
+        std_dir_key = f"{op}|{route_no}|{direction}"
+        alias_dirs: set[str] = set()
+        if std_dir_key in direction_aliases:
+            for ak in direction_aliases[std_dir_key]:
+                _, ad = split_leg(ak)
+                if ad:
+                    alias_dirs.add(norm_dest(ad)[0])
+                    used_rules.add("direction_aliases")
+
+        for r in db_candidates:
+            db_dest = str(r[5])
+            norm_db_dest, db_rules = norm_dest(db_dest)
+            if norm_db_dest == norm_leg_dir or norm_db_dest in alias_dirs:
+                norm_hits.append(r)
+                used_rules.update(db_rules)
+
+        if norm_hits:
+            cids = sorted(route_id(r) for r in norm_hits)
+            cls = "NORMALIZED" if len(cids) == 1 else "AMBIGUOUS"
+            op_class_counts[op][cls] += 1
+            non_exact.append(
+                {
+                    "operator": op,
+                    "leg": leg,
+                    "class": cls,
+                    "rules_used": sorted(used_rules),
+                    "candidates": cids,
+                    "affected_pairs": pair_count,
+                }
+            )
+            continue
+
+        cls = "DIRECTION_UNMATCHED"
+        op_class_counts[op][cls] += 1
+        non_exact.append(
+            {
+                "operator": op,
+                "leg": leg,
+                "class": cls,
+                "rules_used": sorted(used_rules),
+                "candidates": sorted(route_id(r) for r in db_candidates),
+                "affected_pairs": pair_count,
+            }
+        )
+
+    total_classified = sum(
+        sum(counts.values()) for counts in op_class_counts.values()
+    )
+    if total_classified != 4795:
+        raise ValueError(f"Expected total classified 4795, got {total_classified}")
+
+    totals_by_class = {
+        c: sum(op_class_counts[op][c] for op in op_class_counts)
+        for c in VALID_CLASSES
+    }
+
+    print(f"GATE distinct (operator, leg): {len(distinct_legs)}, classified: {total_classified}")
+    print(
+        "GATE classes: "
+        + ", ".join(f"{c} {totals_by_class[c]}" for c in VALID_CLASSES)
+    )
+
+    return {
+        "distinct_operator_legs": len(distinct_legs),
+        "totals_by_class": totals_by_class,
+        "by_operator": {op: op_class_counts[op] for op in sorted(op_class_counts)},
+        "non_exact": non_exact,
+    }
+
+
+def write_deterministic_json(path: Path, data: Any) -> None:
+    payload = json.dumps(
+        data,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    path.write_bytes(payload)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Measure alignment between BBI blueprint legs and hk_transit_db.bin."
+    )
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--blueprint-dir", type=Path, default=BLUEPRINT_DIR)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+
+    report = build_alignment_report(args.db, args.blueprint_dir)
+
+    out_path: Path = args.out
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out_path.parent) as tmp_dir_str:
+        tmp_file = Path(tmp_dir_str) / out_path.name
+        write_deterministic_json(tmp_file, report)
+        shutil.move(str(tmp_file), str(out_path))
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
