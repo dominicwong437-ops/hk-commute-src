@@ -101,6 +101,29 @@ def test_task_3b_rules_and_negatives() -> None:
 def test_single_op_bound_for_resolved_classes() -> None:
     report = build_alignment_report()
     for e in report["non_exact"]:
-        if e["class"] in ("NORMALIZED", "MULTI_VARIANT", "LOOP"):
+        if e["class"] in ("NORMALIZED", "MULTI_VARIANT", "LOOP", "LAST_STOP"):
             obs = {(c.split("|")[0], c.split("|")[2]) for c in e["candidates"]}
             assert len(obs) == 1, f"{e['operator']} {e['leg']!r} ({e['class']}): {obs}"
+
+
+def test_last_stop_positive_and_negatives() -> None:
+    from tools.bbi.align_directions import shares_op_route_bound, strip_stop_code
+
+    s, changed = strip_stop_code("屯門站 (TM123)")
+    assert s == "屯門站" and changed
+    s2, changed2 = strip_stop_code("尖沙咀碼頭")
+    assert s2 == "尖沙咀碼頭" and not changed2
+
+    report = build_alignment_report()
+    matches = [
+        e for e in report["non_exact"] if e["operator"] == "CTB" and e["leg"] == "13@旭龢道"
+    ]
+    assert len(matches) == 1
+    assert matches[0]["class"] == "LAST_STOP"
+    assert matches[0]["matched_stop_names"] == ["旭龢道"]
+    assert matches[0]["candidates"] == ["1|13|O|1|1509"]
+
+    # Two bounds -> AMBIGUOUS (not LAST_STOP)
+    assert not shares_op_route_bound(
+        [[1, "13", "I", "1", "a", "b", 0, [0], [], "1509", []], [1, "13", "O", "1", "b", "a", 0, [1], [], "1509", []]]
+    )

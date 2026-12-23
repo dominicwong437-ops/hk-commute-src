@@ -61,6 +61,7 @@ VALID_CLASSES = (
     "NORMALIZED",
     "MULTI_VARIANT",
     "LOOP",
+    "LAST_STOP",
     "WILDCARD",
     "AMBIGUOUS",
     "DIRECTION_UNMATCHED",
@@ -71,6 +72,13 @@ VALID_CLASSES = (
 NON_DIRECTION_EXACT = frozenset({"不限", "任何方向", "指定轉車站轉乘", "指定轉車站方向"})
 NON_DIRECTION_RE = re.compile(r"^.+站(轉乘輕鐵|入閘|出閘|入閘/入站|出閘/出站)$")
 TRAILING_SUFFIXES = ("(循環線)", "方向", "巴士總站")
+_STOP_CODE_RE = re.compile(r"\s*[\(（][A-Z0-9]{2,10}[\)）]\s*$")
+
+
+def strip_stop_code(text: str) -> tuple[str, bool]:
+    """Strip a trailing stop code such as ' (TM123)' from a stop name."""
+    s = _STOP_CODE_RE.sub("", text)
+    return s, s != text
 
 
 def is_non_direction_wildcard(direction: str) -> bool:
@@ -146,12 +154,17 @@ def route_id(r: list[Any]) -> str:
     return f"{r[0]}|{r[1]}|{r[2]}|{r[3]}|{r[9]}"
 
 
-def load_db_routes(db_path: Path) -> dict[tuple[int, str], list[list[Any]]]:
+def load_db_with_stops(db_path: Path) -> tuple[dict[tuple[int, str], list[list[Any]]], list[list[Any]]]:
     with gzip.open(db_path, "rb") as f:
         db = json.loads(f.read().decode("utf-8"))
     by_op_route: dict[tuple[int, str], list[list[Any]]] = defaultdict(list)
     for r in db["routes"]:
         by_op_route[(int(r[0]), str(r[1]))].append(r)
+    return by_op_route, db["stops"]
+
+
+def load_db_routes(db_path: Path) -> dict[tuple[int, str], list[list[Any]]]:
+    by_op_route, _ = load_db_with_stops(db_path)
     return by_op_route
 
 
@@ -199,7 +212,7 @@ def build_alignment_report(
     if extra_ops:
         raise ValueError(f"Unexpected operators: {sorted(extra_ops)}")
 
-    by_op_route = load_db_routes(db_path)
+    by_op_route, db_stops = load_db_with_stops(db_path)
 
     # Build reverse index: (op, route, raw_direction) -> all std directions and sibling raw directions
     reverse_aliases: dict[tuple[str, str, str], set[str]] = defaultdict(set)
@@ -363,6 +376,45 @@ def build_alignment_report(
                     "affected_pairs": pair_count,
                 }
             )
+            continue
+
+        # 4. LAST_STOP fallback: only for legs that would otherwise be DIRECTION_UNMATCHED
+        last_hits: list[list[Any]] = []
+        last_stop_names: set[str] = set()
+        last_rules: set[str] = set(leg_rules)
+        for r in db_candidates:
+            stop_indices = r[7]
+            if not stop_indices:
+                continue
+            raw_last_name = str(db_stops[stop_indices[-1]][1])
+            stripped_last, did_strip_code = strip_stop_code(raw_last_name)
+            norm_last_name, last_norm_rules = norm_dest(stripped_last)
+            direct_last = norm_last_name == norm_leg_dir
+            alias_last = (not direct_last) and (norm_last_name in alias_dirs)
+            if direct_last or alias_last:
+                last_hits.append(r)
+                last_stop_names.add(raw_last_name)
+                last_rules.update(last_norm_rules)
+                if did_strip_code:
+                    last_rules.add("strip_stop_code")
+                if alias_last:
+                    last_rules.add("direction_aliases")
+
+        if last_hits:
+            cids = sorted(route_id(r) for r in last_hits)
+            cls = "LAST_STOP" if shares_op_route_bound(last_hits) else "AMBIGUOUS"
+            op_class_counts[op][cls] += 1
+            entry_last: dict[str, Any] = {
+                "operator": op,
+                "leg": leg,
+                "class": cls,
+                "rules_used": sorted(last_rules),
+                "candidates": cids,
+                "affected_pairs": pair_count,
+            }
+            if cls == "LAST_STOP":
+                entry_last["matched_stop_names"] = sorted(last_stop_names)
+            non_exact.append(entry_last)
             continue
 
         cls = "DIRECTION_UNMATCHED"
