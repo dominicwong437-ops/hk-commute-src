@@ -59,12 +59,30 @@ EXPECTED_OPERATOR_LEG_COUNTS: dict[str, int] = {
 VALID_CLASSES = (
     "EXACT",
     "NORMALIZED",
+    "MULTI_VARIANT",
+    "LOOP",
     "WILDCARD",
     "AMBIGUOUS",
     "DIRECTION_UNMATCHED",
     "ROUTE_NOT_FOUND",
     "OPERATOR_NOT_IN_DB",
 )
+
+NON_DIRECTION_EXACT = frozenset({"不限", "任何方向", "指定轉車站轉乘", "指定轉車站方向"})
+NON_DIRECTION_RE = re.compile(r"^.+站(轉乘輕鐵|入閘|出閘|入閘/入站|出閘/出站)$")
+TRAILING_SUFFIXES = ("(循環線)", "方向", "巴士總站")
+
+
+def is_non_direction_wildcard(direction: str) -> bool:
+    return direction in NON_DIRECTION_EXACT or bool(NON_DIRECTION_RE.match(direction))
+
+
+def shares_op_bound(routes: list[list[Any]]) -> bool:
+    return len({(int(r[0]), str(r[2])) for r in routes}) == 1
+
+
+def shares_op_route_bound(routes: list[list[Any]]) -> bool:
+    return len({(int(r[0]), str(r[1]), str(r[2])) for r in routes}) == 1
 
 
 def split_leg(leg: str) -> tuple[str, str]:
@@ -100,6 +118,26 @@ def norm_dest(text: str) -> tuple[str, list[str]]:
     if fw != s:
         rules.append("fullwidth_brackets_spaces")
         s = fw
+
+    sym = s.replace("／", "/").replace("‧", "·").replace("•", "·")
+    sym = re.sub(r"\s*/\s*", "/", sym)
+    sym = re.sub(r"\s*·\s*", "·", sym)
+    if sym != s:
+        rules.append("symbol_unify")
+        s = sym
+
+    suf = s
+    changed_suf = True
+    while changed_suf:
+        changed_suf = False
+        suf = suf.strip()
+        for suffix in TRAILING_SUFFIXES:
+            if suf.endswith(suffix):
+                suf = suf[: -len(suffix)].strip()
+                changed_suf = True
+    if suf != s:
+        rules.append("strip_suffix")
+        s = suf
 
     return s, rules
 
@@ -224,7 +262,7 @@ def build_alignment_report(
             )
             continue
 
-        if direction == "":
+        if direction == "" or is_non_direction_wildcard(direction):
             cls = "WILDCARD"
             cids = sorted(route_id(r) for r in db_candidates)
             op_class_counts[op][cls] += 1
@@ -233,7 +271,7 @@ def build_alignment_report(
                     "operator": op,
                     "leg": leg,
                     "class": cls,
-                    "rules_used": [],
+                    "rules_used": [] if direction == "" else ["non_direction_wildcard"],
                     "candidates": cids,
                     "affected_pairs": pair_count,
                 }
@@ -244,7 +282,12 @@ def build_alignment_report(
         exact_hits = [r for r in db_candidates if str(r[5]) == direction]
         if exact_hits:
             cids = sorted(route_id(r) for r in exact_hits)
-            cls = "EXACT" if len(cids) == 1 else "AMBIGUOUS"
+            if len(cids) == 1:
+                cls = "EXACT"
+            elif shares_op_route_bound(exact_hits):
+                cls = "MULTI_VARIANT"
+            else:
+                cls = "AMBIGUOUS"
             op_class_counts[op][cls] += 1
             if cls != "EXACT":
                 non_exact.append(
@@ -284,7 +327,12 @@ def build_alignment_report(
 
         if norm_hits:
             cids = sorted(route_id(r) for r in norm_hits)
-            cls = "NORMALIZED" if len(cids) == 1 else "AMBIGUOUS"
+            if len(cids) == 1:
+                cls = "NORMALIZED"
+            elif shares_op_route_bound(norm_hits):
+                cls = "MULTI_VARIANT"
+            else:
+                cls = "AMBIGUOUS"
             op_class_counts[op][cls] += 1
             non_exact.append(
                 {
@@ -292,6 +340,25 @@ def build_alignment_report(
                     "leg": leg,
                     "class": cls,
                     "rules_used": sorted(used_rules),
+                    "candidates": cids,
+                    "affected_pairs": pair_count,
+                }
+            )
+            continue
+
+        # 3. LOOP fallback: every DB candidate shares one (opCode, bound) and ends with "(循環線)"
+        if shares_op_bound(db_candidates) and all(
+            str(r[5]).strip().endswith("(循環線)") for r in db_candidates
+        ):
+            cls = "LOOP"
+            cids = sorted(route_id(r) for r in db_candidates)
+            op_class_counts[op][cls] += 1
+            non_exact.append(
+                {
+                    "operator": op,
+                    "leg": leg,
+                    "class": cls,
+                    "rules_used": [],
                     "candidates": cids,
                     "affected_pairs": pair_count,
                 }

@@ -51,3 +51,56 @@ def test_real_alias_only_match() -> None:
     assert entry["class"] == "NORMALIZED"
     assert entry["rules_used"] == ["direction_aliases"]
     assert entry["candidates"] == ["1|15C|O|1|1511"]
+
+
+def test_task_3b_rules_and_negatives() -> None:
+    from tools.bbi.align_directions import (
+        is_non_direction_wildcard,
+        shares_op_bound,
+        shares_op_route_bound,
+    )
+
+    s_sym, r_sym = norm_dest("坪石 ／ 彩虹站 • 啟德‧九龍·香港")
+    assert s_sym == "坪石/彩虹站·啟德·九龍·香港"
+    assert "symbol_unify" in r_sym
+
+    s_suf, r_suf = norm_dest("東涌站巴士總站 (循環線)")
+    assert s_suf == "東涌站"
+    assert "strip_suffix" in r_suf
+
+    s_dir, r_dir = norm_dest("往屯門方向")
+    assert s_dir == "屯門"
+    assert "strip_wang" in r_dir
+    assert "strip_suffix" in r_dir
+
+    assert is_non_direction_wildcard("不限")
+    assert is_non_direction_wildcard("任何方向")
+    assert is_non_direction_wildcard("指定轉車站轉乘")
+    assert is_non_direction_wildcard("指定轉車站方向")
+    assert is_non_direction_wildcard("兆康站轉乘輕鐵")
+    assert is_non_direction_wildcard("元朗站入閘/入站")
+    assert not is_non_direction_wildcard("往尖沙咀碼頭")
+
+    # Different bounds stay AMBIGUOUS (not MULTI_VARIANT)
+    assert not shares_op_route_bound(
+        [[1, "22", "I", "1", "a", "b", 0, [], [], "8593", []], [1, "22", "O", "1", "b", "a", 0, [], [], "8593", []]]
+    )
+    # Same (opCode, routeNo, bound) with different serviceType qualifies for MULTI_VARIANT
+    assert shares_op_route_bound(
+        [[1, "10", "O", "1", "a", "b", 0, [], [], "1000296", []], [1, "10", "O", "2", "a", "b", 0, [], [], "1000295", []]]
+    )
+    # Loop + non-loop route is not LOOP
+    cands_mixed = [
+        [0, "X", "O", "1", "a", "機場(循環線)", 0, [], [], "1", []],
+        [0, "X", "O", "2", "a", "機場", 0, [], [], "2", []],
+    ]
+    assert shares_op_bound(cands_mixed)
+    assert not all(str(r[5]).strip().endswith("(循環線)") for r in cands_mixed)
+
+
+def test_single_op_bound_for_resolved_classes() -> None:
+    report = build_alignment_report()
+    for e in report["non_exact"]:
+        if e["class"] in ("NORMALIZED", "MULTI_VARIANT", "LOOP"):
+            obs = {(c.split("|")[0], c.split("|")[2]) for c in e["candidates"]}
+            assert len(obs) == 1, f"{e['operator']} {e['leg']!r} ({e['class']}): {obs}"
