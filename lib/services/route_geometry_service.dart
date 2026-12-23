@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/transit_models.dart';
+import 'remote_data_service.dart';
 
 Map<String, List<LatLng>> _decodeRouteGeometries(Uint8List compressed) {
   final raw = utf8.decode(gzip.decode(compressed));
@@ -34,10 +35,19 @@ Map<String, List<LatLng>> _decodeRouteGeometries(Uint8List compressed) {
 
 /// Loads pre-computed CSDI/OSRM road-following route geometries from
 /// `assets/route_geometries.bin` (gzip-compressed JSON; `.bin` prevents
-/// Android aapt2 from stripping/decompressing `.gz` extensions in APKs).
+/// Android aapt2 from stripping/decompressing `.gz` extensions in APKs),
+/// with OTA updates via [RemoteDataService].
 class RouteGeometryService {
   RouteGeometryService._();
   static final RouteGeometryService instance = RouteGeometryService._();
+
+  static const int expectedRouteCount = 3572;
+  static const int minRouteCount = 2501; // ceil(3572 * 0.7)
+  static const int maxRouteCount = 4643; // floor(3572 * 1.3)
+  static const double hkMinLat = 22.13;
+  static const double hkMaxLat = 22.58;
+  static const double hkMinLng = 113.82;
+  static const double hkMaxLng = 114.45;
 
   Map<String, List<LatLng>>? _cache;
   final Map<String, List<LatLng>> _simplifiedCache = {};
@@ -48,13 +58,89 @@ class RouteGeometryService {
 
   int get loadedRouteCount => _cache?.length ?? 0;
 
-  Future<void> ensureLoaded() {
+  @visibleForTesting
+  void resetForTest() {
+    _cache = null;
+    _simplifiedCache.clear();
+    _loading = null;
+  }
+
+  /// Validator for `RemoteDataService.registerBinaryValidator`.
+  static String? validateGeometryBytes(Uint8List bytes) {
+    if (bytes.isEmpty) return 'empty route_geometries.bin';
+    try {
+      final raw = utf8.decode(gzip.decode(bytes));
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return 'route_geometries root is not JSON object';
+      }
+      if (decoded.length < minRouteCount || decoded.length > maxRouteCount) {
+        return 'route_geometries key count ${decoded.length} outside ±30% of '
+            '$expectedRouteCount ($minRouteCount..$maxRouteCount)';
+      }
+      for (final entry in decoded.entries) {
+        final value = entry.value;
+        if (value is! List || value.length < 2) {
+          return 'route_geometries line ${entry.key} has fewer than 2 points';
+        }
+        var validPts = 0;
+        var hkPts = 0;
+        for (final pair in value) {
+          if (pair is List && pair.length >= 2) {
+            final lat = (pair[0] as num?)?.toDouble();
+            final lng = (pair[1] as num?)?.toDouble();
+            if (lat != null && lng != null) {
+              validPts++;
+              if (lat >= hkMinLat &&
+                  lat <= hkMaxLat &&
+                  lng >= hkMinLng &&
+                  lng <= hkMaxLng) {
+                hkPts++;
+              }
+            }
+          }
+        }
+        if (validPts < 2) {
+          return 'route_geometries line ${entry.key} has fewer than 2 valid points';
+        }
+        if (hkPts < 2) {
+          return 'route_geometries line ${entry.key} has fewer than 2 points inside HK';
+        }
+      }
+      return null;
+    } catch (e) {
+      return 'route_geometries corrupt: $e';
+    }
+  }
+
+  Future<void> ensureLoaded({RemoteDataService? remoteDataService}) {
     if (_cache != null) return Future.value();
-    _loading ??= _doLoad();
+    _loading ??= _doLoad(remoteDataService: remoteDataService);
     return _loading!;
   }
 
-  Future<void> _doLoad() async {
+  Future<void> _doLoad({RemoteDataService? remoteDataService}) async {
+    final loader = remoteDataService ?? RemoteDataService.instance;
+    loader.registerBinaryValidator(
+      'route_geometries.bin',
+      validateGeometryBytes,
+    );
+    try {
+      final compressed = await loader.loadBytes(
+        'route_geometries.bin',
+        bundledAssetPath: 'assets/route_geometries.bin',
+        validator: validateGeometryBytes,
+      );
+      _cache = await compute(_decodeRouteGeometries, compressed);
+      return;
+    } catch (e) {
+      debugPrint(
+        'RouteGeometryService failed to load/decode OTA route_geometries.bin: $e',
+      );
+    }
+
+    // Fallback to bundled asset so a decode failure on cached/.lkg bytes
+    // never leaves an empty cache while bundled data works.
     try {
       final data = await rootBundle.load('assets/route_geometries.bin');
       final compressed = data.buffer.asUint8List(
@@ -63,7 +149,9 @@ class RouteGeometryService {
       );
       _cache = await compute(_decodeRouteGeometries, compressed);
     } catch (e) {
-      debugPrint('RouteGeometryService failed to load route_geometries.bin: $e');
+      debugPrint(
+        'RouteGeometryService failed to load bundled route_geometries.bin: $e',
+      );
       _cache = {};
     }
   }
