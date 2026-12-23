@@ -75,11 +75,65 @@ def _extract_holidays() -> list[str] | None:
 MANAGED_BIN_FILES = [
     "hk_transit_db.bin",
     "walk_matrix.bin",
+    "route_geometries.bin",
 ]
 
 BASELINE_STOPS = 14885
 BASELINE_ROUTES = 3591
 BASELINE_MTR_FARES = 13482
+
+ROUTE_GEOM_MIN_KEYS = 2501
+ROUTE_GEOM_MAX_KEYS = 4643
+HK_MIN_LAT = 22.13
+HK_MAX_LAT = 22.58
+HK_MIN_LNG = 113.82
+HK_MAX_LNG = 114.45
+
+
+def _validate_route_geometries_bytes(raw_bytes: bytes) -> int:
+    if not raw_bytes:
+        raise ValueError("route_geometries.bin is empty")
+    try:
+        decompressed = gzip.decompress(raw_bytes)
+    except Exception as exc:
+        raise ValueError(f"route_geometries.bin gzip decompress failed: {exc}") from exc
+    try:
+        decoded = json.loads(decompressed.decode("utf-8"))
+    except Exception as exc:
+        raise ValueError(f"route_geometries.bin invalid UTF-8 JSON: {exc}") from exc
+    if not isinstance(decoded, dict):
+        raise ValueError("route_geometries.bin root is not a JSON object")
+    if not (ROUTE_GEOM_MIN_KEYS <= len(decoded) <= ROUTE_GEOM_MAX_KEYS):
+        raise ValueError(
+            f"route_geometries.bin key count {len(decoded)} outside "
+            f"{ROUTE_GEOM_MIN_KEYS}..{ROUTE_GEOM_MAX_KEYS}"
+        )
+    for key, value in decoded.items():
+        if not isinstance(value, list) or len(value) < 2:
+            raise ValueError(f"route_geometries.bin line {key} has fewer than 2 points")
+        valid_pts = 0
+        hk_pts = 0
+        for pair in value:
+            if isinstance(pair, list) and len(pair) >= 2:
+                lat_raw, lng_raw = pair[0], pair[1]
+                if (
+                    isinstance(lat_raw, (int, float))
+                    and not isinstance(lat_raw, bool)
+                    and isinstance(lng_raw, (int, float))
+                    and not isinstance(lng_raw, bool)
+                ):
+                    lat = float(lat_raw)
+                    lng = float(lng_raw)
+                    valid_pts += 1
+                    if HK_MIN_LAT <= lat <= HK_MAX_LAT and HK_MIN_LNG <= lng <= HK_MAX_LNG:
+                        hk_pts += 1
+        if valid_pts < 2:
+            raise ValueError(f"route_geometries.bin line {key} has fewer than 2 valid points")
+        if hk_pts < 2:
+            raise ValueError(
+                f"route_geometries.bin line {key} has fewer than 2 points inside HK"
+            )
+    return len(decoded)
 
 
 def _validate_walk_matrix_bytes(raw_bytes: bytes) -> int:
@@ -264,6 +318,12 @@ def main(
         action="store_true",
         help="Allow remote version <= bundled_data_versions.json without failing",
     )
+    parser.add_argument(
+        "--route-geometries",
+        type=pathlib.Path,
+        default=None,
+        help="Explicit opt-in path to a route_geometries.bin file to publish (minAppSchema=4)",
+    )
     args = parser.parse_args(argv)
 
     assets = assets_dir or ASSETS
@@ -332,19 +392,32 @@ def main(
         }
 
     for name in MANAGED_BIN_FILES:
-        if only_set is not None and name not in only_set:
-            if name in prev_files:
-                new_files[name] = dict(prev_files[name])
-            continue
-        src = assets / name
-        if not src.exists():
-            continue
+        if name == "route_geometries.bin":
+            if args.route_geometries is None:
+                if name in prev_files:
+                    new_files[name] = dict(prev_files[name])
+                continue
+            src = args.route_geometries.expanduser().resolve()
+            if not src.exists():
+                raise FileNotFoundError(f"route_geometries.bin not found: {src}")
+        else:
+            if only_set is not None and name not in only_set:
+                if name in prev_files:
+                    new_files[name] = dict(prev_files[name])
+                continue
+            src = assets / name
+            if not src.exists():
+                continue
         raw_bytes = src.read_bytes()
         prev_bin_path = out_dir / name
         if name == "walk_matrix.bin":
             pair_count = _validate_walk_matrix_bytes(raw_bytes)
             row_counts[name] = pair_count
             min_schema = 3
+        elif name == "route_geometries.bin":
+            route_count = _validate_route_geometries_bytes(raw_bytes)
+            row_counts[name] = route_count
+            min_schema = 4
         else:
             decoded_db = _validate_db_bytes(raw_bytes)
             prev_bytes = prev_bin_path.read_bytes() if prev_bin_path.exists() else None
@@ -358,7 +431,11 @@ def main(
         is_changed = name in prev_files and prev_entry.get("sha256") != sha
         version = prev_ver if prev_entry.get("sha256") == sha and prev_ver > 0 else prev_ver + 1
         version = max(version, min_versions.get(name, 0))
-        if is_changed and not args.allow_stale_remote and name in bundled_versions:
+        if (
+            not args.allow_stale_remote
+            and name in bundled_versions
+            and (is_changed or name == "route_geometries.bin")
+        ):
             version = max(version, int(bundled_versions[name]) + 1)
         shutil.copy2(src, prev_bin_path)
         new_files[name] = {
