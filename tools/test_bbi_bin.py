@@ -90,3 +90,28 @@ def test_build_bin_contract_and_roundtrip() -> None:
             assert r["valid_until"] is None
         if {r["first_operator"], r["second_operator"]} == {"MTR", "GMB"} and r["rule_id"] not in GENERAL_MTR_GMB_RULES:
             assert r["priority"] == 1
+
+
+def test_r8_joint_route_fallback() -> None:
+    payload = build_bin_payload()
+    leg_map = payload["leg_to_route_ids"]
+    unresolved = {(u["operator"], u["leg"]): u for u in payload["unresolved_legs"]}
+
+    expected_ids = ["5|R8|O|1|1453", "5|R8|O|2|8769"]
+    assert leg_map["CTB|R8@迪士尼樂園"] == expected_ids
+    assert leg_map["LWB|R8@往迪士尼樂園"] == expected_ids
+    assert ("CTB", "R8@迪士尼樂園") not in unresolved
+    assert ("LWB", "R8@往迪士尼樂園") not in unresolved
+
+    for op, leg in [
+        ("CTB", "R8@青嶼幹線巴士轉乘站"),
+        ("CTB", "R8@青嶼幹線繳費廣場"),
+        ("CTB", "R8@青嶼幹線轉乘站"),
+        ("LWB", "R8@往青嶼幹線轉車站"),
+    ]:
+        assert f"{op}|{leg}" not in leg_map
+        assert unresolved[(op, leg)]["reason"] == "ROUTE_NOT_FOUND"
+
+    # Only these 2 R8 legs changed compared to cb4d0e4 (3767 -> 3769, 1028 -> 1026)
+    assert len(leg_map) == 3769
+    assert len(unresolved) == 1026

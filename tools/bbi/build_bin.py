@@ -22,9 +22,11 @@ try:
         DEFAULT_DB,
         OP_TO_CODES,
         build_alignment_report,
-        load_db_routes,
+        load_db_with_stops,
+        norm_dest,
         route_id,
         split_leg,
+        strip_stop_code,
     )
     from tools.bbi.compile_rules import compile_blueprint
     from tools.bbi.lookup import BLUEPRINT_DIR, rule_leg_set
@@ -33,14 +35,20 @@ except ImportError:
         DEFAULT_DB,
         OP_TO_CODES,
         build_alignment_report,
-        load_db_routes,
+        load_db_with_stops,
+        norm_dest,
         route_id,
         split_leg,
+        strip_stop_code,
     )
     from compile_rules import compile_blueprint
     from lookup import BLUEPRINT_DIR, rule_leg_set
 
 DEFAULT_OUT = Path("bbi_rules_v2.bin")
+JOINT_ROUTE_OP_FALLBACK: dict[tuple[str, str], int] = {
+    ("CTB", "R8"): 5,
+    ("LWB", "R8"): 5,
+}
 GENERAL_MTR_GMB_RULES = frozenset({"R0039", "R8722"})
 VALID_UNTIL_MAP: dict[str, str] = {
     "R0039": "2028-06-30",
@@ -92,7 +100,7 @@ def build_bin_payload(
 ) -> dict[str, Any]:
     compiled = compile_blueprint(blueprint_dir=blueprint_dir)
     alignment = build_alignment_report(db_path=db_path, blueprint_dir=blueprint_dir)
-    by_op_route = load_db_routes(db_path)
+    by_op_route, db_stops = load_db_with_stops(db_path)
 
     source_db_sha256 = _sha256_file(db_path)
     blueprint_hashes = {
@@ -178,6 +186,26 @@ def build_bin_payload(
                 }
             )
             continue
+
+        # Explicit per-route joint-operator fallback (e.g. CTB/LWB R8 -> opCode 5)
+        # Direction must match the last stop; otherwise leave unresolved.
+        if cls == "ROUTE_NOT_FOUND" and (op, route_no) in JOINT_ROUTE_OP_FALLBACK:
+            fb_code = JOINT_ROUTE_OP_FALLBACK[(op, route_no)]
+            norm_leg_dir, _ = norm_dest(direction)
+            fb_hits: list[str] = []
+            for r in by_op_route.get((fb_code, route_no), []):
+                stop_indices = r[7]
+                if not stop_indices:
+                    continue
+                raw_last = str(db_stops[stop_indices[-1]][1])
+                stripped_last, _ = strip_stop_code(raw_last)
+                norm_last, _ = norm_dest(stripped_last)
+                if norm_last == norm_leg_dir:
+                    fb_hits.append(route_id(r))
+            if fb_hits:
+                leg_to_route_ids[key_str] = sorted(fb_hits)
+                leg_status[(op, leg)] = "LAST_STOP"
+                continue
 
         leg_status[(op, leg)] = cls
         if cls in RESOLVED_CLASSES or cls == "WILDCARD":
