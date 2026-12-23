@@ -1,0 +1,210 @@
+name: Update Route Geometries
+
+on:
+  schedule:
+    # Monday 04:00 HKT (UTC+8) = Sunday 20:00 UTC
+    - cron: "0 20 * * 0"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Actually commit and push to hk_transit_app (requires GEOMETRY_PUBLISH_ENABLED == 'true'; otherwise --dry-run)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-update-db
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out hk-commute-src
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Python environment
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.8'
+          architecture: 'x64'
+
+      - name: Install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --no-cache-dir \
+            numpy==2.2.1 \
+            pytest==8.3.4 \
+            cryptography==50.0.2
+
+      - name: Clone hkbus/route-waypoints (gh-pages, data only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --single-branch --branch gh-pages \
+            https://github.com/hkbus/route-waypoints.git route-waypoints
+          WAYPOINTS_SHA=$(git -C route-waypoints rev-parse HEAD)
+          echo "route-waypoints gh-pages SHA: ${WAYPOINTS_SHA}"
+          echo "WAYPOINTS_SHA=${WAYPOINTS_SHA}" >> "$GITHUB_ENV"
+
+      - name: Build route_geometries.bin
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/build_route_geometries.py \
+            --upstream-dir route-waypoints \
+            --base assets/route_geometries.bin \
+            --db assets/hk_transit_db.bin \
+            --out "$RUNNER_TEMP/route_geometries.bin"
+          ls -lh "$RUNNER_TEMP/route_geometries.bin"
+
+      - name: Run geometry and publisher tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python3 -m pytest \
+            tools/test_build_route_geometries.py \
+            tools/test_push_remote_data_geom_only.py \
+            tools/test_publish_remote_data.py \
+            tools/test_push_remote_data.py \
+            -q
+
+      - name: Upload route_geometries.bin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: route-geometries
+          retention-days: 7
+          if-no-files-found: error
+          path: ${{ runner.temp }}/route_geometries.bin
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out hk-commute-src
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Python environment
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.8'
+          architecture: 'x64'
+
+      - name: Install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --no-cache-dir cryptography==50.0.2
+
+      - name: Download route-geometries artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: route-geometries
+          path: route-geometries
+
+      - name: Sign and publish route_geometries.bin
+        shell: bash
+        env:
+          HK_ED25519_PRIVATE_KEY: ${{ secrets.HK_ED25519_PRIVATE_KEY }}
+          GITHUB_TOKEN: ${{ secrets.HK_TRANSIT_APP_TOKEN }}
+          PUBLISH_ENABLED: ${{ inputs.publish }}
+          GEOMETRY_PUBLISH_ENABLED: ${{ vars.GEOMETRY_PUBLISH_ENABLED }}
+        run: |
+          set -euo pipefail
+          DO_PUBLISH="false"
+          if [ "${GEOMETRY_PUBLISH_ENABLED}" = "true" ]; then
+            if [ "${{ github.event_name }}" = "schedule" ] || [ "${PUBLISH_ENABLED}" = "true" ]; then
+              DO_PUBLISH="true"
+            fi
+          fi
+          ARGS=(--route-geometries route-geometries/route_geometries.bin)
+          if [ "${DO_PUBLISH}" = "true" ]; then
+            if [ -z "${HK_ED25519_PRIVATE_KEY}" ]; then
+              echo "::error::Secret HK_ED25519_PRIVATE_KEY is missing or empty"
+              exit 1
+            fi
+            if [ -z "${GITHUB_TOKEN}" ]; then
+              echo "::error::Secret HK_TRANSIT_APP_TOKEN is missing or empty"
+              exit 1
+            fi
+            KEY_PATH="$RUNNER_TEMP/ed25519_key.pem"
+            umask 077
+            printf '%s\n' "${HK_ED25519_PRIVATE_KEY}" > "$KEY_PATH"
+            chmod 600 "$KEY_PATH"
+            ARGS+=(--key "$KEY_PATH" --key-id key-20261203-1730)
+          else
+            echo "Running in --dry-run mode (GEOMETRY_PUBLISH_ENABLED=${GEOMETRY_PUBLISH_ENABLED}, event=${{ github.event_name }}, publish=${PUBLISH_ENABLED})"
+            ARGS+=(--dry-run)
+          fi
+          python3 tools/push_remote_data.py "${ARGS[@]}"
+
+      - name: Delete temporary signing key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/ed25519_key.pem"
+
+  notify:
+    needs: [build, publish]
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - name: Create or update failure notification issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Update Route Geometries: Workflow Failure / Cancelled Alert';
+            const label = 'data-update-failure';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              `Workflow **${context.workflow}** failed or was cancelled.`,
+              '',
+              `- **Run:** ${runUrl}`,
+              `- **Event:** \`${context.eventName}\``,
+              `- **Ref:** \`${context.ref}\``,
+              `- **Build result:** \`${{ needs.build.result }}\``,
+              `- **Publish result:** \`${{ needs.publish.result }}\``,
+            ].join('\n');
+            const issues = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: label,
+              per_page: 10,
+            });
+            const existing = issues.data.find(i => i.title === title);
+            if (existing) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: [label],
+              });
+            }
