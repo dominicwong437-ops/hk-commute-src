@@ -150,18 +150,72 @@ def write_deterministic_gzip_json(path: pathlib.Path, obj: object) -> bytes:
     return out_bytes
 
 
+def _to_local_xy(pts: Sequence[Sequence[float]], lat0: float, lng0: float) -> np.ndarray:
+    arr = np.asarray(pts, dtype=np.float64)[:, :2]
+    m_lng = METERS_PER_DEG_LAT * math.cos(math.radians(lat0))
+    return np.column_stack(((arr[:, 1] - lng0) * m_lng, (arr[:, 0] - lat0) * METERS_PER_DEG_LAT))
+
+
+def polyline_length_m(pts: Sequence[Sequence[float]]) -> float:
+    if len(pts) < 2:
+        return 0.0
+    xy = _to_local_xy(pts, float(pts[0][0]), float(pts[0][1]))
+    return float(np.sum(np.hypot(np.diff(xy[:, 0]), np.diff(xy[:, 1]))))
+
+
+def has_far_long_segment(
+    new_pts: Sequence[Sequence[float]],
+    base_pts: Sequence[Sequence[float]],
+    seg_len_m: float = 200.0,
+    max_mid_dist_m: float = 50.0,
+) -> bool:
+    """Return True if any segment in new_pts > seg_len_m has midpoint > max_mid_dist_m from base_pts."""
+    if len(new_pts) < 2 or len(base_pts) < 2:
+        return False
+    lat0, lng0 = float(base_pts[0][0]), float(base_pts[0][1])
+    nxy = _to_local_xy(new_pts, lat0, lng0)
+    bxy = _to_local_xy(base_pts, lat0, lng0)
+    lens = np.hypot(np.diff(nxy[:, 0]), np.diff(nxy[:, 1]))
+    long_idx = np.where(lens > seg_len_m)[0]
+    if len(long_idx) == 0:
+        return False
+    mids = 0.5 * (nxy[long_idx] + nxy[long_idx + 1])
+    ax = bxy[:-1, 0]
+    ay = bxy[:-1, 1]
+    bx = bxy[1:, 0] - ax
+    by = bxy[1:, 1] - ay
+    len_sq = bx * bx + by * by
+    inv_len_sq = np.where(len_sq > 1e-12, 1.0 / np.where(len_sq > 1e-12, len_sq, 1.0), 0.0)
+    thresh_sq = max_mid_dist_m * max_mid_dist_m
+    for mx, my in mids:
+        dxp = mx - ax
+        dyp = my - ay
+        t = np.clip((dxp * bx + dyp * by) * inv_len_sq, 0.0, 1.0)
+        ex = dxp - t * bx
+        ey = dyp - t * by
+        if float(np.min(ex * ex + ey * ey)) > thresh_sq:
+            return True
+    return False
+
+
 def build_route_geometries(
     upstream_dir: pathlib.Path,
     base_data: dict[str, list[list[float]]],
     db_data: dict | None = None,
     simplify_tolerance_m: float = DEFAULT_SIMPLIFY_TOLERANCE_M,
     endpoint_guard_m: float = DEFAULT_ENDPOINT_GUARD_M,
+    min_len_ratio: float = 0.8,
+    max_len_ratio: float = 1.25,
+    far_seg_len_m: float = 200.0,
+    far_mid_dist_m: float = 50.0,
 ) -> tuple[dict[str, list[list[float]]], dict]:
     """Overlay upstream GeoJSON onto base geometries, returning (result, stats)."""
     result: dict[str, list[list[float]]] = {}
     overlaid: list[str] = []
     kept_base: list[str] = []
     endpoint_guarded: list[str] = []
+    length_guarded: list[str] = []
+    midpoint_guarded: list[str] = []
     added_keys: list[str] = []
 
     raw_cache: dict[str, list[list[float]]] = {}
@@ -194,7 +248,22 @@ def build_route_geometries(
             endpoint_guarded.append(key)
             continue
 
-        result[key] = simplify_douglas_peucker(up_pts, simplify_tolerance_m)
+        new_pts = simplify_douglas_peucker(up_pts, simplify_tolerance_m)
+        base_len = polyline_length_m(base_pts)
+        new_len = polyline_length_m(new_pts)
+        if base_len > 0.0:
+            ratio = new_len / base_len
+            if ratio < min_len_ratio or ratio > max_len_ratio:
+                result[key] = base_pts
+                length_guarded.append(key)
+                continue
+
+        if has_far_long_segment(new_pts, base_pts, far_seg_len_m, far_mid_dist_m):
+            result[key] = base_pts
+            midpoint_guarded.append(key)
+            continue
+
+        result[key] = new_pts
         overlaid.append(key)
 
     if db_data is not None:
@@ -210,6 +279,12 @@ def build_route_geometries(
             result[key] = simplify_douglas_peucker(up_pts, simplify_tolerance_m)
             added_keys.append(key)
 
+    all_guarded = sorted(set(endpoint_guarded) | set(length_guarded) | set(midpoint_guarded))
+    guarded_by_op: dict[str, int] = {}
+    for k in all_guarded:
+        op = parse_route_key(k)[0]
+        guarded_by_op[op] = guarded_by_op.get(op, 0) + 1
+
     sorted_result = {k: result[k] for k in sorted(result.keys())}
     stats = {
         "base_count": len(base_data),
@@ -217,6 +292,9 @@ def build_route_geometries(
         "overlaid_count": len(overlaid),
         "kept_base_count": len(kept_base),
         "endpoint_guarded": sorted(endpoint_guarded),
+        "length_guarded": sorted(length_guarded),
+        "midpoint_guarded": sorted(midpoint_guarded),
+        "guarded_by_op": dict(sorted(guarded_by_op.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 999)),
         "added_keys": sorted(added_keys),
     }
     return sorted_result, stats
@@ -250,6 +328,11 @@ def main(argv: list[str] | None = None) -> int:
                 "kept_base_count": stats["kept_base_count"],
                 "endpoint_guarded_count": len(stats["endpoint_guarded"]),
                 "endpoint_guarded": stats["endpoint_guarded"],
+                "length_guarded_count": len(stats["length_guarded"]),
+                "length_guarded": stats["length_guarded"],
+                "midpoint_guarded_count": len(stats["midpoint_guarded"]),
+                "midpoint_guarded": stats["midpoint_guarded"],
+                "guarded_by_op": stats["guarded_by_op"],
                 "added_keys_count": len(stats["added_keys"]),
                 "added_keys": stats["added_keys"],
             },

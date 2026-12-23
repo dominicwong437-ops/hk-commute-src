@@ -77,3 +77,58 @@ def test_deterministic_gzip_output(tmp_path: pathlib.Path):
     b1 = brg.write_deterministic_gzip_json(out1, data_a)
     b2 = brg.write_deterministic_gzip_json(out2, data_b)
     assert hashlib.sha256(b1).hexdigest() == hashlib.sha256(b2).hexdigest()
+
+
+def test_length_ratio_guard_keeps_base(tmp_path: pathlib.Path):
+    up = tmp_path / "up"
+    up.mkdir()
+    # Base goes straight then big detour (~600m); new goes straight (~200m), ratio < 0.8
+    base = {
+        "1|S56|O|2|8326": [
+            [22.30000, 114.17000],
+            [22.30200, 114.17000],
+            [22.30200, 114.17200],
+            [22.30000, 114.17200],
+        ]
+    }
+    _write_geojson(up / "8326-O.json", [[114.17000, 22.30000], [114.17200, 22.30000]])
+    result, stats = brg.build_route_geometries(up, base, None)
+    assert result["1|S56|O|2|8326"] == base["1|S56|O|2|8326"]
+    assert stats["length_guarded"] == ["1|S56|O|2|8326"]
+
+
+def test_far_midpoint_guard_keeps_base(tmp_path: pathlib.Path):
+    up = tmp_path / "up"
+    up.mkdir()
+    # Base bows north by ~100m over a ~500m east-west span; new cuts straight across (>200m seg, midpoint ~100m off)
+    base = {
+        "0|10|O|1|1010": [
+            [22.30000, 114.17000],
+            [22.30090, 114.17250],
+            [22.30000, 114.17500],
+        ]
+    }
+    _write_geojson(up / "1010-O.json", [[114.17000, 22.30000], [114.17500, 22.30000]])
+    result, stats = brg.build_route_geometries(up, base, None)
+    assert result["0|10|O|1|1010"] == base["0|10|O|1|1010"]
+    assert stats["midpoint_guarded"] == ["0|10|O|1|1010"]
+
+
+def test_long_straight_segment_on_base_passes(tmp_path: pathlib.Path):
+    up = tmp_path / "up"
+    up.mkdir()
+    # Long straight segment (~500m) lying directly on base should NOT be guarded
+    base = {
+        "0|11|O|1|1011": [
+            [22.30000, 114.17000],
+            [22.30000, 114.17250],
+            [22.30000, 114.17500],
+        ]
+    }
+    _write_geojson(up / "1011-O.json", [[114.17000, 22.30000], [114.17500, 22.30000]])
+    result, stats = brg.build_route_geometries(up, base, None)
+    assert stats["overlaid_count"] == 1
+    assert stats["endpoint_guarded"] == []
+    assert stats["length_guarded"] == []
+    assert stats["midpoint_guarded"] == []
+    assert result["0|11|O|1|1011"] == [[22.3, 114.17], [22.3, 114.175]]
