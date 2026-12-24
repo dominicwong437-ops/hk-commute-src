@@ -13,6 +13,8 @@ class BbiLegDescriptor {
     this.stationCodes = const <String>{},
     this.lines = const <String>{},
     this.isLightRail = false,
+    this.boardingStopSeq,
+    this.alightingStopSeq,
   });
 
   final String operator;
@@ -20,6 +22,8 @@ class BbiLegDescriptor {
   final Set<String> stationCodes;
   final Set<String> lines;
   final bool isLightRail;
+  final int? boardingStopSeq;
+  final int? alightingStopSeq;
 
   bool get _isLightRailLeg =>
       isLightRail || operator == 'LRT' || lines.contains('LRT');
@@ -33,8 +37,8 @@ class BbiLegDescriptor {
 /// Skips `unverified` rules and expired rules (`valid_until` is inclusive YYYY-MM-DD).
 class BbiRulesV2Matcher {
   BbiRulesV2Matcher(this.data)
-      : _routeIdToLegKeys = _buildRouteIdReverseIndex(data.legToRouteIds),
-        _rulesByOpPair = _indexRulesByOpPair(data.rules);
+    : _routeIdToLegKeys = _buildRouteIdReverseIndex(data.legToRouteIds),
+      _rulesByOpPair = _indexRulesByOpPair(data.rules);
 
   final BbiRulesV2Data data;
   final Map<String, Set<String>> _routeIdToLegKeys;
@@ -115,30 +119,34 @@ class BbiRulesV2Matcher {
           if (rule.status == 'unverified') continue;
           if (_isExpired(rule.validUntil, travelDate)) continue;
 
-      final hit1 = _matchSide(
-        op: rule.firstOperator,
-        ruleLegs: rule.fromLegs,
-        leg: first,
-        routeLegKeys: firstRouteKeys,
-        stopRestriction: rule.stopRestriction,
-      );
-      if (hit1.isEmpty) continue;
+          final hit1 = _matchSide(
+            op: rule.firstOperator,
+            ruleLegs: rule.fromLegs,
+            leg: first,
+            routeLegKeys: firstRouteKeys,
+            stopRestriction: rule.stopRestriction,
+            isFromLeg: true,
+          );
+          if (hit1.isEmpty) continue;
 
-      final hit2 = _matchSide(
-        op: rule.secondOperator,
-        ruleLegs: rule.toLegs,
-        leg: second,
-        routeLegKeys: secondRouteKeys,
-        stopRestriction: rule.stopRestriction,
-      );
-      if (hit2.isEmpty) continue;
+          final hit2 = _matchSide(
+            op: rule.secondOperator,
+            ruleLegs: rule.toLegs,
+            leg: second,
+            routeLegKeys: secondRouteKeys,
+            stopRestriction: rule.stopRestriction,
+            isFromLeg: false,
+          );
+          if (hit2.isEmpty) continue;
 
-      // tools/bbi/lookup.py:111-114
-      if (rule.excludeSelf && rule.firstOperator == rule.secondOperator) {
-        if (hit1.length == 1 && hit2.length == 1 && hit1.first == hit2.first) {
-          continue;
-        }
-      }
+          // tools/bbi/lookup.py:111-114
+          if (rule.excludeSelf && rule.firstOperator == rule.secondOperator) {
+            if (hit1.length == 1 &&
+                hit2.length == 1 &&
+                hit1.first == hit2.first) {
+              continue;
+            }
+          }
 
           seenRuleIds.add(rule.ruleId);
           matches.add(rule);
@@ -154,15 +162,72 @@ class BbiRulesV2Matcher {
     return matches;
   }
 
+  static const Set<String> _r8ToLantauLinkKeys = <String>{
+    'LWB|R8@往青嶼幹線轉車站',
+    'CTB|R8@青嶼幹線巴士轉乘站',
+    'CTB|R8@青嶼幹線轉乘站',
+  };
+
+  static const Set<String> _r8ToDisneylandKeys = <String>{
+    'LWB|R8@往迪士尼樂園',
+    'CTB|R8@迪士尼樂園',
+  };
+
+  static bool _matchesR8Direction(
+    String exactLegKey,
+    BbiLegDescriptor leg, {
+    required bool isFromLeg,
+  }) {
+    final isLantauLink = _r8ToLantauLinkKeys.contains(exactLegKey);
+    final isDisneyland = _r8ToDisneylandKeys.contains(exactLegKey);
+    if (!isLantauLink && !isDisneyland) return true;
+
+    final int turnaround;
+    final int maxSeq;
+    if (leg.routeId == '5|R8|O|1|1453') {
+      turnaround = 1;
+      maxSeq = 3;
+    } else if (leg.routeId == '5|R8|O|2|8769') {
+      turnaround = 2;
+      maxSeq = 5;
+    } else {
+      return false;
+    }
+
+    if (isLantauLink) {
+      if (isFromLeg) {
+        final s = leg.alightingStopSeq;
+        return s != null && s >= 1 && s <= turnaround;
+      } else {
+        final s = leg.boardingStopSeq;
+        return s != null && s >= 0 && s < turnaround;
+      }
+    } else {
+      // Disneyland direction
+      if (isFromLeg) {
+        final s = leg.alightingStopSeq;
+        return s != null && s > turnaround && s <= maxSeq;
+      } else {
+        final s = leg.boardingStopSeq;
+        return s != null && s > turnaround && s < maxSeq;
+      }
+    }
+  }
+
   Set<String> _matchSide({
     required String op,
     required List<String> ruleLegs,
     required BbiLegDescriptor leg,
     required Set<String> routeLegKeys,
     required String stopRestriction,
+    required bool isFromLeg,
   }) {
     final hits = <String>{};
     if (_isMtrOperator(op)) {
+      // User decision (Task 15): any journey whose MTR leg lines include AEL
+      // matches NO MTR or MTR/LRT rule, whether "*" or station-code rule.
+      if (leg._includesAirportExpress) return hits;
+
       for (final ruleLeg in ruleLegs) {
         final exactKey = '$op|$ruleLeg';
         final mtrLeg = data.mtrLegs[exactKey];
@@ -171,8 +236,8 @@ class BbiRulesV2Matcher {
           // User decision: PHYSICAL_STOP_ONLY rules with wildcard MTR "*" must
           // NOT match until a designated-station list exists.
           if (stopRestriction == 'PHYSICAL_STOP_ONLY') continue;
-          // "*" never matches Light Rail or any journey including AEL.
-          if (leg._isLightRailLeg || leg._includesAirportExpress) continue;
+          // "*" never matches Light Rail.
+          if (leg._isLightRailLeg) continue;
           hits.add(exactKey);
         } else {
           final codeHit =
@@ -195,6 +260,9 @@ class BbiRulesV2Matcher {
         continue;
       }
       if (routeLegKeys.contains(exactKey)) {
+        if (!_matchesR8Direction(exactKey, leg, isFromLeg: isFromLeg)) {
+          continue;
+        }
         hits.add(exactKey);
       }
     }
