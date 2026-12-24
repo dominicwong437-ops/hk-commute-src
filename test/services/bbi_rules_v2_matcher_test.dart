@@ -1,0 +1,215 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/services/bbi_rules_v2_matcher.dart';
+import 'package:hk_transit_app/services/bbi_rules_v2_store.dart';
+
+void main() {
+  late BbiRulesV2Data data;
+  late BbiRulesV2Matcher matcher;
+  final validDate = DateTime(2026, 12, 24);
+
+  setUpAll(() async {
+    final bytes = await File('assets/bbi_rules_v2.bin').readAsBytes();
+    final store = BbiRulesV2Store(
+      byteLoader: () async => bytes,
+      engine: 'v2',
+    );
+    data = (await store.loadIfEnabled())!;
+    matcher = BbiRulesV2Matcher(data);
+  });
+
+  group('BbiRulesV2Matcher real asset', () {
+    test('returns single and multi-rule matches sorted by priority desc', () {
+      // GMB 508 -> MTR matches R5910 (priority=1) and R0039 (priority=0).
+      final gmbId = data.legToRouteIds['GMB|508']!.first;
+      final matches = matcher.match(
+        BbiLegDescriptor(operator: 'GMB', routeId: gmbId),
+        const BbiLegDescriptor(
+          operator: 'MTR',
+          stationCodes: {'CEN'},
+          lines: {'ISL'},
+        ),
+        travelDate: validDate,
+      );
+      expect(matches, isNotEmpty);
+      expect(matches.first.ruleId, 'R5910');
+      expect(matches.first.priority, 1);
+      for (var i = 1; i < matches.length; i++) {
+        expect(matches[i - 1].priority, greaterThanOrEqualTo(matches[i].priority));
+      }
+    });
+
+    test('matches in both directions independently', () {
+      // Find any KMB->CTB and CTB->KMB pair sharing bound legs.
+      final forwardRule = data.rules.firstWhere(
+        (r) =>
+            r.firstOperator == 'KMB' &&
+            r.secondOperator == 'CTB' &&
+            r.fromLegs.any((l) => data.legToRouteIds.containsKey('KMB|$l')) &&
+            r.toLegs.any((l) => data.legToRouteIds.containsKey('CTB|$l')),
+      );
+      final kmbLeg = forwardRule.fromLegs.firstWhere((l) => data.legToRouteIds.containsKey('KMB|$l'));
+      final ctbLeg = forwardRule.toLegs.firstWhere((l) => data.legToRouteIds.containsKey('CTB|$l'));
+      final kmbId = data.legToRouteIds['KMB|$kmbLeg']!.first;
+      final ctbId = data.legToRouteIds['CTB|$ctbLeg']!.first;
+
+      final forward = matcher.match(
+        BbiLegDescriptor(operator: 'KMB', routeId: kmbId),
+        BbiLegDescriptor(operator: 'CTB', routeId: ctbId),
+        travelDate: validDate,
+      );
+      final reverse = matcher.match(
+        BbiLegDescriptor(operator: 'CTB', routeId: ctbId),
+        BbiLegDescriptor(operator: 'KMB', routeId: kmbId),
+        travelDate: validDate,
+      );
+      expect(forward.any((r) => r.ruleId == forwardRule.ruleId), isTrue);
+      // Forward rule is strictly directional: KMB->CTB rule must not appear in CTB->KMB.
+      expect(reverse.any((r) => r.ruleId == forwardRule.ruleId), isFalse);
+    });
+
+    test('exclude_self skips same single leg key on both sides', () {
+      final rule = data.rules.firstWhere(
+        (r) =>
+            r.excludeSelf &&
+            r.firstOperator == r.secondOperator &&
+            r.fromLegs.any((l) => r.toLegs.contains(l)) &&
+            data.legToRouteIds.containsKey('${r.firstOperator}|${r.fromLegs.firstWhere((l) => r.toLegs.contains(l))}'),
+      );
+      final sharedLeg = rule.fromLegs.firstWhere((l) => rule.toLegs.contains(l));
+      final exactKey = '${rule.firstOperator}|$sharedLeg';
+      final routeId = data.legToRouteIds[exactKey]!.first;
+
+      final matches = matcher.match(
+        BbiLegDescriptor(operator: rule.firstOperator, routeId: routeId),
+        BbiLegDescriptor(operator: rule.secondOperator, routeId: routeId),
+        travelDate: validDate,
+      );
+      expect(matches.any((r) => r.ruleId == rule.ruleId), isFalse);
+    });
+
+    test('valid_until boundary is inclusive (R0039 expires after 2028-06-30)', () {
+      final r0039 = data.rules.firstWhere((r) => r.ruleId == 'R0039');
+      expect(r0039.validUntil, '2028-06-30');
+      final gmbLeg = r0039.fromLegs.firstWhere(
+        (l) => data.legToRouteIds.containsKey('${r0039.firstOperator}|$l'),
+      );
+      final gmbId = data.legToRouteIds['${r0039.firstOperator}|$gmbLeg']!.first;
+
+      final onBoundary = matcher.match(
+        BbiLegDescriptor(operator: r0039.firstOperator, routeId: gmbId),
+        const BbiLegDescriptor(
+          operator: 'MTR',
+          stationCodes: {'CEN'},
+          lines: {'ISL'},
+        ),
+        travelDate: DateTime(2028, 6, 30),
+      );
+      final afterBoundary = matcher.match(
+        BbiLegDescriptor(operator: r0039.firstOperator, routeId: gmbId),
+        const BbiLegDescriptor(
+          operator: 'MTR',
+          stationCodes: {'CEN'},
+          lines: {'ISL'},
+        ),
+        travelDate: DateTime(2028, 7, 1),
+      );
+      expect(onBoundary.any((r) => r.ruleId == 'R0039'), isTrue);
+      expect(afterBoundary.any((r) => r.ruleId == 'R0039'), isFalse);
+    });
+
+    test('wildcard * never matches AEL as second line or Light Rail', () {
+      final r0039 = data.rules.firstWhere((r) => r.ruleId == 'R0039');
+      final gmbLeg = r0039.fromLegs.firstWhere(
+        (l) => data.legToRouteIds.containsKey('${r0039.firstOperator}|$l'),
+      );
+      final gmbId = data.legToRouteIds['${r0039.firstOperator}|$gmbLeg']!.first;
+
+      final aelSecondLine = matcher.match(
+        BbiLegDescriptor(operator: r0039.firstOperator, routeId: gmbId),
+        const BbiLegDescriptor(
+          operator: 'MTR',
+          stationCodes: {'TSY'},
+          lines: {'TCL', 'AEL'},
+        ),
+        travelDate: validDate,
+      );
+      final lightRail = matcher.match(
+        BbiLegDescriptor(operator: r0039.firstOperator, routeId: gmbId),
+        const BbiLegDescriptor(
+          operator: 'MTR',
+          stationCodes: {'LR600'},
+          lines: {'LRT'},
+          isLightRail: true,
+        ),
+        travelDate: validDate,
+      );
+      expect(aelSecondLine.any((r) => r.ruleId == 'R0039'), isFalse);
+      expect(lightRail.any((r) => r.ruleId == 'R0039'), isFalse);
+    });
+
+    test('Long Ping MTR/LRT leg has empty lrt_codes and matches LOP heavy rail', () {
+      final lopEntry = data.mtrLegs['MTR/LRT|ANY@朗屏站入閘/入站']!;
+      expect(lopEntry.codes, ['LOP']);
+      expect(lopEntry.lrtCodes, isEmpty);
+
+      final rule = data.rules.firstWhere(
+        (r) =>
+            r.secondOperator == 'MTR/LRT' &&
+            r.toLegs.contains('ANY@朗屏站入閘/入站') &&
+            r.fromLegs.any((l) => data.legToRouteIds.containsKey('${r.firstOperator}|$l')),
+      );
+      final firstLeg = rule.fromLegs.firstWhere(
+        (l) => data.legToRouteIds.containsKey('${rule.firstOperator}|$l'),
+      );
+      final firstId = data.legToRouteIds['${rule.firstOperator}|$firstLeg']!.first;
+
+      final matches = matcher.match(
+        BbiLegDescriptor(operator: rule.firstOperator, routeId: firstId),
+        const BbiLegDescriptor(
+          operator: 'MTR/LRT',
+          stationCodes: {'LOP'},
+          lines: {'TML'},
+        ),
+        travelDate: validDate,
+      );
+      expect(matches.any((r) => r.ruleId == rule.ruleId), isTrue);
+    });
+
+    test('PHYSICAL_STOP_ONLY rules with wildcard MTR * do not match', () {
+      // R8712: CTB B5@任何方向 -> MTR@不限 (PHYSICAL_STOP_ONLY)
+      final b5Id = data.legToRouteIds['CTB|B5@任何方向']!.first;
+      final matches = matcher.match(
+        BbiLegDescriptor(operator: 'CTB', routeId: b5Id),
+        const BbiLegDescriptor(
+          operator: 'MTR',
+          stationCodes: {'SUN'},
+          lines: {'TCL'},
+        ),
+        travelDate: validDate,
+      );
+      expect(matches.any((r) => r.ruleId == 'R8712'), isFalse);
+    });
+
+    test('excluded PHYSICAL_STOP_ONLY wildcard set is exactly 22 rules / 27 pairs', () {
+      final starKeys = data.mtrLegs.entries
+          .where((e) => e.value.isWildcard)
+          .map((e) => e.key)
+          .toSet();
+      var ruleCount = 0;
+      var pairCount = 0;
+      for (final r in data.rules) {
+        if (r.stopRestriction != 'PHYSICAL_STOP_ONLY') continue;
+        final fStar = r.fromLegs.any((l) => starKeys.contains('${r.firstOperator}|$l'));
+        final tStar = r.toLegs.any((l) => starKeys.contains('${r.secondOperator}|$l'));
+        if (fStar || tStar) {
+          ruleCount++;
+          pairCount += r.coveredPairs;
+        }
+      }
+      expect(ruleCount, 22);
+      expect(pairCount, 27);
+    });
+  });
+}

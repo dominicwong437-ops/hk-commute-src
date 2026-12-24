@@ -1,0 +1,181 @@
+import 'package:hk_transit_app/services/bbi_rules_v2_store.dart';
+
+/// Descriptor for one leg of a journey passed to [BbiRulesV2Matcher].
+///
+/// For non-MTR modes (bus, GMB, ferry, etc.), provide [operator] and [routeId].
+/// For MTR / MTR/LRT legs, provide [operator] (`'MTR'`, `'MTR/LRT'`, or `'LRT'`),
+/// [stationCodes] (alighting/exit station when first leg; boarding/entry station
+/// when second leg), and ALL [lines] travelled on that leg (e.g. `{'EAL', 'AEL'}`).
+class BbiLegDescriptor {
+  const BbiLegDescriptor({
+    required this.operator,
+    this.routeId,
+    this.stationCodes = const <String>{},
+    this.lines = const <String>{},
+    this.isLightRail = false,
+  });
+
+  final String operator;
+  final String? routeId;
+  final Set<String> stationCodes;
+  final Set<String> lines;
+  final bool isLightRail;
+
+  bool get _isLightRailLeg =>
+      isLightRail || operator == 'LRT' || lines.contains('LRT');
+
+  bool get _includesAirportExpress => lines.contains('AEL');
+}
+
+/// Rule matcher for `bbi_rules_v2.bin` (matching only; no fare calculation or stacking).
+///
+/// Uses a reverse index built from `leg_to_route_ids` with exact, untrimmed keys.
+/// Skips `unverified` rules and expired rules (`valid_until` is inclusive YYYY-MM-DD).
+class BbiRulesV2Matcher {
+  BbiRulesV2Matcher(this.data)
+      : _routeIdToLegKeys = _buildRouteIdReverseIndex(data.legToRouteIds),
+        _rulesByOpPair = _indexRulesByOpPair(data.rules);
+
+  final BbiRulesV2Data data;
+  final Map<String, Set<String>> _routeIdToLegKeys;
+  final Map<String, List<BbiRuleV2>> _rulesByOpPair;
+
+  static Map<String, Set<String>> _buildRouteIdReverseIndex(
+    Map<String, List<String>> legToRouteIds,
+  ) {
+    final index = <String, Set<String>>{};
+    for (final entry in legToRouteIds.entries) {
+      final exactLegKey = entry.key;
+      for (final routeId in entry.value) {
+        index.putIfAbsent(routeId, () => <String>{}).add(exactLegKey);
+      }
+    }
+    return index;
+  }
+
+  static Map<String, List<BbiRuleV2>> _indexRulesByOpPair(
+    List<BbiRuleV2> rules,
+  ) {
+    final map = <String, List<BbiRuleV2>>{};
+    for (final rule in rules) {
+      final opKey = '${rule.firstOperator}\u0000${rule.secondOperator}';
+      map.putIfAbsent(opKey, () => <BbiRuleV2>[]).add(rule);
+    }
+    return map;
+  }
+
+  static bool _isExpired(String? validUntil, DateTime travelDate) {
+    if (validUntil == null) return false;
+    final y = travelDate.year.toString().padLeft(4, '0');
+    final m = travelDate.month.toString().padLeft(2, '0');
+    final d = travelDate.day.toString().padLeft(2, '0');
+    final travelIso = '$y-$m-$d';
+    // valid_until is inclusive YYYY-MM-DD.
+    return travelIso.compareTo(validUntil) > 0;
+  }
+
+  static bool _isMtrOperator(String op) => op == 'MTR' || op == 'MTR/LRT';
+
+  /// Returns all matching rules for `(first, second)` on [travelDate],
+  /// sorted by `priority` descending (tie-break: `ruleId` ascending).
+  List<BbiRuleV2> match(
+    BbiLegDescriptor first,
+    BbiLegDescriptor second, {
+    required DateTime travelDate,
+  }) {
+    final opKey = '${first.operator}\u0000${second.operator}';
+    final candidates = _rulesByOpPair[opKey];
+    if (candidates == null || candidates.isEmpty) {
+      return const <BbiRuleV2>[];
+    }
+
+    final firstRouteKeys = first.routeId == null
+        ? const <String>{}
+        : (_routeIdToLegKeys[first.routeId!] ?? const <String>{});
+    final secondRouteKeys = second.routeId == null
+        ? const <String>{}
+        : (_routeIdToLegKeys[second.routeId!] ?? const <String>{});
+
+    final matches = <BbiRuleV2>[];
+    for (final rule in candidates) {
+      if (rule.status == 'unverified') continue;
+      if (_isExpired(rule.validUntil, travelDate)) continue;
+
+      final hit1 = _matchSide(
+        op: rule.firstOperator,
+        ruleLegs: rule.fromLegs,
+        leg: first,
+        routeLegKeys: firstRouteKeys,
+        stopRestriction: rule.stopRestriction,
+      );
+      if (hit1.isEmpty) continue;
+
+      final hit2 = _matchSide(
+        op: rule.secondOperator,
+        ruleLegs: rule.toLegs,
+        leg: second,
+        routeLegKeys: secondRouteKeys,
+        stopRestriction: rule.stopRestriction,
+      );
+      if (hit2.isEmpty) continue;
+
+      // tools/bbi/lookup.py:111-114
+      if (rule.excludeSelf && rule.firstOperator == rule.secondOperator) {
+        if (hit1.length == 1 && hit2.length == 1 && hit1.first == hit2.first) {
+          continue;
+        }
+      }
+
+      matches.add(rule);
+    }
+
+    matches.sort((a, b) {
+      final p = b.priority.compareTo(a.priority);
+      if (p != 0) return p;
+      return a.ruleId.compareTo(b.ruleId);
+    });
+    return matches;
+  }
+
+  Set<String> _matchSide({
+    required String op,
+    required List<String> ruleLegs,
+    required BbiLegDescriptor leg,
+    required Set<String> routeLegKeys,
+    required String stopRestriction,
+  }) {
+    final hits = <String>{};
+    if (_isMtrOperator(op)) {
+      for (final ruleLeg in ruleLegs) {
+        final exactKey = '$op|$ruleLeg';
+        final mtrLeg = data.mtrLegs[exactKey];
+        if (mtrLeg == null) continue;
+        if (mtrLeg.isWildcard) {
+          // User decision: PHYSICAL_STOP_ONLY rules with wildcard MTR "*" must
+          // NOT match until a designated-station list exists.
+          if (stopRestriction == 'PHYSICAL_STOP_ONLY') continue;
+          // "*" never matches Light Rail or any journey including AEL.
+          if (leg._isLightRailLeg || leg._includesAirportExpress) continue;
+          hits.add(exactKey);
+        } else {
+          final codeHit =
+              mtrLeg.codes.any((c) => leg.stationCodes.contains(c)) ||
+              mtrLeg.lrtCodes.any((c) => leg.stationCodes.contains(c));
+          if (codeHit) {
+            hits.add(exactKey);
+          }
+        }
+      }
+      return hits;
+    }
+
+    if (routeLegKeys.isEmpty) return hits;
+    for (final ruleLeg in ruleLegs) {
+      final exactKey = '$op|$ruleLeg';
+      if (routeLegKeys.contains(exactKey)) {
+        hits.add(exactKey);
+      }
+    }
+    return hits;
+  }
+}
