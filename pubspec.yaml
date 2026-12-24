@@ -78,6 +78,7 @@ flutter:
     - assets/kmb_bbi_rules.bin
     - assets/kmb_interchange_hubs.json
     - assets/hkbus_wiki_bbi.bin
+    - assets/bbi_rules_v2.bin
     - assets/elderly_concession_exclusions.json
     - assets/stop_merge_overrides.json
     - assets/post_boarding_merge_overrides.json
