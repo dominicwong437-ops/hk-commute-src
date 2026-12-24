@@ -1,0 +1,367 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/services/bbi_rules_v2_fare_calculator.dart';
+import 'package:hk_transit_app/services/bbi_rules_v2_store.dart';
+import 'package:hk_transit_app/services/fare_calculator.dart';
+
+void main() {
+  late Map<String, BbiRuleV2> rulesById;
+
+  setUpAll(() async {
+    final bytes = await File('assets/bbi_rules_v2.bin').readAsBytes();
+    final store = BbiRulesV2Store.parseBytes(bytes);
+    rulesById = {for (final r in store.rules) r.ruleId: r};
+  });
+
+  group('S4 real rule IDs (adult, integer cents)', () {
+    test('R0006 FIXED_OFF: l2=650 -> 450; l2=150 -> 0', () {
+      final rule = rulesById['R0006']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 650,
+        ).secondLegPayableCents,
+        450,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 150,
+        ).secondLegPayableCents,
+        0,
+      );
+    });
+
+    test('R0001 PAY_HIGHER: l1=600, l2=1050 -> 450', () {
+      final rule = rulesById['R0001']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 600,
+          leg2FareCents: 1050,
+        ).secondLegPayableCents,
+        450,
+      );
+    });
+
+    test(
+      'R8070 PAY_HIGHER_MIN_OFF: (1000,1000,1000)->0; (600,500,1200)->80; no l2full -> not computable',
+      () {
+        final rule = rulesById['R8070']!;
+        expect(
+          BbiRulesV2FareCalculator.calculateSecondLegPayable(
+            rule: rule,
+            leg1PaidCents: 1000,
+            leg2FareCents: 1000,
+            leg2FullFareCents: 1000,
+          ).secondLegPayableCents,
+          0,
+        );
+        expect(
+          BbiRulesV2FareCalculator.calculateSecondLegPayable(
+            rule: rule,
+            leg1PaidCents: 600,
+            leg2FareCents: 500,
+            leg2FullFareCents: 1200,
+          ).secondLegPayableCents,
+          80,
+        );
+        final missingFull = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 600,
+          leg2FareCents: 500,
+        );
+        expect(missingFull.isComputable, isFalse);
+      },
+    );
+
+    test('R0672 SECOND_PAYABLE_CONST: l2=1500 -> 1210; l2=1000 -> 1210', () {
+      final rule = rulesById['R0672']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 1500,
+        ).secondLegPayableCents,
+        1210,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 1000,
+        ).secondLegPayableCents,
+        1210,
+      );
+    });
+
+    test('R2429 TOTAL_AMOUNT: l1=600 -> 860; l1=1600 -> 0', () {
+      final rule = rulesById['R2429']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 600,
+        ).secondLegPayableCents,
+        860,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 1600,
+        ).secondLegPayableCents,
+        0,
+      );
+    });
+
+    test('R2354 LR_PAY_ABOVE: l2=700 -> 160; l2=540 -> 0', () {
+      final rule = rulesById['R2354']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 700,
+        ).secondLegPayableCents,
+        160,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 540,
+        ).secondLegPayableCents,
+        0,
+      );
+    });
+
+    test('R2353 LR_REFUND_IF_AT_MOST: (540,1000)->460; (550,1000)->1000', () {
+      final rule = rulesById['R2353']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 540,
+          leg2FareCents: 1000,
+        ).secondLegPayableCents,
+        460,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 550,
+          leg2FareCents: 1000,
+        ).secondLegPayableCents,
+        1000,
+      );
+    });
+  });
+
+  group('Passengers & elderly stacking', () {
+    test('child and student return not computable', () {
+      final rule = rulesById['R0006']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 650,
+          passengerType: PassengerType.child,
+        ).isComputable,
+        isFalse,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 650,
+          passengerType: PassengerType.student,
+        ).isComputable,
+        isFalse,
+      );
+    });
+
+    test('elderly stacks via FareCalculator.computeStackedLeg2Fare (KMB)', () {
+      final rule = rulesById['R0006']!;
+      // adult: 650 - 200 = 450 -> discount = 200
+      // KMB: BBI first (450c = $4.5) then $2/20% -> $2.0 = 200c
+      final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: rule,
+        leg2FareCents: 650,
+        passengerType: PassengerType.elderly,
+      );
+      expect(res.secondLegPayableCents, 200);
+    });
+
+    test('elderly returns not computable for unmapped operator MTR/LRT', () {
+      final rule = rulesById['R8731']!; // secondOperator = MTR/LRT
+      final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: rule,
+        leg1PaidCents: 510,
+        leg2FareCents: 1000,
+        passengerType: PassengerType.elderly,
+      );
+      expect(res.isComputable, isFalse);
+    });
+
+    test('Elderly R0006 l2=1500 -> 260; direct MTR bbiSaved 2.0 -> 100', () {
+      final rule = rulesById['R0006']!;
+      // BBI first: 1500 - 200 = 1300 ($13.0) -> 20% = $2.6 = 260c
+      final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: rule,
+        leg2FareCents: 1500,
+        passengerType: PassengerType.elderly,
+      );
+      expect(res.secondLegPayableCents, 260);
+
+      // MTR: $2/20% first ($15.0 * 0.2 = $3.0) then subtract bbiSaved $2.0 -> $1.0 (100c)
+      final mtrStacked = FareCalculator.computeStackedLeg2Fare(
+        mode: TransportMode.mtr,
+        leg2AdultFare: 15.0,
+        bbiSaved: 2.0,
+        isElderlyJoyYou: true,
+      );
+      expect((mtrStacked * 100).round(), 100);
+    });
+  });
+
+  group('S1 additional real rule IDs (adult, integer cents)', () {
+    test('R8730 CAPPED_BUS_FARE_OFF: l2=1010 -> 500; l2=400 -> 0', () {
+      final rule = rulesById['R8730']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 1010,
+        ).secondLegPayableCents,
+        500,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 400,
+        ).secondLegPayableCents,
+        0,
+      );
+    });
+
+    test('R8731 CAPPED_BUS_FARE_OFF: (300,1000)->700; (600,1000)->490', () {
+      final rule = rulesById['R8731']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 300,
+          leg2FareCents: 1000,
+        ).secondLegPayableCents,
+        700,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 600,
+          leg2FareCents: 1000,
+        ).secondLegPayableCents,
+        490,
+      );
+    });
+
+    test('R0047 FREE: (600,800) -> 0', () {
+      final rule = rulesById['R0047']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 600,
+          leg2FareCents: 800,
+        ).secondLegPayableCents,
+        0,
+      );
+    });
+
+    test('R0048 SECOND_MINUS_FIRST: (800,600)->0; (500,900)->400', () {
+      final rule = rulesById['R0048']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 800,
+          leg2FareCents: 600,
+        ).secondLegPayableCents,
+        0,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 500,
+          leg2FareCents: 900,
+        ).secondLegPayableCents,
+        400,
+      );
+    });
+
+    test('R0071 REFUND_FIRST_LEG: (500,900) -> 400', () {
+      final rule = rulesById['R0071']!;
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 500,
+          leg2FareCents: 900,
+        ).secondLegPayableCents,
+        400,
+      );
+    });
+
+    test('R1006 and R5994: not computable with expected reasons', () {
+      final r1006 = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: rulesById['R1006']!,
+        leg1PaidCents: 500,
+        leg2FareCents: 1000,
+      );
+      expect(r1006.isComputable, isFalse);
+      expect(r1006.reason, 'Mode CONDITIONAL_TEXT is not computable');
+
+      final r5994 = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: rulesById['R5994']!,
+        leg1PaidCents: 500,
+        leg2FareCents: 1000,
+      );
+      expect(r5994.isComputable, isFalse);
+      expect(r5994.reason, 'Mode TOTAL_BY_DAY_VARIANT is not computable');
+    });
+  });
+
+  group('S2 all 8,728 rules', () {
+    test('adult (l1=500, l2=1000, l2full=1000) counts by mode and reason', () {
+      final compByMode = <String, int>{};
+      final nonCompByMode = <String, int>{};
+      final nonCompByReason = <String, int>{};
+      final unexpectedIds = <String>[];
+
+      for (final rule in rulesById.values) {
+        final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 500,
+          leg2FareCents: 1000,
+          leg2FullFareCents: 1000,
+        );
+        final modeName = rule.mode.wireValue;
+        if (res.isComputable) {
+          compByMode[modeName] = (compByMode[modeName] ?? 0) + 1;
+        } else {
+          nonCompByMode[modeName] = (nonCompByMode[modeName] ?? 0) + 1;
+          final reason = res.reason ?? 'unknown';
+          nonCompByReason[reason] = (nonCompByReason[reason] ?? 0) + 1;
+          final allowed = rule.mode == BbiRuleMode.conditionalText ||
+              rule.mode == BbiRuleMode.totalByDayVariant ||
+              (rule.mode == BbiRuleMode.totalAmount &&
+                  rule.modeParams['amount_hkd'] == null &&
+                  rule.totalAdultHkd == null);
+          if (!allowed) {
+            unexpectedIds.add('${rule.ruleId} ($modeName: $reason)');
+          }
+        }
+      }
+
+      // ignore: avoid_print
+      print('S2 total rules: ${rulesById.length}');
+      // ignore: avoid_print
+      print('S2 computable by mode: $compByMode');
+      // ignore: avoid_print
+      print('S2 non-computable by mode: $nonCompByMode');
+      // ignore: avoid_print
+      print('S2 non-computable by reason: $nonCompByReason');
+
+      expect(rulesById.length, 8728);
+      expect(unexpectedIds, isEmpty, reason: 'Unexpected non-computable: $unexpectedIds');
+    });
+  });
+}
