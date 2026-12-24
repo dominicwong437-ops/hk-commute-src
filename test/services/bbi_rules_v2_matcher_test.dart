@@ -683,4 +683,172 @@ void main() {
       }
     });
   });
+
+  group('Same-route exclusion (Task 21)', () {
+    BbiRulesV2Matcher buildMatcher({
+      required String op1,
+      required String op2,
+      required String leg1,
+      required String leg2,
+      required Map<String, List<String>> legToRouteIds,
+      bool excludeSelf = false,
+    }) {
+      final rule = BbiRuleV2(
+        adultHkd: null,
+        childHkd: null,
+        conditions: null,
+        coveredPairs: 1,
+        discountType: 'formula',
+        elderlyHkd: null,
+        excludeSelf: excludeSelf,
+        firstOperator: op1,
+        formula: null,
+        formulaSemantics: null,
+        formulaZh: null,
+        fromLegs: <String>[leg1],
+        fromSetId: '-',
+        groupId: null,
+        jointRoute: false,
+        maxConsecutiveInterchanges: null,
+        mode: BbiRuleMode.secondMinusFirst,
+        modeParams: const <String, dynamic>{},
+        otherHkd: null,
+        payment: '',
+        priority: 100,
+        ruleId: 'T21_01',
+        secondLegPayableFormula: null,
+        secondLegPayableHkd: null,
+        secondOperator: op2,
+        status: 'verified',
+        stopRestriction: 'physical_stop_only',
+        studentHkd: null,
+        timeLimitMinutes: null,
+        toLegs: <String>[leg2],
+        toSetId: '-',
+        totalAdultHkd: null,
+        validUntil: null,
+      );
+      final data = BbiRulesV2Data(
+        formatVersion: 2,
+        sourceDbSha256: 'test',
+        blueprintHashes: const <String, String>{},
+        stats: const <String, dynamic>{},
+        exclusions: const BbiExclusionsV2(
+          description: '',
+          lightRailAndAirportExpress: false,
+        ),
+        rules: <BbiRuleV2>[rule],
+        routeSets: const <String, BbiRouteSetV2>{},
+        legToRouteIds: legToRouteIds,
+        mtrLegs: const <String, BbiMtrLegV2>{},
+        unresolvedLegs: const <BbiUnresolvedLegV2>[],
+        unresolvedLegsByKey: const <String, List<BbiUnresolvedLegV2>>{},
+      );
+      return BbiRulesV2Matcher(data);
+    }
+
+    final travelDate = DateTime(2026, 12, 24);
+
+    test('excludes same route number, same bound', () {
+      final matcher = buildMatcher(
+        op1: 'KMB',
+        op2: 'KMB',
+        leg1: '68A@O',
+        leg2: '68A@O',
+        legToRouteIds: const {
+          'KMB|68A@O': ['0|68A|O|1|1286'],
+        },
+      );
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|68A|O|1|1286'),
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|68A|O|1|1286'),
+          travelDate: travelDate,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('excludes same route number, opposite bound', () {
+      final matcher = buildMatcher(
+        op1: 'KMB',
+        op2: 'KMB',
+        leg1: '68A@O',
+        leg2: '68A@I',
+        legToRouteIds: const {
+          'KMB|68A@O': ['0|68A|O|1|1286'],
+          'KMB|68A@I': ['0|68A|I|1|1286'],
+        },
+      );
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|68A|O|1|1286'),
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|68A|I|1|1286'),
+          travelDate: travelDate,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('excludes same route number, different serviceType', () {
+      final matcher = buildMatcher(
+        op1: 'KMB',
+        op2: 'KMB',
+        leg1: '59M@O1',
+        leg2: '59M@O2',
+        legToRouteIds: const {
+          'KMB|59M@O1': ['0|59M|O|1|100'],
+          'KMB|59M@O2': ['0|59M|O|2|100'],
+        },
+      );
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|59M|O|1|100'),
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|59M|O|2|100'),
+          travelDate: travelDate,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('excludes same route number, joint/different operator', () {
+      final matcher = buildMatcher(
+        op1: 'KMB',
+        op2: 'CTB',
+        leg1: '960@O',
+        leg2: '960@O',
+        legToRouteIds: const {
+          'KMB|960@O': ['0|960|O|1|200'],
+          'CTB|960@O': ['1|960|O|1|200'],
+        },
+      );
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|960|O|1|200'),
+          const BbiLegDescriptor(operator: 'CTB', routeId: '1|960|O|1|200'),
+          travelDate: travelDate,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('control: different route numbers still match', () {
+      final matcher = buildMatcher(
+        op1: 'KMB',
+        op2: 'KMB',
+        leg1: '53@O',
+        leg2: '68A@O',
+        legToRouteIds: const {
+          'KMB|53@O': ['0|53|O|1|1240'],
+          'KMB|68A@O': ['0|68A|O|1|1286'],
+        },
+      );
+      final matches = matcher.match(
+        const BbiLegDescriptor(operator: 'KMB', routeId: '0|53|O|1|1240'),
+        const BbiLegDescriptor(operator: 'KMB', routeId: '0|68A|O|1|1286'),
+        travelDate: travelDate,
+      );
+      expect(matches.map((r) => r.ruleId), ['T21_01']);
+    });
+  });
 }

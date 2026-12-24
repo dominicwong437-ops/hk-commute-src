@@ -123,6 +123,14 @@ class BbiRulesV2Matcher {
     return <String>[op];
   }
 
+  static String? _extractRouteNo(String? routeId) {
+    if (routeId == null || routeId.isEmpty) return null;
+    final parts = routeId.split('|');
+    if (parts.length < 2) return null;
+    final routeNo = parts[1].trim().toUpperCase();
+    return routeNo.isEmpty ? null : routeNo;
+  }
+
   /// Returns all matching rules for `(first, second)` on [travelDate],
   /// sorted by `priority` descending (tie-break: `ruleId` ascending).
   ///
@@ -134,6 +142,12 @@ class BbiRulesV2Matcher {
     BbiLegDescriptor second, {
     required DateTime travelDate,
   }) {
+    final firstRouteNo = _extractRouteNo(first.routeId);
+    final secondRouteNo = _extractRouteNo(second.routeId);
+    if (firstRouteNo != null && firstRouteNo == secondRouteNo) {
+      return const <BbiRuleV2>[];
+    }
+
     final firstOps = _expandOperators(first.operator);
     final secondOps = _expandOperators(second.operator);
 
