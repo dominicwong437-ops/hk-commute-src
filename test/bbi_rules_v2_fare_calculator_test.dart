@@ -362,6 +362,27 @@ void main() {
 
       expect(rulesById.length, 8728);
       expect(unexpectedIds, isEmpty, reason: 'Unexpected non-computable: $unexpectedIds');
+      expect(compByMode, {
+        'FIXED_OFF': 5434,
+        'FREE': 1438,
+        'TOTAL_AMOUNT': 816,
+        'SECOND_MINUS_FIRST': 602,
+        'REFUND_FIRST_LEG': 304,
+        'PAY_HIGHER': 68,
+        'SECOND_PAYABLE_CONST': 41,
+        'LR_REFUND_IF_AT_MOST': 4,
+        'LR_PAY_ABOVE': 4,
+        'CAPPED_BUS_FARE_OFF': 2,
+        'PAY_HIGHER_MIN_OFF': 1,
+      });
+      expect(nonCompByMode, {
+        'CONDITIONAL_TEXT': 9,
+        'TOTAL_BY_DAY_VARIANT': 5,
+      });
+      expect(nonCompByReason, {
+        'Mode CONDITIONAL_TEXT is not computable': 9,
+        'Mode TOTAL_BY_DAY_VARIANT is not computable': 5,
+      });
     });
   });
 }
