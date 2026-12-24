@@ -76,18 +76,26 @@ class BbiRulesV2Matcher {
 
   static bool _isMtrOperator(String op) => op == 'MTR' || op == 'MTR/LRT';
 
+  static List<String> _expandOperators(String op) {
+    if (op == 'MTR') return const <String>['MTR', 'MTR/LRT'];
+    if (op == 'LRT') return const <String>['LRT', 'MTR/LRT'];
+    if (op == 'MTR/LRT') return const <String>['MTR/LRT', 'MTR', 'LRT'];
+    return <String>[op];
+  }
+
   /// Returns all matching rules for `(first, second)` on [travelDate],
   /// sorted by `priority` descending (tie-break: `ruleId` ascending).
+  ///
+  /// Heavy-rail `'MTR'` journeys are evaluated against both `'MTR'` and
+  /// `'MTR/LRT'` rules; `'LRT'` journeys are evaluated against both `'LRT'`
+  /// and `'MTR/LRT'` rules. Duplicate matches are removed by `ruleId`.
   List<BbiRuleV2> match(
     BbiLegDescriptor first,
     BbiLegDescriptor second, {
     required DateTime travelDate,
   }) {
-    final opKey = '${first.operator}\u0000${second.operator}';
-    final candidates = _rulesByOpPair[opKey];
-    if (candidates == null || candidates.isEmpty) {
-      return const <BbiRuleV2>[];
-    }
+    final firstOps = _expandOperators(first.operator);
+    final secondOps = _expandOperators(second.operator);
 
     final firstRouteKeys = first.routeId == null
         ? const <String>{}
@@ -96,10 +104,16 @@ class BbiRulesV2Matcher {
         ? const <String>{}
         : (_routeIdToLegKeys[second.routeId!] ?? const <String>{});
 
+    final seenRuleIds = <String>{};
     final matches = <BbiRuleV2>[];
-    for (final rule in candidates) {
-      if (rule.status == 'unverified') continue;
-      if (_isExpired(rule.validUntil, travelDate)) continue;
+    for (final op1 in firstOps) {
+      for (final op2 in secondOps) {
+        final candidates = _rulesByOpPair['$op1\u0000$op2'];
+        if (candidates == null || candidates.isEmpty) continue;
+        for (final rule in candidates) {
+          if (seenRuleIds.contains(rule.ruleId)) continue;
+          if (rule.status == 'unverified') continue;
+          if (_isExpired(rule.validUntil, travelDate)) continue;
 
       final hit1 = _matchSide(
         op: rule.firstOperator,
@@ -126,7 +140,10 @@ class BbiRulesV2Matcher {
         }
       }
 
-      matches.add(rule);
+          seenRuleIds.add(rule.ruleId);
+          matches.add(rule);
+        }
+      }
     }
 
     matches.sort((a, b) {
@@ -169,9 +186,14 @@ class BbiRulesV2Matcher {
       return hits;
     }
 
-    if (routeLegKeys.isEmpty) return hits;
+    final opWildcardMarker = 'OPERATOR_WILDCARD:$op';
     for (final ruleLeg in ruleLegs) {
       final exactKey = '$op|$ruleLeg';
+      final bindings = data.legToRouteIds[exactKey];
+      if (bindings != null && bindings.contains(opWildcardMarker)) {
+        hits.add(exactKey);
+        continue;
+      }
       if (routeLegKeys.contains(exactKey)) {
         hits.add(exactKey);
       }

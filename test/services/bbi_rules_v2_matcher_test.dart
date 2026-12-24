@@ -177,19 +177,84 @@ void main() {
       expect(matches.any((r) => r.ruleId == rule.ruleId), isTrue);
     });
 
-    test('PHYSICAL_STOP_ONLY rules with wildcard MTR * do not match', () {
-      // R8712: CTB B5@任何方向 -> MTR@不限 (PHYSICAL_STOP_ONLY)
-      final b5Id = data.legToRouteIds['CTB|B5@任何方向']!.first;
+    test('heavy-rail operator MTR matches MTR/LRT rule for Long Ping without duplicates', () {
+      final rule = data.rules.firstWhere(
+        (r) =>
+            r.secondOperator == 'MTR/LRT' &&
+            r.toLegs.contains('ANY@朗屏站入閘/入站') &&
+            r.fromLegs.any((l) => data.legToRouteIds.containsKey('${r.firstOperator}|$l')),
+      );
+      final firstLeg = rule.fromLegs.firstWhere(
+        (l) => data.legToRouteIds.containsKey('${rule.firstOperator}|$l'),
+      );
+      final firstId = data.legToRouteIds['${rule.firstOperator}|$firstLeg']!.first;
+
       final matches = matcher.match(
-        BbiLegDescriptor(operator: 'CTB', routeId: b5Id),
+        BbiLegDescriptor(operator: rule.firstOperator, routeId: firstId),
         const BbiLegDescriptor(
           operator: 'MTR',
-          stationCodes: {'SUN'},
-          lines: {'TCL'},
+          stationCodes: {'LOP'},
+          lines: {'TML'},
         ),
         travelDate: validDate,
       );
-      expect(matches.any((r) => r.ruleId == 'R8712'), isFalse);
+      expect(matches.where((r) => r.ruleId == rule.ruleId).length, 1);
+    });
+
+    test('R8722 (MTR -> ANY_GMB PHYSICAL_STOP_ONLY) does not match', () {
+      final gmbId = data.legToRouteIds['GMB|10']!.first;
+      final matches = matcher.match(
+        const BbiLegDescriptor(
+          operator: 'MTR',
+          stationCodes: {'CEN'},
+          lines: {'ISL'},
+        ),
+        BbiLegDescriptor(operator: 'GMB', routeId: gmbId),
+        travelDate: validDate,
+      );
+      expect(matches.any((r) => r.ruleId == 'R8722'), isFalse);
+    });
+
+    test('PHYSICAL_STOP_ONLY rules with wildcard MTR * do not match (all exercisable of 22)', () {
+      final starKeys = data.mtrLegs.entries
+          .where((e) => e.value.isWildcard)
+          .map((e) => e.key)
+          .toSet();
+      var exercised = 0;
+      var unexercisable = 0;
+      for (final r in data.rules) {
+        if (r.stopRestriction != 'PHYSICAL_STOP_ONLY') continue;
+        final fStar = r.fromLegs.any((l) => starKeys.contains('${r.firstOperator}|$l'));
+        final tStar = r.toLegs.any((l) => starKeys.contains('${r.secondOperator}|$l'));
+        if (!fStar && !tStar) continue;
+
+        final nonMtrOp = fStar ? r.secondOperator : r.firstOperator;
+        final nonMtrLegs = fStar ? r.toLegs : r.fromLegs;
+        final boundLeg = nonMtrLegs.cast<String?>().firstWhere(
+              (l) => data.legToRouteIds.containsKey('$nonMtrOp|$l'),
+              orElse: () => null,
+            );
+        if (boundLeg == null) {
+          unexercisable++;
+          continue;
+        }
+        final routeId = data.legToRouteIds['$nonMtrOp|$boundLeg']!.first;
+        final mtrDesc = const BbiLegDescriptor(
+          operator: 'MTR',
+          stationCodes: {'SUN'},
+          lines: {'TCL'},
+        );
+        final busDesc = BbiLegDescriptor(operator: nonMtrOp, routeId: routeId);
+        final matches = matcher.match(
+          fStar ? mtrDesc : busDesc,
+          fStar ? busDesc : mtrDesc,
+          travelDate: validDate,
+        );
+        expect(matches.any((m) => m.ruleId == r.ruleId), isFalse, reason: r.ruleId);
+        exercised++;
+      }
+      expect(exercised + unexercisable, 22);
+      expect(exercised, greaterThan(0));
     });
 
     test('excluded PHYSICAL_STOP_ONLY wildcard set is exactly 22 rules / 27 pairs', () {
