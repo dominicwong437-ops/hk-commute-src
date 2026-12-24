@@ -1,0 +1,177 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/services/bbi_rules_v2_store.dart';
+
+Uint8List _gzipJson(Map<String, dynamic> payload) {
+  final raw = utf8.encode(jsonEncode(payload));
+  return Uint8List.fromList(gzip.encode(raw));
+}
+
+Map<String, dynamic> _minimalValidPayload({
+  int formatVersion = 2,
+  String mode = 'FREE',
+}) {
+  return {
+    'formatVersion': formatVersion,
+    'sourceDbSha256': 'abc123',
+    'blueprintHashes': <String, String>{},
+    'stats': <String, dynamic>{},
+    'exclusions': {
+      'description': 'test',
+      'light_rail_and_airport_express': true,
+    },
+    'route_sets': <String, dynamic>{},
+    'leg_to_route_ids': <String, dynamic>{},
+    'mtr_legs': <String, dynamic>{},
+    'unresolved_legs': <dynamic>[],
+    'rules': [
+      {
+        'adult_hkd': null,
+        'child_hkd': null,
+        'conditions': null,
+        'covered_pairs': 1,
+        'discount_type': 'free',
+        'elderly_hkd': null,
+        'exclude_self': false,
+        'first_operator': 'KMB',
+        'formula': null,
+        'formula_semantics': null,
+        'formula_zh': null,
+        'from_legs': ['1@A'],
+        'from_set_id': 'S1',
+        'group_id': null,
+        'joint_route': false,
+        'max_consecutive_interchanges': null,
+        'mode': mode,
+        'mode_params': <String, dynamic>{},
+        'other_hkd': null,
+        'payment': 'octopus',
+        'priority': 1,
+        'rule_id': 'R1',
+        'second_leg_payable_formula': null,
+        'second_leg_payable_hkd': null,
+        'second_operator': 'KMB',
+        'status': 'active',
+        'stop_restriction': 'none',
+        'student_hkd': null,
+        'time_limit_minutes': 120,
+        'to_legs': ['2@B'],
+        'to_set_id': 'S2',
+        'total_adult_hkd': null,
+        'valid_until': null,
+      },
+    ],
+  };
+}
+
+void main() {
+  group('BbiRulesV2Store real asset', () {
+    late BbiRulesV2Data data;
+
+    setUpAll(() async {
+      final bytes = await File('assets/bbi_rules_v2.bin').readAsBytes();
+      final store = BbiRulesV2Store(
+        byteLoader: () async => bytes,
+        engine: 'v2',
+      );
+      data = (await store.loadIfEnabled())!;
+    });
+
+    test('loads expected entity counts and metadata', () {
+      expect(data.formatVersion, 2);
+      expect(data.sourceDbSha256, hasLength(64));
+      expect(data.rules, hasLength(8728));
+      expect(data.legToRouteIds, hasLength(3769));
+      expect(data.mtrLegs, hasLength(36));
+      expect(data.unresolvedLegs, hasLength(990));
+      expect(data.routeSets, hasLength(890));
+      expect(data.exclusions.lightRailAndAirportExpress, isTrue);
+      expect(data.mtrLegs.values.any((m) => m.isWildcard), isTrue);
+      expect(data.mtrLegs.values.any((m) => m.lrtCodes.isNotEmpty), isTrue);
+    });
+
+    test('every from_legs and to_legs reference resolves exactly (0 missing)', () {
+      var missing = 0;
+      for (final rule in data.rules) {
+        for (final leg in rule.fromLegs) {
+          final key = '${rule.firstOperator}|$leg';
+          final found = data.legToRouteIds.containsKey(key) ||
+              data.mtrLegs.containsKey(key) ||
+              data.unresolvedLegsByKey.containsKey(key);
+          if (!found) missing++;
+        }
+        for (final leg in rule.toLegs) {
+          final key = '${rule.secondOperator}|$leg';
+          final found = data.legToRouteIds.containsKey(key) ||
+              data.mtrLegs.containsKey(key) ||
+              data.unresolvedLegsByKey.containsKey(key);
+          if (!found) missing++;
+        }
+      }
+      expect(missing, 0);
+    });
+
+    test('preserves exact whitespace-padded keys without trimming', () {
+      expect(data.legToRouteIds.containsKey('KMB|87S@往大學站'), isTrue);
+      expect(data.legToRouteIds.containsKey('KMB|87S@往大學站 '), isTrue);
+      expect(data.legToRouteIds.containsKey('KMB|281@往新田圍 '), isTrue);
+      expect(data.legToRouteIds.containsKey('KMB|281@往新田圍'), isFalse);
+    });
+  });
+
+  group('BbiRulesV2Store validation and flag', () {
+    test('rejects corrupt gzip bytes', () {
+      final corrupt = Uint8List.fromList([0x1f, 0x8b, 0x00, 0x01, 0x02]);
+      expect(
+        () => BbiRulesV2Store.parseBytes(corrupt),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('rejects unsupported formatVersion', () {
+      final bytes = _gzipJson(_minimalValidPayload(formatVersion: 99));
+      expect(
+        () => BbiRulesV2Store.parseBytes(bytes),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('formatVersion'),
+          ),
+        ),
+      );
+    });
+
+    test('rejects unknown rule mode', () {
+      final bytes = _gzipJson(_minimalValidPayload(mode: 'NOT_A_REAL_MODE'));
+      expect(
+        () => BbiRulesV2Store.parseBytes(bytes),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('NOT_A_REAL_MODE'),
+          ),
+        ),
+      );
+    });
+
+    test('feature flag defaults to legacy and does not load asset', () async {
+      expect(kBbiEngineFlag, 'legacy');
+      var called = false;
+      final store = BbiRulesV2Store(
+        byteLoader: () async {
+          called = true;
+          return _gzipJson(_minimalValidPayload());
+        },
+      );
+      expect(store.isEnabled, isFalse);
+      final result = await store.loadIfEnabled();
+      expect(result, isNull);
+      expect(called, isFalse);
+    });
+  });
+}
