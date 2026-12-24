@@ -38,11 +38,47 @@ class BbiLegDescriptor {
 class BbiRulesV2Matcher {
   BbiRulesV2Matcher(this.data)
     : _routeIdToLegKeys = _buildRouteIdReverseIndex(data.legToRouteIds),
-      _rulesByOpPair = _indexRulesByOpPair(data.rules);
+      _rulesByOpPair = _indexRulesByOpPair(data.rules),
+      _fromLegsByRuleId = _resolveAllLegSets(
+        data.rules,
+        data.routeSets,
+        isFrom: true,
+      ),
+      _toLegsByRuleId = _resolveAllLegSets(
+        data.rules,
+        data.routeSets,
+        isFrom: false,
+      );
 
   final BbiRulesV2Data data;
   final Map<String, Set<String>> _routeIdToLegKeys;
   final Map<String, List<BbiRuleV2>> _rulesByOpPair;
+  final Map<String, List<String>> _fromLegsByRuleId;
+  final Map<String, List<String>> _toLegsByRuleId;
+
+  static Map<String, List<String>> _resolveAllLegSets(
+    List<BbiRuleV2> rules,
+    Map<String, BbiRouteSetV2> routeSets, {
+    required bool isFrom,
+  }) {
+    final resolved = <String, List<String>>{};
+    for (final rule in rules) {
+      final setId = isFrom ? rule.fromSetId : rule.toSetId;
+      if (setId.isNotEmpty && setId != '-') {
+        final routeSet = routeSets[setId];
+        if (routeSet == null) {
+          final side = isFrom ? 'from_set_id' : 'to_set_id';
+          throw FormatException(
+            'Missing route_set "$setId" referenced by rule ${rule.ruleId} ($side)',
+          );
+        }
+        resolved[rule.ruleId] = routeSet.legs;
+      } else {
+        resolved[rule.ruleId] = isFrom ? rule.fromLegs : rule.toLegs;
+      }
+    }
+    return resolved;
+  }
 
   static Map<String, Set<String>> _buildRouteIdReverseIndex(
     Map<String, List<String>> legToRouteIds,
@@ -121,7 +157,7 @@ class BbiRulesV2Matcher {
 
           final hit1 = _matchSide(
             op: rule.firstOperator,
-            ruleLegs: rule.fromLegs,
+            ruleLegs: _fromLegsByRuleId[rule.ruleId]!,
             leg: first,
             routeLegKeys: firstRouteKeys,
             stopRestriction: rule.stopRestriction,
@@ -131,7 +167,7 @@ class BbiRulesV2Matcher {
 
           final hit2 = _matchSide(
             op: rule.secondOperator,
-            ruleLegs: rule.toLegs,
+            ruleLegs: _toLegsByRuleId[rule.ruleId]!,
             leg: second,
             routeLegKeys: secondRouteKeys,
             stopRestriction: rule.stopRestriction,
@@ -162,8 +198,9 @@ class BbiRulesV2Matcher {
     return matches;
   }
 
-  static const Set<String> _r8ToLantauLinkKeys = <String>{
-    'LWB|R8@往青嶼幹線轉車站',
+  static const String _r8LwbToLantauLinkKey = 'LWB|R8@往青嶼幹線轉車站';
+
+  static const Set<String> _r8CtbInterchangeKeys = <String>{
     'CTB|R8@青嶼幹線巴士轉乘站',
     'CTB|R8@青嶼幹線轉乘站',
   };
@@ -178,38 +215,42 @@ class BbiRulesV2Matcher {
     BbiLegDescriptor leg, {
     required bool isFromLeg,
   }) {
-    final isLantauLink = _r8ToLantauLinkKeys.contains(exactLegKey);
+    final isLwbLantauLink = exactLegKey == _r8LwbToLantauLinkKey;
+    final isCtbInterchange = _r8CtbInterchangeKeys.contains(exactLegKey);
     final isDisneyland = _r8ToDisneylandKeys.contains(exactLegKey);
-    if (!isLantauLink && !isDisneyland) return true;
+    if (!isLwbLantauLink && !isCtbInterchange && !isDisneyland) return true;
 
-    final int turnaround;
+    final int t;
     final int maxSeq;
     if (leg.routeId == '5|R8|O|1|1453') {
-      turnaround = 1;
+      t = 1;
       maxSeq = 3;
     } else if (leg.routeId == '5|R8|O|2|8769') {
-      turnaround = 2;
+      t = 2;
       maxSeq = 5;
     } else {
       return false;
     }
 
-    if (isLantauLink) {
+    if (isLwbLantauLink) {
       if (isFromLeg) {
         final s = leg.alightingStopSeq;
-        return s != null && s >= 1 && s <= turnaround;
+        return s != null && s >= 1 && s <= t + 1;
       } else {
         final s = leg.boardingStopSeq;
-        return s != null && s >= 0 && s < turnaround;
+        return s != null && s >= 0 && s <= t - 1;
       }
+    } else if (isCtbInterchange) {
+      final s = isFromLeg ? leg.alightingStopSeq : leg.boardingStopSeq;
+      return s != null && (s == t || s == t + 1);
     } else {
       // Disneyland direction
       if (isFromLeg) {
         final s = leg.alightingStopSeq;
-        return s != null && s > turnaround && s <= maxSeq;
+        return s != null && s >= t + 2 && s <= maxSeq;
       } else {
         final s = leg.boardingStopSeq;
-        return s != null && s > turnaround && s < maxSeq;
+        return s != null && s >= t && s <= maxSeq - 1;
       }
     }
   }

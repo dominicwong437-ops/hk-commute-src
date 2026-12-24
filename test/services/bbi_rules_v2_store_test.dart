@@ -93,26 +93,40 @@ void main() {
       expect(data.mtrLegs.values.any((m) => m.lrtCodes.isNotEmpty), isTrue);
     });
 
-    test('every from_legs and to_legs reference resolves exactly (0 missing)', () {
-      var missing = 0;
-      for (final rule in data.rules) {
-        for (final leg in rule.fromLegs) {
-          final key = '${rule.firstOperator}|$leg';
-          final found = data.legToRouteIds.containsKey(key) ||
-              data.mtrLegs.containsKey(key) ||
-              data.unresolvedLegsByKey.containsKey(key);
-          if (!found) missing++;
+    test(
+      'every from_legs and to_legs reference resolves exactly (0 missing)',
+      () {
+        var missing = 0;
+        var emptySide = 0;
+        for (final rule in data.rules) {
+          final fromLegs = (rule.fromSetId.isNotEmpty && rule.fromSetId != '-')
+              ? data.routeSets[rule.fromSetId]!.legs
+              : rule.fromLegs;
+          final toLegs = (rule.toSetId.isNotEmpty && rule.toSetId != '-')
+              ? data.routeSets[rule.toSetId]!.legs
+              : rule.toLegs;
+          if (fromLegs.isEmpty || toLegs.isEmpty) emptySide++;
+          for (final leg in fromLegs) {
+            final key = '${rule.firstOperator}|$leg';
+            final found =
+                data.legToRouteIds.containsKey(key) ||
+                data.mtrLegs.containsKey(key) ||
+                data.unresolvedLegsByKey.containsKey(key);
+            if (!found) missing++;
+          }
+          for (final leg in toLegs) {
+            final key = '${rule.secondOperator}|$leg';
+            final found =
+                data.legToRouteIds.containsKey(key) ||
+                data.mtrLegs.containsKey(key) ||
+                data.unresolvedLegsByKey.containsKey(key);
+            if (!found) missing++;
+          }
         }
-        for (final leg in rule.toLegs) {
-          final key = '${rule.secondOperator}|$leg';
-          final found = data.legToRouteIds.containsKey(key) ||
-              data.mtrLegs.containsKey(key) ||
-              data.unresolvedLegsByKey.containsKey(key);
-          if (!found) missing++;
-        }
-      }
-      expect(missing, 0);
-    });
+        expect(emptySide, 0);
+        expect(missing, 0);
+      },
+    );
 
     test('preserves exact whitespace-padded keys without trimming', () {
       expect(data.legToRouteIds.containsKey('KMB|87S@往大學站'), isTrue);

@@ -18,7 +18,7 @@ void main() {
 
   group('BbiRulesV2Matcher real asset', () {
     test('returns single and multi-rule matches sorted by priority desc', () {
-      // GMB 508 -> MTR matches R5910 (priority=1) and R0039 (priority=0).
+      // GMB 508 -> MTR matches R5910 (priority=1).
       final gmbId = data.legToRouteIds['GMB|508']!.first;
       final matches = matcher.match(
         BbiLegDescriptor(operator: 'GMB', routeId: gmbId),
@@ -38,6 +38,19 @@ void main() {
           greaterThanOrEqualTo(matches[i].priority),
         );
       }
+
+      // Multi-rule ordering: KMB|260C@往葵芳站 -> KMB|48X@往禾輋 returns R2547 then R2548.
+      final kmbFromId = data.legToRouteIds['KMB|260C@往葵芳站']!.first;
+      final kmbToId = data.legToRouteIds['KMB|48X@往禾輋']!.first;
+      final multi = matcher.match(
+        BbiLegDescriptor(operator: 'KMB', routeId: kmbFromId),
+        BbiLegDescriptor(operator: 'KMB', routeId: kmbToId),
+        travelDate: validDate,
+      );
+      expect(
+        multi.map((r) => r.ruleId).toList(),
+        containsAllInOrder(['R2547', 'R2548']),
+      );
     });
 
     test('matches in both directions independently', () {
@@ -242,25 +255,31 @@ void main() {
           .map((e) => e.key)
           .toSet();
       var exercised = 0;
-      var unexercisable = 0;
+      final unexercisableIds = <String>[];
+      List<String> expandLegs(BbiRuleV2 r, {required bool isFrom}) {
+        final sid = isFrom ? r.fromSetId : r.toSetId;
+        if (sid.isNotEmpty && sid != '-') return data.routeSets[sid]!.legs;
+        return isFrom ? r.fromLegs : r.toLegs;
+      }
+
       for (final r in data.rules) {
         if (r.stopRestriction != 'PHYSICAL_STOP_ONLY') continue;
-        final fStar = r.fromLegs.any(
-          (l) => starKeys.contains('${r.firstOperator}|$l'),
-        );
-        final tStar = r.toLegs.any(
+        final fl = expandLegs(r, isFrom: true);
+        final tl = expandLegs(r, isFrom: false);
+        final fStar = fl.any((l) => starKeys.contains('${r.firstOperator}|$l'));
+        final tStar = tl.any(
           (l) => starKeys.contains('${r.secondOperator}|$l'),
         );
         if (!fStar && !tStar) continue;
 
         final nonMtrOp = fStar ? r.secondOperator : r.firstOperator;
-        final nonMtrLegs = fStar ? r.toLegs : r.fromLegs;
+        final nonMtrLegs = fStar ? tl : fl;
         final boundLeg = nonMtrLegs.cast<String?>().firstWhere(
           (l) => data.legToRouteIds.containsKey('$nonMtrOp|$l'),
           orElse: () => null,
         );
         if (boundLeg == null) {
-          unexercisable++;
+          unexercisableIds.add(r.ruleId);
           continue;
         }
         final routeId = data.legToRouteIds['$nonMtrOp|$boundLeg']!.first;
@@ -282,8 +301,8 @@ void main() {
         );
         exercised++;
       }
-      expect(exercised + unexercisable, 22);
-      expect(exercised, greaterThan(0));
+      expect(exercised, 19);
+      expect(unexercisableIds, ['R5908', 'R8603', 'R8719']);
     });
 
     test(
@@ -361,8 +380,8 @@ void main() {
         final ctbId = data.legToRouteIds['CTB|$ctbLeg']!.first;
 
         for (final (rid, okSeq, wrongSeq) in [
-          ('5|R8|O|1|1453', 1, 2),
-          ('5|R8|O|2|8769', 2, 3),
+          ('5|R8|O|1|1453', 1, 3),
+          ('5|R8|O|2|8769', 2, 4),
         ]) {
           final ok = matcher.match(
             BbiLegDescriptor(
@@ -470,5 +489,198 @@ void main() {
         }
       },
     );
+
+    test('R8 boundary matrix covers CTB interchange keys, Disneyland, and LWB rules', () {
+      const variants = [('5|R8|O|1|1453', 1, 3), ('5|R8|O|2|8769', 2, 5)];
+
+      // Helper to find first bound leg on the opposite side of a rule.
+      String firstBoundId(BbiRuleV2 r, {required bool fromSide}) {
+        final op = fromSide ? r.firstOperator : r.secondOperator;
+        final setId = fromSide ? r.fromSetId : r.toSetId;
+        final legs = (setId.isNotEmpty && setId != '-')
+            ? data.routeSets[setId]!.legs
+            : (fromSide ? r.fromLegs : r.toLegs);
+        final leg = legs.firstWhere(
+          (l) => data.legToRouteIds.containsKey('$op|$l'),
+        );
+        return data.legToRouteIds['$op|$leg']!.first;
+      }
+
+      // R0487 (CTB|R8@青嶼幹線巴士轉乘站, first leg) and R1668 (CTB|R8@青嶼幹線轉乘站, first leg):
+      // alighting must be t or t+1.
+      for (final ruleId in ['R0487', 'R1668']) {
+        final rule = data.rules.firstWhere((r) => r.ruleId == ruleId);
+        final toId = firstBoundId(rule, fromSide: false);
+        for (final (rid, t, maxSeq) in variants) {
+          for (var s = 0; s <= maxSeq; s++) {
+            final expected = s == t || s == t + 1;
+            final matches = matcher.match(
+              BbiLegDescriptor(
+                operator: rule.firstOperator,
+                routeId: rid,
+                alightingStopSeq: s,
+              ),
+              BbiLegDescriptor(operator: rule.secondOperator, routeId: toId),
+              travelDate: validDate,
+            );
+            expect(
+              matches.any((r) => r.ruleId == ruleId),
+              expected,
+              reason: '$ruleId $rid alighting=$s',
+            );
+          }
+          final missing = matcher.match(
+            BbiLegDescriptor(operator: rule.firstOperator, routeId: rid),
+            BbiLegDescriptor(operator: rule.secondOperator, routeId: toId),
+            travelDate: validDate,
+          );
+          expect(
+            missing.any((r) => r.ruleId == ruleId),
+            isFalse,
+            reason: '$ruleId $rid missing',
+          );
+        }
+      }
+
+      // R0996 (CTB|R8@迪士尼樂園, second leg): boarding t..maxSeq-1.
+      {
+        final rule = data.rules.firstWhere((r) => r.ruleId == 'R0996');
+        final fromId = firstBoundId(rule, fromSide: true);
+        for (final (rid, t, maxSeq) in variants) {
+          for (var s = 0; s <= maxSeq; s++) {
+            final expected = s >= t && s <= maxSeq - 1;
+            final matches = matcher.match(
+              BbiLegDescriptor(operator: rule.firstOperator, routeId: fromId),
+              BbiLegDescriptor(
+                operator: rule.secondOperator,
+                routeId: rid,
+                boardingStopSeq: s,
+              ),
+              travelDate: validDate,
+            );
+            expect(
+              matches.any((r) => r.ruleId == 'R0996'),
+              expected,
+              reason: 'R0996 $rid boarding=$s',
+            );
+          }
+          final missing = matcher.match(
+            BbiLegDescriptor(operator: rule.firstOperator, routeId: fromId),
+            BbiLegDescriptor(operator: rule.secondOperator, routeId: rid),
+            travelDate: validDate,
+          );
+          expect(
+            missing.any((r) => r.ruleId == 'R0996'),
+            isFalse,
+            reason: 'R0996 $rid missing',
+          );
+        }
+      }
+
+      // R0943 (LWB|R8@往青嶼幹線轉車站, second leg): boarding 0..t-1.
+      {
+        final rule = data.rules.firstWhere((r) => r.ruleId == 'R0943');
+        final fromId = firstBoundId(rule, fromSide: true);
+        for (final (rid, t, maxSeq) in variants) {
+          for (var s = 0; s <= maxSeq; s++) {
+            final expected = s >= 0 && s <= t - 1;
+            final matches = matcher.match(
+              BbiLegDescriptor(operator: rule.firstOperator, routeId: fromId),
+              BbiLegDescriptor(
+                operator: rule.secondOperator,
+                routeId: rid,
+                boardingStopSeq: s,
+              ),
+              travelDate: validDate,
+            );
+            expect(
+              matches.any((r) => r.ruleId == 'R0943'),
+              expected,
+              reason: 'R0943 $rid boarding=$s',
+            );
+          }
+          final missing = matcher.match(
+            BbiLegDescriptor(operator: rule.firstOperator, routeId: fromId),
+            BbiLegDescriptor(operator: rule.secondOperator, routeId: rid),
+            travelDate: validDate,
+          );
+          expect(
+            missing.any((r) => r.ruleId == 'R0943'),
+            isFalse,
+            reason: 'R0943 $rid missing',
+          );
+        }
+      }
+
+      // R0942 (LWB|R8@往迪士尼樂園, second leg): boarding t..maxSeq-1.
+      {
+        final rule = data.rules.firstWhere((r) => r.ruleId == 'R0942');
+        final fromId = firstBoundId(rule, fromSide: true);
+        for (final (rid, t, maxSeq) in variants) {
+          for (var s = 0; s <= maxSeq; s++) {
+            final expected = s >= t && s <= maxSeq - 1;
+            final matches = matcher.match(
+              BbiLegDescriptor(operator: rule.firstOperator, routeId: fromId),
+              BbiLegDescriptor(
+                operator: rule.secondOperator,
+                routeId: rid,
+                boardingStopSeq: s,
+              ),
+              travelDate: validDate,
+            );
+            expect(
+              matches.any((r) => r.ruleId == 'R0942'),
+              expected,
+              reason: 'R0942 $rid boarding=$s',
+            );
+          }
+          final missing = matcher.match(
+            BbiLegDescriptor(operator: rule.firstOperator, routeId: fromId),
+            BbiLegDescriptor(operator: rule.secondOperator, routeId: rid),
+            travelDate: validDate,
+          );
+          expect(
+            missing.any((r) => r.ruleId == 'R0942'),
+            isFalse,
+            reason: 'R0942 $rid missing',
+          );
+        }
+      }
+
+      // R0944 (both LWB keys on first leg): 1..maxSeq match; 0 and missing do not.
+      {
+        final rule = data.rules.firstWhere((r) => r.ruleId == 'R0944');
+        final toId = firstBoundId(rule, fromSide: false);
+        for (final (rid, _, maxSeq) in variants) {
+          for (var s = 0; s <= maxSeq; s++) {
+            final expected = s >= 1 && s <= maxSeq;
+            final matches = matcher.match(
+              BbiLegDescriptor(
+                operator: rule.firstOperator,
+                routeId: rid,
+                alightingStopSeq: s,
+              ),
+              BbiLegDescriptor(operator: rule.secondOperator, routeId: toId),
+              travelDate: validDate,
+            );
+            expect(
+              matches.any((r) => r.ruleId == 'R0944'),
+              expected,
+              reason: 'R0944 $rid alighting=$s',
+            );
+          }
+          final missing = matcher.match(
+            BbiLegDescriptor(operator: rule.firstOperator, routeId: rid),
+            BbiLegDescriptor(operator: rule.secondOperator, routeId: toId),
+            travelDate: validDate,
+          );
+          expect(
+            missing.any((r) => r.ruleId == 'R0944'),
+            isFalse,
+            reason: 'R0944 $rid missing',
+          );
+        }
+      }
+    });
   });
 }
