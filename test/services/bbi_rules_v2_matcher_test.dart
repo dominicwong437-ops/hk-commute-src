@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/services/bbi_rules_v2_fare_calculator.dart';
 import 'package:hk_transit_app/services/bbi_rules_v2_matcher.dart';
 import 'package:hk_transit_app/services/bbi_rules_v2_store.dart';
 
@@ -1095,6 +1096,68 @@ void main() {
         ).map((r) => r.ruleId),
         ['T25_01'],
       );
+    });
+  });
+
+  group('Special rule S0001 (real bin)', () {
+    test('ranks first for 68A -> 59X at 376C4835851621D4 with full fare; absent otherwise; payable(1260, 1460) = 270', () {
+      final matched = matcher.match(
+        const BbiLegDescriptor(
+          operator: 'KMB',
+          routeId: '0|68A|O|1|1286',
+          isFullFare: true,
+        ),
+        const BbiLegDescriptor(
+          operator: 'KMB',
+          routeId: '0|59X|O|1|1249',
+          boardingStopId: '376C4835851621D4',
+        ),
+        travelDate: validDate,
+      );
+      expect(matched, isNotEmpty);
+      expect(matched.first.ruleId, 'S0001');
+      expect(matched.first.priority, 2);
+
+      // Absent when leg1 is not full fare
+      final notFullFare = matcher.match(
+        const BbiLegDescriptor(
+          operator: 'KMB',
+          routeId: '0|68A|O|1|1286',
+          isFullFare: false,
+        ),
+        const BbiLegDescriptor(
+          operator: 'KMB',
+          routeId: '0|59X|O|1|1249',
+          boardingStopId: '376C4835851621D4',
+        ),
+        travelDate: validDate,
+      );
+      expect(notFullFare.map((r) => r.ruleId), isNot(contains('S0001')));
+
+      // Absent at another stop
+      final otherStop = matcher.match(
+        const BbiLegDescriptor(
+          operator: 'KMB',
+          routeId: '0|68A|O|1|1286',
+          isFullFare: true,
+        ),
+        const BbiLegDescriptor(
+          operator: 'KMB',
+          routeId: '0|59X|O|1|1249',
+          boardingStopId: '0000000000000000',
+        ),
+        travelDate: validDate,
+      );
+      expect(otherStop.map((r) => r.ruleId), isNot(contains('S0001')));
+
+      // payable(l1=1260, l2=1460) = max(0, 1460 - 1260 + 70) = 270
+      final result = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: matched.first,
+        leg1PaidCents: 1260,
+        leg2FareCents: 1460,
+      );
+      expect(result.isComputable, isTrue);
+      expect(result.secondLegPayableCents, 270);
     });
   });
 }

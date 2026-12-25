@@ -128,6 +128,79 @@ BLUEPRINT_FILES = (
     "test_cases.json.gz",
 )
 
+# Hand-specified special rules appended AFTER blueprint gates.
+SPECIAL_RULES: list[dict[str, Any]] = [
+    {
+        "rule_id": "S0001",
+        "first_operator": "KMB",
+        "second_operator": "KMB",
+        "priority": 2,
+        "from_route_ids": ["0|53|O|1|1240", "0|68A|O|1|1286"],
+        "to_routes": [
+            ("252S", "O"),
+            ("258D", "O"),
+            ("258X", "O"),
+            ("259D", "O"),
+            ("259S", "O"),
+            ("259X", "O"),
+            ("260X", "O"),
+            ("263", "O"),
+            ("263A", "O"),
+            ("263B", "O"),
+            ("263C", "O"),
+            ("52X", "O"),
+            ("59X", "O"),
+            ("60X", "O"),
+            ("61X", "O"),
+            ("62X", "O"),
+            ("63X", "O"),
+            ("66X", "O"),
+            ("67X", "O"),
+            ("960", "O"),
+            ("960B", "I"),
+            ("960C", "O"),
+            ("960P", "O"),
+            ("960S", "O"),
+            ("960X", "O"),
+            ("961", "O"),
+            ("961P", "O"),
+            ("961S", "O"),
+            ("N260", "O"),
+            ("N960", "O"),
+            ("P960", "O"),
+        ],
+        "mode": "SECOND_MINUS_FIRST",
+        "mode_params": {"surcharge_hkd": 0.7},
+        "requires_leg1_full_fare": True,
+        "interchange_stop_ids": [
+            "18C9D0216996D75A",
+            "1D5D89F395EA4948",
+            "21FC719DAF5F9D28",
+            "376C4835851621D4",
+            "620557B9486BE4BF",
+            "6437BDE588337654",
+            "846872B8B3E76E7D",
+            "ACB5FEA2BF9FC5AD",
+            "CA6AB8446B694566",
+        ],
+        "stop_restriction": "PHYSICAL_STOP_ONLY",
+        "discount_type": "formula",
+        "formula": "max(0, second_leg_fare - first_leg_fare + 0.7)",
+        "formula_semantics": "second_leg_payable",
+        "formula_zh": "補差價：次程應付 = 次程車費減首程已付車資加$0.7的正差額，如為零或負則免費",
+        "second_leg_payable_formula": "max(0, second_leg_fare - first_leg_fare + 0.7)",
+        "conditions": "同一張八達通或同一電子支付工具; 期間不可搭其他交通工具",
+        "payment": "octopus; e-payment",
+        "time_limit_minutes": 150,
+        "max_consecutive_interchanges": 2,
+        "group_id": "TUEN_MUN_ROAD_BBI",
+        "joint_route": False,
+        "exclude_self": True,
+        "status": "verified",
+        "valid_until": None,
+    }
+]
+
 
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -419,7 +492,7 @@ def build_bin_payload(
         else:
             pair_counts["BOTH_RESOLVED"] += 1
 
-    # Explicit gates
+    # Explicit blueprint gates (unchanged)
     if len(out_rules) != 8728:
         raise ValueError(f"Expected 8728 rules, got {len(out_rules)}")
     if len(expanded_pairs) != 128396:
@@ -429,8 +502,138 @@ def build_bin_payload(
             f"Pair class sum != 128396: {dict(pair_counts)}"
         )
 
+    # Append hardcoded special rules AFTER blueprint gates.
+    if len(SPECIAL_RULES) != 1:
+        raise ValueError(f"Expected 1 special rule, got {len(SPECIAL_RULES)}")
+
+    all_db_routes_by_id: dict[str, Any] = {}
+    for routes in by_op_route.values():
+        for r in routes:
+            all_db_routes_by_id[route_id(r)] = r
+    db_stop_codes: set[str] = {str(s[0]) for s in db_stops}
+
+    special_leg_pairs = 0
+    special_route_pairs = 0
+    for sr in SPECIAL_RULES:
+        rid = sr["rule_id"]
+        op1 = sr["first_operator"]
+        op2 = sr["second_operator"]
+
+        # Gate: every interchange stop id exists in DB
+        missing_stops = [sid for sid in sr["interchange_stop_ids"] if sid not in db_stop_codes]
+        if missing_stops:
+            raise ValueError(f"Special rule {rid}: missing stop id(s) in DB: {missing_stops}")
+
+        # Resolve first legs by exact DB route_id
+        from_legs: list[str] = []
+        from_rids: list[str] = []
+        for frid in sr["from_route_ids"]:
+            r = all_db_routes_by_id.get(frid)
+            if r is None:
+                raise ValueError(f"Special rule {rid}: first route_id {frid!r} not found in DB")
+            rno = str(r[1])
+            dest = str(r[5])
+            leg = f"{rno}@往{dest}"
+            key_str = f"{op1}|{leg}"
+            existing = leg_to_route_ids.get(key_str)
+            if existing is not None and existing != [frid]:
+                raise ValueError(
+                    f"Special rule {rid}: leg key {key_str!r} conflicts with existing {existing}"
+                )
+            leg_to_route_ids[key_str] = [frid]
+            from_legs.append(leg)
+            from_rids.append(frid)
+
+        # Resolve second legs by (route_no, bound)
+        to_legs: list[str] = []
+        to_rids: list[str] = []
+        for rno, bound in sr["to_routes"]:
+            hits = sorted(
+                (r for code in OP_TO_CODES[op2] for r in by_op_route.get((code, rno), []) if route_id(r).split("|")[2] == bound),
+                key=route_id,
+            )
+            if not hits:
+                raise ValueError(
+                    f"Special rule {rid}: second route {op2} {rno} bound={bound} did not resolve in DB"
+                )
+            hit_ids = [route_id(r) for r in hits]
+            dest = str(hits[0][5])
+            leg = f"{rno}@往{dest}"
+            key_str = f"{op2}|{leg}"
+            existing = leg_to_route_ids.get(key_str)
+            if existing is not None and existing != hit_ids:
+                raise ValueError(
+                    f"Special rule {rid}: leg key {key_str!r} conflicts with existing {existing}"
+                )
+            leg_to_route_ids[key_str] = hit_ids
+            to_legs.append(leg)
+            to_rids.extend(hit_ids)
+
+        if len(from_rids) != 2:
+            raise ValueError(f"Special rule {rid}: expected 2 first route ids, got {len(from_rids)}")
+        if len(to_rids) != 37:
+            raise ValueError(f"Special rule {rid}: expected 37 second route ids, got {len(to_rids)}")
+
+        covered_leg_pairs = len(from_legs) * len(to_legs)
+        covered_route_pairs = len(from_rids) * len(to_rids)
+        if covered_leg_pairs != 62:
+            raise ValueError(f"Special rule {rid}: expected 62 leg-level pairs, got {covered_leg_pairs}")
+        if covered_route_pairs != 74:
+            raise ValueError(f"Special rule {rid}: expected 74 route-id pairs, got {covered_route_pairs}")
+
+        special_leg_pairs += covered_leg_pairs
+        special_route_pairs += covered_route_pairs
+        pair_counts["BOTH_RESOLVED"] += covered_leg_pairs
+
+        out_rules.append(
+            {
+                "rule_id": rid,
+                "first_operator": op1,
+                "second_operator": op2,
+                "from_set_id": "-",
+                "to_set_id": "-",
+                "from_legs": from_legs,
+                "to_legs": to_legs,
+                "exclude_self": sr["exclude_self"],
+                "covered_pairs": covered_leg_pairs,
+                "mode": sr["mode"],
+                "mode_params": dict(sr["mode_params"]),
+                "discount_type": sr["discount_type"],
+                "adult_hkd": None,
+                "child_hkd": None,
+                "elderly_hkd": None,
+                "student_hkd": None,
+                "other_hkd": None,
+                "formula": sr["formula"],
+                "formula_zh": sr["formula_zh"],
+                "formula_semantics": sr["formula_semantics"],
+                "second_leg_payable_formula": sr["second_leg_payable_formula"],
+                "second_leg_payable_hkd": None,
+                "total_adult_hkd": None,
+                "stop_restriction": sr["stop_restriction"],
+                "time_limit_minutes": sr["time_limit_minutes"],
+                "max_consecutive_interchanges": sr["max_consecutive_interchanges"],
+                "payment": sr["payment"],
+                "conditions": sr["conditions"],
+                "group_id": sr["group_id"],
+                "joint_route": sr["joint_route"],
+                "status": sr["status"],
+                "priority": sr["priority"],
+                "valid_until": sr["valid_until"],
+                "interchange_stop_ids": list(sr["interchange_stop_ids"]),
+                "requires_leg1_full_fare": sr["requires_leg1_full_fare"],
+            }
+        )
+
+    out_rules.sort(key=lambda x: x["rule_id"])
+    total_expanded_pairs = len(expanded_pairs) + special_leg_pairs
+
     print(
-        f"GATE bbi_rules_v2: rules={len(out_rules)}, pairs={len(expanded_pairs)}, "
+        f"GATE special_rules: count={len(SPECIAL_RULES)}, leg_pairs={special_leg_pairs}, "
+        f"route_pairs={special_route_pairs}"
+    )
+    print(
+        f"GATE bbi_rules_v2: rules={len(out_rules)}, pairs={total_expanded_pairs}, "
         f"bound_legs={len(leg_to_route_ids)}, unresolved_legs={len(unresolved_legs)}"
     )
     print(
@@ -454,7 +657,7 @@ def build_bin_payload(
         "unresolved_legs": unresolved_legs,
         "stats": {
             "rule_count": len(out_rules),
-            "expanded_pair_count": len(expanded_pairs),
+            "expanded_pair_count": total_expanded_pairs,
             "bound_leg_count": len(leg_to_route_ids),
             "unresolved_leg_count": len(unresolved_legs),
             "pair_coverage": dict(pair_counts),

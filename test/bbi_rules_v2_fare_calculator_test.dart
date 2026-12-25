@@ -360,13 +360,13 @@ void main() {
       // ignore: avoid_print
       print('S2 non-computable by reason: $nonCompByReason');
 
-      expect(rulesById.length, 8728);
+      expect(rulesById.length, 8729);
       expect(unexpectedIds, isEmpty, reason: 'Unexpected non-computable: $unexpectedIds');
       expect(compByMode, {
         'FIXED_OFF': 5434,
         'FREE': 1438,
         'TOTAL_AMOUNT': 816,
-        'SECOND_MINUS_FIRST': 602,
+        'SECOND_MINUS_FIRST': 603,
         'REFUND_FIRST_LEG': 304,
         'PAY_HIGHER': 68,
         'SECOND_PAYABLE_CONST': 41,
