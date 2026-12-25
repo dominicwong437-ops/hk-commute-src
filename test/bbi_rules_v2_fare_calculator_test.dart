@@ -385,4 +385,127 @@ void main() {
       });
     });
   });
+
+  group('SECOND_MINUS_FIRST surcharge_hkd', () {
+    BbiRuleV2 makeRule(Map<String, dynamic> modeParams) {
+      return BbiRuleV2.fromJson({
+        'rule_id': 'TEST_SMF_SURCHARGE',
+        'first_operator': 'KMB',
+        'second_operator': 'KMB',
+        'from_set_id': '-',
+        'to_set_id': '-',
+        'from_legs': <String>[],
+        'to_legs': <String>[],
+        'exclude_self': true,
+        'covered_pairs': 1,
+        'mode': 'SECOND_MINUS_FIRST',
+        'mode_params': modeParams,
+        'discount_type': 'formula',
+        'stop_restriction': 'PHYSICAL_STOP_ONLY',
+        'joint_route': false,
+        'payment': 'octopus',
+        'status': 'verified',
+        'priority': 2,
+      });
+    }
+
+    test('1460/1260/+0.7 = 270; 2400/1220/+0.7 = 1250; l2 == l1 = 70', () {
+      final rule = makeRule({'surcharge_hkd': 0.7});
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 1260,
+          leg2FareCents: 1460,
+        ).secondLegPayableCents,
+        270,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 1220,
+          leg2FareCents: 2400,
+        ).secondLegPayableCents,
+        1250,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 1260,
+          leg2FareCents: 1260,
+        ).secondLegPayableCents,
+        70,
+      );
+    });
+
+    test('l2 < l1 with surcharge is not computable', () {
+      final rule = makeRule({'surcharge_hkd': 0.7});
+      final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: rule,
+        leg1PaidCents: 1260,
+        leg2FareCents: 1000,
+      );
+      expect(res.isComputable, isFalse);
+    });
+
+    test('missing l1 or l2 with surcharge is not computable', () {
+      final rule = makeRule({'surcharge_hkd': 0.7});
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 1460,
+        ).isComputable,
+        isFalse,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 1260,
+        ).isComputable,
+        isFalse,
+      );
+    });
+
+    test('invalid surcharge (non-numeric, negative, NaN, inf) is not computable', () {
+      for (final bad in <dynamic>['0.7', -0.7, null, double.nan, double.infinity]) {
+        final rule = makeRule({'surcharge_hkd': bad});
+        final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 1260,
+          leg2FareCents: 1460,
+        );
+        expect(res.isComputable, isFalse, reason: 'Expected not computable for $bad');
+      }
+    });
+
+    test('elderly with surcharge is not computable', () {
+      final rule = makeRule({'surcharge_hkd': 0.7});
+      final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: rule,
+        leg1PaidCents: 1260,
+        leg2FareCents: 1460,
+        passengerType: PassengerType.elderly,
+      );
+      expect(res.isComputable, isFalse);
+    });
+
+    test('no-surcharge regression', () {
+      final rule = makeRule({});
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 500,
+          leg2FareCents: 900,
+        ).secondLegPayableCents,
+        400,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 800,
+          leg2FareCents: 600,
+        ).secondLegPayableCents,
+        0,
+      );
+    });
+  });
 }

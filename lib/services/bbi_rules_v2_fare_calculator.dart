@@ -124,6 +124,13 @@ class BbiRulesV2FareCalculator {
       return adultResult;
     }
 
+    if (rule.mode == BbiRuleMode.secondMinusFirst &&
+        rule.modeParams.containsKey('surcharge_hkd')) {
+      return const BbiRuleV2FareResult.notComputable(
+        'Unverified elderly rule for SECOND_MINUS_FIRST with surcharge_hkd',
+      );
+    }
+
     // Elderly stacking requires l2 and an unambiguous second-leg mode.
     if (leg2FareCents == null) {
       return const BbiRuleV2FareResult.notComputable(
@@ -173,6 +180,25 @@ class BbiRulesV2FareCalculator {
         return const BbiRuleV2FareResult.computable(0);
 
       case BbiRuleMode.secondMinusFirst:
+        if (l1 == null || l2 == null) {
+          return const BbiRuleV2FareResult.notComputable('Missing l1 or l2');
+        }
+        if (!rule.modeParams.containsKey('surcharge_hkd')) {
+          return BbiRuleV2FareResult.computable(max(0, l2 - l1));
+        }
+        final surcharge = _paramCents(rule.modeParams, 'surcharge_hkd');
+        if (surcharge == null || surcharge < 0) {
+          return const BbiRuleV2FareResult.notComputable(
+            'Invalid mode_params.surcharge_hkd',
+          );
+        }
+        if (l2 < l1) {
+          return const BbiRuleV2FareResult.notComputable(
+            'Undecided rule: l2 < l1 with surcharge_hkd',
+          );
+        }
+        return BbiRuleV2FareResult.computable(l2 - l1 + surcharge);
+
       case BbiRuleMode.refundFirstLeg:
         if (l1 == null || l2 == null) {
           return const BbiRuleV2FareResult.notComputable('Missing l1 or l2');
