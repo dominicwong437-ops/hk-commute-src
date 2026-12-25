@@ -5,6 +5,9 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../l10n/app_strings.dart';
 import '../models/transit_models.dart';
 import 'bbi_rule_engine.dart';
+import 'bbi_rules_v2_adapter.dart';
+import 'bbi_rules_v2_matcher.dart';
+import 'bbi_rules_v2_store.dart';
 import 'ferry_fare_service.dart';
 import 'remote_data_service.dart';
 import 'transit_database.dart';
@@ -543,15 +546,115 @@ class FareCalculator {
     return parts;
   }
 
-  /// Unified entry point delegating adult BBI evaluation to [BbiRuleEngine]
-  /// across all 3 BBI data sources (KMB hub matrices, official KMB rules, HKBus Wiki & MTR cross-operator rules).
+  static BbiRulesV2Data? _cachedV2Data;
+  static BbiRulesV2Adapter? _cachedV2Adapter;
+
+  static BbiRulesV2Adapter _v2AdapterFor(
+    BbiRulesV2Data data,
+    TransitDatabase db,
+  ) {
+    final existing = _cachedV2Adapter;
+    if (existing != null &&
+        identical(_cachedV2Data, data) &&
+        identical(existing.db, db)) {
+      return existing;
+    }
+    final adapter = BbiRulesV2Adapter(
+      matcher: BbiRulesV2Matcher(data),
+      db: db,
+    );
+    _cachedV2Data = data;
+    _cachedV2Adapter = adapter;
+    return adapter;
+  }
+
+  /// Unified entry point for adult BBI evaluation.
+  ///
+  /// When [TransitDatabase.instance.bbiRulesV2Data] is `null` (default
+  /// `legacy` flag, not loaded, or failed to load), delegates unchanged to
+  /// [BbiRuleEngine.instance.evaluate]. Otherwise evaluates adjacent groups
+  /// from [groupJourneyLegsForBbiV2] in order, applies only the FIRST pair
+  /// that returns [BbiV2PairApplied], and never falls back to legacy on
+  /// [BbiV2PairNoDiscount].
   static BbiEvaluationResult calculateAdultWithBbi(
     List<RouteLeg> legs, {
     PaymentMethod paymentMethod = PaymentMethod.octopus,
+    DateTime? travelDate,
   }) {
-    return BbiRuleEngine.instance.evaluate(
-      legs: legs,
-      paymentMethod: paymentMethod,
+    final v2Data = TransitDatabase.instance.bbiRulesV2Data;
+    if (v2Data == null) {
+      return BbiRuleEngine.instance.evaluate(
+        legs: legs,
+        paymentMethod: paymentMethod,
+      );
+    }
+
+    int originalCents = 0;
+    for (final leg in legs) {
+      if (leg.mode == TransportMode.walk) continue;
+      final cents = toBbiV2NonNegativeCents(leg.adultFare);
+      if (cents == null) {
+        final fallbackOrig = _round1(
+          legs
+              .where((l) => l.mode != TransportMode.walk)
+              .fold<double>(0.0, (sum, l) => sum + l.adultFare),
+        );
+        return BbiEvaluationResult(
+          originalAdultFare: fallbackOrig,
+          discountedAdultFare: fallbackOrig,
+        );
+      }
+      originalCents += cents;
+    }
+    final origHkd = originalCents / 100.0;
+
+    final groups = groupJourneyLegsForBbiV2(legs);
+    if (groups.length < 2) {
+      return BbiEvaluationResult(
+        originalAdultFare: origHkd,
+        discountedAdultFare: origHkd,
+      );
+    }
+
+    final effectiveDate =
+        travelDate ?? DateTime.now().toUtc().add(const Duration(hours: 8));
+    final adapter = _v2AdapterFor(v2Data, TransitDatabase.instance);
+
+    for (int i = 0; i < groups.length - 1; i++) {
+      final firstGroup = groups[i];
+      final secondGroup = groups[i + 1];
+      final leg1FareCents =
+          sumBbiV2GroupCents(firstGroup.legs, (l) => l.adultFare);
+      final leg2FareCents =
+          sumBbiV2GroupCents(secondGroup.legs, (l) => l.adultFare);
+      final leg2FullFareCents =
+          sumBbiV2GroupCents(secondGroup.legs, (l) => l.fullAdultFare);
+
+      final result = adapter.evaluatePair(
+        firstLegs: firstGroup.legs,
+        secondLegs: secondGroup.legs,
+        travelDate: effectiveDate,
+        passengerType: PassengerType.adult,
+        paymentMethod: paymentMethod,
+        leg1FareCents: leg1FareCents,
+        leg2FareCents: leg2FareCents,
+        leg2FullFareCents: leg2FullFareCents,
+      );
+
+      if (result is BbiV2PairApplied && leg2FareCents != null) {
+        final savingCents = max(0, leg2FareCents - result.secondLegPayableCents);
+        final totalCents = max(0, originalCents - savingCents);
+        return BbiEvaluationResult(
+          originalAdultFare: origHkd,
+          discountedAdultFare: totalCents / 100.0,
+          description: 'BBI v2 (${result.ruleId})',
+        );
+      }
+    }
+
+    return BbiEvaluationResult(
+      originalAdultFare: origHkd,
+      discountedAdultFare: origHkd,
     );
   }
 }

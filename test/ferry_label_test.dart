@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/controllers/planner_controller.dart';
-import '../lib/services/route_planner.dart';
-import '../lib/services/transit_database.dart';
-import '../lib/l10n/app_strings.dart';
-import '../lib/models/transit_models.dart';
-import '../lib/services/ferry_fare_service.dart';
-import '../lib/widgets/route_option_card.dart';
+import 'package:hk_transit_app/controllers/planner_controller.dart';
+import 'package:hk_transit_app/services/route_planner.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:hk_transit_app/l10n/app_strings.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/services/ferry_fare_service.dart';
+import 'package:hk_transit_app/widgets/route_option_card.dart';
 
 void main() {
   group('AppStrings.ferryOrdinaryWeekdayLabel', () {

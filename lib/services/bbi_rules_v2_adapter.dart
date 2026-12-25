@@ -1,7 +1,7 @@
-import 'package:hk_transit_app/models/transit_models.dart';
-import 'package:hk_transit_app/services/bbi_rules_v2_fare_calculator.dart';
-import 'package:hk_transit_app/services/bbi_rules_v2_matcher.dart';
-import 'package:hk_transit_app/services/transit_database.dart';
+import '../models/transit_models.dart';
+import 'bbi_rules_v2_fare_calculator.dart';
+import 'bbi_rules_v2_matcher.dart';
+import 'transit_database.dart';
 
 /// Builds the canonical v2 `route_id` (`opCode|routeNo|bound|serviceType|gtfsId`)
 /// matching `tools/bbi/align_directions.py:153-154`.
@@ -223,6 +223,7 @@ class BbiRulesV2Adapter {
     required List<RouteLeg> secondLegs,
     required DateTime travelDate,
     required PassengerType passengerType,
+    PaymentMethod paymentMethod = PaymentMethod.octopus,
     required int? leg1FareCents,
     required int? leg2FareCents,
     required int? leg2FullFareCents,
@@ -255,11 +256,14 @@ class BbiRulesV2Adapter {
       );
     }
 
-    final matches = matcher.match(
-      adapted.first,
-      adapted.second,
-      travelDate: travelDate,
-    );
+    final matches = matcher
+        .match(
+          adapted.first,
+          adapted.second,
+          travelDate: travelDate,
+        )
+        .where((rule) => _ruleAllowsPayment(rule.payment, paymentMethod))
+        .toList();
     if (matches.isEmpty) {
       return const BbiV2PairNoDiscount('No matching v2 rule');
     }
@@ -281,6 +285,37 @@ class BbiRulesV2Adapter {
       secondLegPayableCents: calc.secondLegPayableCents!,
     );
   }
+}
+
+bool _ruleAllowsPayment(String paymentField, PaymentMethod paymentMethod) {
+  final tokens = paymentField
+      .split(';')
+      .map((t) => t.trim().toLowerCase())
+      .where((t) => t.isNotEmpty)
+      .toSet();
+  switch (paymentMethod) {
+    case PaymentMethod.octopus:
+      return tokens.contains('octopus');
+    case PaymentMethod.ePayment:
+      return tokens.contains('e-payment');
+  }
+}
+
+/// Sums fares across a [BbiV2LegGroup]'s legs in integer cents.
+///
+/// Returns `null` if any leg fare is non-finite/negative or if the sum is `0`.
+int? sumBbiV2GroupCents(
+  List<RouteLeg> legs,
+  double Function(RouteLeg leg) selector,
+) {
+  if (legs.isEmpty) return null;
+  int total = 0;
+  for (final leg in legs) {
+    final cents = toBbiV2NonNegativeCents(selector(leg));
+    if (cents == null) return null;
+    total += cents;
+  }
+  return total > 0 ? total : null;
 }
 
 /// Ordered group of transit legs from a journey with original 0-based indices.

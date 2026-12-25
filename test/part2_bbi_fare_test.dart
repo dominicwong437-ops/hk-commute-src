@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/models/transit_models.dart';
-import '../lib/services/bbi_rule_engine.dart';
-import '../lib/services/fare_calculator.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/services/bbi_rule_engine.dart';
+import 'package:hk_transit_app/services/fare_calculator.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

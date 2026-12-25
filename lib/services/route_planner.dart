@@ -1862,6 +1862,7 @@ class RoutePlanner {
         final bbi = FareCalculator.calculateAdultWithBbi(
           legs,
           paymentMethod: paymentMethod,
+          travelDate: depTime,
         );
         // Exact sum of all leg durations — zero hidden mystery minutes!
         final totalMin = legs.fold<int>(0, (s, l) => s + l.durationMin);
@@ -2562,6 +2563,7 @@ class RoutePlanner {
               final bbi = FareCalculator.calculateAdultWithBbi(
                 legs,
                 paymentMethod: paymentMethod,
+                travelDate: depTime,
               );
               final totalMin = legs.fold<int>(0, (s, l) => s + l.durationMin);
               addCandidate(
@@ -2891,6 +2893,7 @@ class RoutePlanner {
               final bbi = FareCalculator.calculateAdultWithBbi(
                 legs,
                 paymentMethod: paymentMethod,
+                travelDate: depTime,
               );
               final totalMin = legs.fold<int>(0, (s, l) => s + l.durationMin);
               addCandidate(
@@ -3331,6 +3334,7 @@ class RoutePlanner {
             final bbi = FareCalculator.calculateAdultWithBbi(
               legs,
               paymentMethod: paymentMethod,
+              travelDate: depTime,
             );
             final totalMin = legs.fold<int>(0, (s, l) => s + l.durationMin);
             final modeKey1 = _busModeDedupKey(db, r1);

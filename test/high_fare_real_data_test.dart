@@ -3,15 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../lib/controllers/planner_controller.dart';
-import '../lib/models/transit_models.dart';
-import '../lib/screens/route_detail_screen.dart';
-import '../lib/services/app_prefs.dart';
-import '../lib/services/route_planner.dart';
-import '../lib/services/transit_database.dart';
-import '../lib/services/zone_service.dart';
-import '../lib/theme/app_theme.dart';
-import '../lib/widgets/route_option_card.dart';
+import 'package:hk_transit_app/controllers/planner_controller.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
+import 'package:hk_transit_app/screens/route_detail_screen.dart';
+import 'package:hk_transit_app/services/app_prefs.dart';
+import 'package:hk_transit_app/services/route_planner.dart';
+import 'package:hk_transit_app/services/transit_database.dart';
+import 'package:hk_transit_app/services/zone_service.dart';
+import 'package:hk_transit_app/theme/app_theme.dart';
+import 'package:hk_transit_app/widgets/route_option_card.dart';
 
 TransitPlace _p(String nameZh, double lat, double lng) => TransitPlace(
       id: nameZh,
