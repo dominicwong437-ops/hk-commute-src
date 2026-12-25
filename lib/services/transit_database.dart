@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../data/hk_landmarks.dart';
 import '../models/transit_models.dart';
 import 'bbi_rule_engine.dart';
+import 'bbi_rules_v2_store.dart';
 import 'fare_calculator.dart';
 import 'hk_geo_utils.dart';
 import 'hot_update_service.dart';
@@ -331,14 +332,35 @@ class TransitDatabase {
 
     await HotUpdateService.instance.init(checkRemote: false);
     await BbiRuleEngine.instance.ensureLoaded();
+    await _bbiRulesV2Store.loadIfEnabledSafe();
     await FareCalculator.loadConcessionExclusions();
     _loaded = true;
+  }
+
+  BbiRulesV2Store _bbiRulesV2Store = BbiRulesV2Store();
+
+  /// Loaded BBI v2 rules bundle, or `null` when `BBI_ENGINE` is `legacy`,
+  /// not yet loaded, or loading failed.
+  BbiRulesV2Data? get bbiRulesV2Data => _bbiRulesV2Store.data;
+
+  /// Loads (or retries loading) BBI v2 rules when `BBI_ENGINE=v2`.
+  ///
+  /// Returns `null` without reading the asset when `BBI_ENGINE` is `legacy`
+  /// or if loading fails.
+  Future<BbiRulesV2Data?> loadBbiRulesV2IfEnabled() =>
+      _bbiRulesV2Store.loadIfEnabledSafe();
+
+  @visibleForTesting
+  void setBbiRulesV2StoreForTest(BbiRulesV2Store store) {
+    _bbiRulesV2Store = store;
   }
 
   @visibleForTesting
   void resetForTest() {
     _loaded = false;
+    _loadingFuture = null;
     holidays = const {};
+    _bbiRulesV2Store.clear();
   }
 
   /// Exact great-circle distance in meters using the Haversine formula.
