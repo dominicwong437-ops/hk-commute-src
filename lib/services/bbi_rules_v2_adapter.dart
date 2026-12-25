@@ -111,6 +111,7 @@ BbiLegDescriptor? adaptTransitLegsToV2Descriptor(
   if (isMtrOrLrt) {
     // Reject mixed MTR/LRT (or any non-uniform mode) groups.
     if (legs.any((leg) => leg.mode != primary.mode)) return null;
+    if (primary.mode == TransportMode.lrt && legs.length != 1) return null;
 
     final stationCode = isFirstLeg ? legs.last.mtrToSta : legs.first.mtrFromSta;
     final lines = <String>{
@@ -119,6 +120,9 @@ BbiLegDescriptor? adaptTransitLegsToV2Descriptor(
     };
     return BbiLegDescriptor(
       operator: operator,
+      routeId: primary.mode == TransportMode.lrt
+          ? buildBbiV2RouteId(primary, db)
+          : null,
       stationCodes: stationCode != null && stationCode.isNotEmpty
           ? <String>{stationCode}
           : const <String>{},

@@ -1149,4 +1149,169 @@ void main() {
       expect(aelDesc.lines, expectedAelLines);
     });
   });
+
+  group('LRT routeId real-asset evaluation', () {
+    RouteLeg mtrYulLeg({String from = 'YUL', String to = 'MEF'}) => RouteLeg(
+          mode: TransportMode.mtr,
+          routeNo: 'TML',
+          routeDisplay: 'TML',
+          fromName: from,
+          toName: to,
+          stopsCount: 3,
+          durationMin: 12,
+          adultFare: 20.8,
+          fullAdultFare: 20.8,
+          note: '',
+          mtrLine: 'TML',
+          mtrFromSta: from,
+          mtrToSta: to,
+        );
+
+    test('LRT 610/614/615 carry routeId while heavy-rail MTR stays null', () {
+      for (final rno in ['610', '614', '615']) {
+        final lrt = _busLeg(
+          db: db,
+          mode: TransportMode.lrt,
+          canonicalRouteId: '6|$rno|O|1|',
+          adultFare: 5.3,
+        );
+        final desc = adaptTransitLegsToV2Descriptor(
+          [lrt],
+          db: db,
+          isFirstLeg: true,
+        )!;
+        expect(desc.routeId, '6|$rno|O|1|');
+        expect(desc.isLightRail, isTrue);
+      }
+
+      final mtrDesc = adaptTransitLegsToV2Descriptor(
+        [mtrYulLeg()],
+        db: db,
+        isFirstLeg: false,
+      )!;
+      expect(mtrDesc.routeId, isNull);
+    });
+
+    test('LRT 610/614/615 -> TML at Yuen Long applies R3600', () {
+      final mtr = mtrYulLeg(from: 'YUL', to: 'MEF');
+      for (final rno in ['610', '614', '615']) {
+        final lrt = _busLeg(
+          db: db,
+          mode: TransportMode.lrt,
+          canonicalRouteId: '6|$rno|O|1|',
+          adultFare: 5.3,
+        );
+        final res = adapter.evaluatePair(
+          firstLegs: [lrt],
+          secondLegs: [mtr],
+          travelDate: travelDate,
+          passengerType: PassengerType.adult,
+          leg1FareCents: 530,
+          leg2FareCents: 2080,
+          leg2FullFareCents: 2080,
+        );
+        expect(res, isA<BbiV2PairApplied>());
+        final applied = res as BbiV2PairApplied;
+        expect(applied.ruleId, 'R3600');
+        expect(applied.secondLegPayableCents, 1550);
+      }
+    });
+
+    test('LRT fare above 5.4 yields full second-leg payable under R3600', () {
+      final lrt = _busLeg(
+        db: db,
+        mode: TransportMode.lrt,
+        canonicalRouteId: '6|610|O|1|',
+        adultFare: 6.0,
+      );
+      final mtr = mtrYulLeg(from: 'YUL', to: 'MEF');
+      final res = adapter.evaluatePair(
+        firstLegs: [lrt],
+        secondLegs: [mtr],
+        travelDate: travelDate,
+        passengerType: PassengerType.adult,
+        leg1FareCents: 600,
+        leg2FareCents: 2080,
+        leg2FullFareCents: 2080,
+      );
+      expect(res, isA<BbiV2PairApplied>());
+      final applied = res as BbiV2PairApplied;
+      expect(applied.ruleId, 'R3600');
+      expect(applied.secondLegPayableCents, 2080);
+    });
+
+    test('LRT -> TML at wrong entry station returns noDiscount', () {
+      final lrt = _busLeg(
+        db: db,
+        mode: TransportMode.lrt,
+        canonicalRouteId: '6|610|O|1|',
+        adultFare: 5.3,
+      );
+      final mtr = mtrYulLeg(from: 'MEF', to: 'MOK');
+      final res = adapter.evaluatePair(
+        firstLegs: [lrt],
+        secondLegs: [mtr],
+        travelDate: travelDate,
+        passengerType: PassengerType.adult,
+        leg1FareCents: 530,
+        leg2FareCents: 2080,
+        leg2FullFareCents: 2080,
+      );
+      expect(res, isA<BbiV2PairNoDiscount>());
+    });
+
+    test('MTR -> LRT at Yuen Long applies R3602 (LR_PAY_ABOVE 5.4)', () {
+      final mtr = mtrYulLeg(from: 'MEF', to: 'YUL');
+      final lrt = _busLeg(
+        db: db,
+        mode: TransportMode.lrt,
+        canonicalRouteId: '6|610|O|1|',
+        adultFare: 6.0,
+      );
+      final aboveRes = adapter.evaluatePair(
+        firstLegs: [mtr],
+        secondLegs: [lrt],
+        travelDate: travelDate,
+        passengerType: PassengerType.adult,
+        leg1FareCents: 2080,
+        leg2FareCents: 600,
+        leg2FullFareCents: 600,
+      );
+      expect(aboveRes, isA<BbiV2PairApplied>());
+      expect((aboveRes as BbiV2PairApplied).ruleId, 'R3602');
+      expect(aboveRes.secondLegPayableCents, 60);
+
+      final underRes = adapter.evaluatePair(
+        firstLegs: [mtr],
+        secondLegs: [lrt],
+        travelDate: travelDate,
+        passengerType: PassengerType.adult,
+        leg1FareCents: 2080,
+        leg2FareCents: 530,
+        leg2FullFareCents: 530,
+      );
+      expect(underRes, isA<BbiV2PairApplied>());
+      expect((underRes as BbiV2PairApplied).ruleId, 'R3602');
+      expect(underRes.secondLegPayableCents, 0);
+    });
+
+    test('LRT -> same LRT route returns noDiscount', () {
+      final lrt = _busLeg(
+        db: db,
+        mode: TransportMode.lrt,
+        canonicalRouteId: '6|610|O|1|',
+        adultFare: 5.3,
+      );
+      final res = adapter.evaluatePair(
+        firstLegs: [lrt],
+        secondLegs: [lrt],
+        travelDate: travelDate,
+        passengerType: PassengerType.adult,
+        leg1FareCents: 530,
+        leg2FareCents: 530,
+        leg2FullFareCents: 530,
+      );
+      expect(res, isA<BbiV2PairNoDiscount>());
+    });
+  });
 }
