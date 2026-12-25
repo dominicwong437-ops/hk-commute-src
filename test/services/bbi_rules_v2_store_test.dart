@@ -356,5 +356,32 @@ void main() {
       expect(called, isFalse);
       expect(store.data, isNull);
     });
+
+    test('synchronously throwing non-async loader does not cache failure', () async {
+      var calls = 0;
+      final validBytes = _gzipJson(_minimalValidPayload());
+      final store = BbiRulesV2Store(
+        byteLoader: () {
+          calls++;
+          if (calls == 1) throw StateError('sync loader failure');
+          return Future<Uint8List>.value(validBytes);
+        },
+        engine: 'v2',
+      );
+
+      expect(await store.loadIfEnabledSafe(), isNull);
+      expect(store.data, isNull);
+      expect(calls, 1);
+
+      final loaded = await store.loadIfEnabledSafe();
+      expect(loaded, isNotNull);
+      expect(loaded!.rules, hasLength(1));
+      expect(store.data, same(loaded));
+      expect(calls, 2);
+
+      final cached = await store.loadIfEnabledSafe();
+      expect(cached, same(loaded));
+      expect(calls, 2);
+    });
   });
 }

@@ -526,7 +526,7 @@ class BbiRulesV2Store {
 
   Future<BbiRulesV2Data?> _runSafeLoad() async {
     try {
-      final bytes = await _byteLoader();
+      final bytes = await Future<Uint8List>.sync(_byteLoader);
       final parsed = await parseBytesInBackground(bytes);
       _cached = parsed;
       return parsed;
