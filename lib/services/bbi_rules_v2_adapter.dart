@@ -282,3 +282,79 @@ class BbiRulesV2Adapter {
     );
   }
 }
+
+/// Ordered group of transit legs from a journey with original 0-based indices.
+class BbiV2LegGroup {
+  const BbiV2LegGroup({
+    required this.legs,
+    required this.indices,
+  });
+
+  /// Original unmerged [RouteLeg] objects in journey order.
+  final List<RouteLeg> legs;
+
+  /// Original 0-based indices of [legs] within the input journey list.
+  final List<int> indices;
+}
+
+/// Groups a journey's [legs] into ordered [BbiV2LegGroup] entries without
+/// mutating or merging [legs].
+///
+/// - Consecutive [TransportMode.mtr] legs (including `AEL`) stay unmerged in
+///   one group, including across in-station interchange/tunnel walks marked
+///   `routeNo == '站內轉線'` (`lib/services/route_planner.dart:1005`, `:1087`).
+/// - An out-of-station walk (`routeNo != '站內轉線'`) splits MTR legs into
+///   separate groups (no rule in code/data proves they share a paid journey).
+/// - Each non-MTR ride (including [TransportMode.lrt]) is its own single-leg
+///   group; LRT is never mixed with MTR.
+/// - Walk legs are never emitted as a group.
+List<BbiV2LegGroup> groupJourneyLegsForBbiV2(List<RouteLeg> legs) {
+  final groups = <BbiV2LegGroup>[];
+  List<RouteLeg>? currentMtrLegs;
+  List<int>? currentMtrIndices;
+
+  void flushMtr() {
+    if (currentMtrLegs != null) {
+      groups.add(
+        BbiV2LegGroup(
+          legs: List<RouteLeg>.unmodifiable(currentMtrLegs!),
+          indices: List<int>.unmodifiable(currentMtrIndices!),
+        ),
+      );
+      currentMtrLegs = null;
+      currentMtrIndices = null;
+    }
+  }
+
+  for (int i = 0; i < legs.length; i++) {
+    final leg = legs[i];
+    if (leg.mode == TransportMode.walk) {
+      if (currentMtrLegs != null && leg.routeNo != '站內轉線') {
+        flushMtr();
+      }
+      continue;
+    }
+
+    if (leg.mode == TransportMode.mtr) {
+      if (currentMtrLegs == null) {
+        currentMtrLegs = <RouteLeg>[leg];
+        currentMtrIndices = <int>[i];
+      } else {
+        currentMtrLegs!.add(leg);
+        currentMtrIndices!.add(i);
+      }
+      continue;
+    }
+
+    flushMtr();
+    groups.add(
+      BbiV2LegGroup(
+        legs: List<RouteLeg>.unmodifiable(<RouteLeg>[leg]),
+        indices: List<int>.unmodifiable(<int>[i]),
+      ),
+    );
+  }
+
+  flushMtr();
+  return List<BbiV2LegGroup>.unmodifiable(groups);
+}

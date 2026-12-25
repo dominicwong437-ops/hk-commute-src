@@ -5,6 +5,7 @@ import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/bbi_rules_v2_adapter.dart';
 import 'package:hk_transit_app/services/bbi_rules_v2_matcher.dart';
 import 'package:hk_transit_app/services/bbi_rules_v2_store.dart';
+import 'package:hk_transit_app/services/route_planner.dart';
 import 'package:hk_transit_app/services/transit_database.dart';
 
 int _findRouteIdx(TransitDatabase db, String canonicalRouteId) {
@@ -925,6 +926,227 @@ void main() {
           );
         }
       }
+    });
+  });
+
+  group('groupJourneyLegsForBbiV2', () {
+    RouteLeg walkLeg({String routeNo = '步行', bool isTransfer = false}) =>
+        RouteLeg(
+          mode: TransportMode.walk,
+          routeNo: routeNo,
+          routeDisplay: routeNo,
+          fromName: 'A',
+          toName: 'B',
+          stopsCount: 0,
+          durationMin: 3,
+          adultFare: 0,
+          fullAdultFare: 0,
+          note: '',
+          isTransferLeg: isTransfer,
+        );
+
+    RouteLeg mtrLeg(String line, String fromSta, String toSta) => RouteLeg(
+          mode: TransportMode.mtr,
+          routeNo: line,
+          routeDisplay: line,
+          fromName: fromSta,
+          toName: toSta,
+          stopsCount: 2,
+          durationMin: 6,
+          adultFare: 10.0,
+          fullAdultFare: 10.0,
+          note: '',
+          mtrLine: line,
+          mtrFromSta: fromSta,
+          mtrToSta: toSta,
+        );
+
+    TransitPlace place(String id, String name, double lat, double lng) =>
+        TransitPlace(
+          id: id,
+          nameZh: name,
+          nameEn: name,
+          lat: lat,
+          lng: lng,
+          category: PlaceCategory.landmark,
+          subtitle: '',
+        );
+
+    test('empty list and walk-only return empty groups', () {
+      expect(groupJourneyLegsForBbiV2(const []), isEmpty);
+      expect(
+        groupJourneyLegsForBbiV2([walkLeg(), walkLeg(routeNo: '站內轉線')]),
+        isEmpty,
+      );
+    });
+
+    test('bus-MTR-bus preserves original indices and groups across in-station walk', () {
+      final bus1 = _busLeg(
+        db: db,
+        mode: TransportMode.kmb,
+        canonicalRouteId: '0|68A|O|1|1286',
+        adultFare: 12.6,
+      );
+      final bus2 = _busLeg(
+        db: db,
+        mode: TransportMode.kmb,
+        canonicalRouteId: '0|60X|O|1|1262',
+        adultFare: 14.6,
+      );
+      final legs = [
+        walkLeg(), // 0
+        bus1, // 1
+        walkLeg(isTransfer: true), // 2 (out-of-station)
+        mtrLeg('EAL', 'SHT', 'ADM'), // 3
+        walkLeg(routeNo: '站內轉線', isTransfer: true), // 4 (in-station)
+        mtrLeg('ISL', 'ADM', 'CEN'), // 5
+        walkLeg(isTransfer: true), // 6 (out-of-station)
+        bus2, // 7
+        walkLeg(), // 8
+      ];
+
+      final groups = groupJourneyLegsForBbiV2(legs);
+      expect(groups.length, 3);
+      expect(groups[0].indices, [1]);
+      expect(groups[0].legs, [bus1]);
+      expect(groups[1].indices, [3, 5]);
+      expect(groups[1].legs.map((l) => l.mtrLine).toList(), ['EAL', 'ISL']);
+      expect(groups[2].indices, [7]);
+      expect(groups[2].legs, [bus2]);
+    });
+
+    test('out-of-station walk splits MTR legs into separate groups', () {
+      final legs = [
+        mtrLeg('EAL', 'SHT', 'MKK'), // 0
+        walkLeg(routeNo: '步行', isTransfer: true), // 1 (out-of-station)
+        mtrLeg('TWL', 'MOK', 'CEN'), // 2
+      ];
+      final groups = groupJourneyLegsForBbiV2(legs);
+      expect(groups.length, 2);
+      expect(groups[0].indices, [0]);
+      expect(groups[1].indices, [2]);
+    });
+
+    test('LRT next to MTR stays in separate groups', () {
+      final lrt = RouteLeg(
+        mode: TransportMode.lrt,
+        routeNo: '505',
+        routeDisplay: '505',
+        fromName: 'TUM',
+        toName: 'SIA',
+        stopsCount: 2,
+        durationMin: 6,
+        adultFare: 5.0,
+        fullAdultFare: 5.0,
+        note: '',
+        mtrLine: 'LRT',
+        mtrFromSta: 'TUM',
+        mtrToSta: 'SIA',
+      );
+      final legs = [
+        mtrLeg('TML', 'TWF', 'TUM'), // 0
+        walkLeg(routeNo: '步行', isTransfer: true), // 1
+        lrt, // 2
+        walkLeg(routeNo: '站內轉線', isTransfer: true), // 3
+        mtrLeg('TML', 'TUM', 'MEF'), // 4
+      ];
+      final groups = groupJourneyLegsForBbiV2(legs);
+      expect(groups.length, 3);
+      expect(groups[0].indices, [0]);
+      expect(groups[1].indices, [2]);
+      expect(groups[1].legs.single.mode, TransportMode.lrt);
+      expect(groups[2].indices, [4]);
+    });
+
+    test('real RoutePlanner: MTR line change and AEL route preserve all lines and indices', () async {
+      final refTime = DateTime(2026, 12, 25, 9, 0);
+
+      // 1) MTR route with a line change (Sha Tin -> Central).
+      final lineChangeOpts = await RoutePlanner.planRoutes(
+        place('st', 'Sha Tin', 22.3820, 114.1878),
+        place('cen', 'Central', 22.2820, 114.1583),
+        departureTimeHk: refTime,
+        fetchLiveEta: false,
+      );
+      RouteOption? lineChangeOpt;
+      BbiV2LegGroup? lineChangeMtrGroup;
+      for (final opt in lineChangeOpts) {
+        final groups = groupJourneyLegsForBbiV2(opt.legs);
+        for (final g in groups) {
+          final lines = g.legs
+              .where((l) => l.mode == TransportMode.mtr && l.mtrLine != null)
+              .map((l) => l.mtrLine!)
+              .toSet();
+          if (lines.length >= 2) {
+            lineChangeOpt = opt;
+            lineChangeMtrGroup = g;
+            break;
+          }
+        }
+        if (lineChangeOpt != null) break;
+      }
+      expect(lineChangeOpt, isNotNull);
+      expect(lineChangeMtrGroup, isNotNull);
+      for (int k = 0; k < lineChangeMtrGroup!.legs.length; k++) {
+        expect(
+          lineChangeOpt!.legs[lineChangeMtrGroup.indices[k]],
+          same(lineChangeMtrGroup.legs[k]),
+        );
+      }
+      final expectedLines = lineChangeOpt!.legs
+          .where((l) => l.mode == TransportMode.mtr && l.mtrLine != null)
+          .map((l) => l.mtrLine!)
+          .toSet();
+      final lineChangeDesc = adaptTransitLegsToV2Descriptor(
+        lineChangeMtrGroup.legs,
+        db: db,
+        isFirstLeg: true,
+      )!;
+      expect(lineChangeDesc.lines, expectedLines);
+
+      // 2) MTR route containing AEL (Hong Kong Sta -> Airport Sta).
+      final aelOpts = await RoutePlanner.planRoutes(
+        place('hok', 'Hong Kong Sta', 22.2850, 114.1583),
+        place('air', 'Airport Sta', 22.3160, 113.9367),
+        departureTimeHk: refTime,
+        fetchLiveEta: false,
+      );
+      RouteOption? aelOpt;
+      BbiV2LegGroup? aelMtrGroup;
+      for (final opt in aelOpts) {
+        final groups = groupJourneyLegsForBbiV2(opt.legs);
+        for (final g in groups) {
+          final lines = g.legs
+              .where((l) => l.mode == TransportMode.mtr && l.mtrLine != null)
+              .map((l) => l.mtrLine!)
+              .toSet();
+          if (lines.contains('AEL')) {
+            aelOpt = opt;
+            aelMtrGroup = g;
+            break;
+          }
+        }
+        if (aelOpt != null) break;
+      }
+      expect(aelOpt, isNotNull);
+      expect(aelMtrGroup, isNotNull);
+      for (int k = 0; k < aelMtrGroup!.legs.length; k++) {
+        expect(
+          aelOpt!.legs[aelMtrGroup.indices[k]],
+          same(aelMtrGroup.legs[k]),
+        );
+      }
+      final aelDesc = adaptTransitLegsToV2Descriptor(
+        aelMtrGroup.legs,
+        db: db,
+        isFirstLeg: true,
+      )!;
+      expect(aelDesc.lines, contains('AEL'));
+      final expectedAelLines = aelMtrGroup.legs
+          .where((l) => l.mode == TransportMode.mtr && l.mtrLine != null)
+          .map((l) => l.mtrLine!)
+          .toSet();
+      expect(aelDesc.lines, expectedAelLines);
     });
   });
 }
