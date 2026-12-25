@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Feature flag selecting the BBI engine (`legacy` by default, or `v2`).
@@ -443,6 +445,7 @@ class BbiRulesV2Store {
   final String engine;
 
   BbiRulesV2Data? _cached;
+  Future<BbiRulesV2Data?>? _inFlightSafeLoad;
 
   /// Whether the v2 engine feature flag is enabled.
   bool get isEnabled => engine == 'v2';
@@ -482,6 +485,14 @@ class BbiRulesV2Store {
     return BbiRulesV2Data.fromJson(decodedJson);
   }
 
+  /// Parses raw gzipped JSON bytes off the calling isolate.
+  ///
+  /// Sends only [gzippedBytes] into [Isolate.run] so no store, loader, or
+  /// asset-bundle reference is captured.
+  static Future<BbiRulesV2Data> parseBytesInBackground(Uint8List gzippedBytes) {
+    return Isolate.run(() => parseBytes(gzippedBytes));
+  }
+
   /// Loads and caches the v2 rules bundle only if [isEnabled] is true.
   ///
   /// When [isEnabled] is false (default `legacy`), returns `null` without
@@ -489,6 +500,42 @@ class BbiRulesV2Store {
   Future<BbiRulesV2Data?> loadIfEnabled() async {
     if (!isEnabled) return null;
     return load();
+  }
+
+  /// Safely loads, parses in a background isolate, and caches the v2 rules
+  /// bundle when [isEnabled] is true.
+  ///
+  /// - When [isEnabled] is false (default `legacy`), returns `null` without
+  ///   invoking the byte loader.
+  /// - Concurrent calls share a single in-flight load.
+  /// - Successful results are cached; failures are not cached, so a later call
+  ///   retries.
+  /// - On any failure (including [FormatException], [TypeError], and loader
+  ///   errors), logs via [debugPrint] and returns `null`.
+  Future<BbiRulesV2Data?> loadIfEnabledSafe() {
+    if (!isEnabled) return Future<BbiRulesV2Data?>.value(null);
+    final existing = _cached;
+    if (existing != null) return Future<BbiRulesV2Data?>.value(existing);
+    final inFlight = _inFlightSafeLoad;
+    if (inFlight != null) return inFlight;
+
+    final future = _runSafeLoad();
+    _inFlightSafeLoad = future;
+    return future;
+  }
+
+  Future<BbiRulesV2Data?> _runSafeLoad() async {
+    try {
+      final bytes = await _byteLoader();
+      final parsed = await parseBytesInBackground(bytes);
+      _cached = parsed;
+      return parsed;
+    } on Object catch (e, st) {
+      debugPrint('BbiRulesV2Store failed to load v2 rules: $e\n$st');
+      return null;
+    } finally {
+      _inFlightSafeLoad = null;
+    }
   }
 
   /// Loads, parses, and caches the v2 rules bundle.

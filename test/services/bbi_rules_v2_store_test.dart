@@ -260,4 +260,101 @@ void main() {
       }
     });
   });
+
+  group('BbiRulesV2Store background isolate and loadIfEnabledSafe', () {
+    test('real asset parsed in background matches parseBytes (8740 rules, same order)', () async {
+      final bytes = await File('assets/bbi_rules_v2.bin').readAsBytes();
+      final syncParsed = BbiRulesV2Store.parseBytes(bytes);
+      final bgParsed = await BbiRulesV2Store.parseBytesInBackground(bytes);
+      expect(bgParsed.rules, hasLength(8740));
+      expect(
+        bgParsed.rules.map((r) => r.ruleId).toList(),
+        syncParsed.rules.map((r) => r.ruleId).toList(),
+      );
+    });
+
+    test('corrupt gzip returns null without throwing', () async {
+      final store = BbiRulesV2Store(
+        byteLoader: () async => Uint8List.fromList([0x1f, 0x8b, 0x00, 0x01, 0x02]),
+        engine: 'v2',
+      );
+      expect(await store.loadIfEnabledSafe(), isNull);
+      expect(store.data, isNull);
+    });
+
+    test('wrong-typed field (TypeError) returns null without throwing', () async {
+      final payload = _minimalValidPayload();
+      (payload['rules'] as List<dynamic>)[0]['priority'] = 'not_an_int';
+      final bytes = _gzipJson(payload);
+      final store = BbiRulesV2Store(
+        byteLoader: () async => bytes,
+        engine: 'v2',
+      );
+      expect(await store.loadIfEnabledSafe(), isNull);
+      expect(store.data, isNull);
+    });
+
+    test('loader throws -> returns null, then retry succeeds and caches', () async {
+      var calls = 0;
+      final validBytes = _gzipJson(_minimalValidPayload());
+      final store = BbiRulesV2Store(
+        byteLoader: () async {
+          calls++;
+          if (calls == 1) throw StateError('simulated loader failure');
+          return validBytes;
+        },
+        engine: 'v2',
+      );
+
+      expect(await store.loadIfEnabledSafe(), isNull);
+      expect(store.data, isNull);
+      expect(calls, 1);
+
+      final loaded = await store.loadIfEnabledSafe();
+      expect(loaded, isNotNull);
+      expect(loaded!.rules, hasLength(1));
+      expect(store.data, same(loaded));
+      expect(calls, 2);
+
+      // Subsequent call returns cached result without calling loader again.
+      final cached = await store.loadIfEnabledSafe();
+      expect(cached, same(loaded));
+      expect(calls, 2);
+    });
+
+    test('two concurrent calls share one in-flight load (loader called once)', () async {
+      var calls = 0;
+      final validBytes = _gzipJson(_minimalValidPayload());
+      final store = BbiRulesV2Store(
+        byteLoader: () async {
+          calls++;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return validBytes;
+        },
+        engine: 'v2',
+      );
+
+      final results = await Future.wait([
+        store.loadIfEnabledSafe(),
+        store.loadIfEnabledSafe(),
+      ]);
+      expect(calls, 1);
+      expect(results[0], isNotNull);
+      expect(results[1], same(results[0]));
+    });
+
+    test('legacy engine returns null and never calls loader', () async {
+      var called = false;
+      final store = BbiRulesV2Store(
+        byteLoader: () async {
+          called = true;
+          return _gzipJson(_minimalValidPayload());
+        },
+        engine: 'legacy',
+      );
+      expect(await store.loadIfEnabledSafe(), isNull);
+      expect(called, isFalse);
+      expect(store.data, isNull);
+    });
+  });
 }
