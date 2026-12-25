@@ -54,6 +54,52 @@ MANUAL_R8_BINDINGS: dict[tuple[str, str], list[str]] = {
     ("CTB", "R8@青嶼幹線轉乘站"): ["5|R8|O|1|1453", "5|R8|O|2|8769"],
     ("LWB", "R8@往青嶼幹線轉車站"): ["5|R8|O|1|1453", "5|R8|O|2|8769"],
 }
+# Audited MTRBUS leg bindings: (station_token, route_ids)
+# K52P@屯門站轉乘港鐵巴士 is intentionally omitted (7|K52P|O|1|1000471 terminates at 屯門站).
+# K66S legs are intentionally omitted (ROUTE_NOT_FOUND in hk_transit_db.bin).
+MANUAL_MTRBUS_BINDINGS: dict[tuple[str, str], tuple[str, list[str]]] = {
+    ("MTRBUS", "506@屯門站轉乘港鐵巴士"): ("屯門站", ["7|506|I|1|1862", "7|506|O|1|1862"]),
+    ("MTRBUS", "506@往屯門方向"): ("屯門站", ["7|506|I|1|1862", "7|506|O|1|1862", "7|506|O|2|8422"]),
+    ("MTRBUS", "K51@兆康站轉乘港鐵巴士"): ("兆康站", ["7|K51|I|1|1871", "7|K51|O|1|1871", "7|K51|O|3|"]),
+    ("MTRBUS", "K51@屯門站轉乘港鐵巴士"): ("屯門站", ["7|K51|I|1|1871", "7|K51|O|1|1871"]),
+    ("MTRBUS", "K51@往兆康方向"): ("兆康站", ["7|K51|I|1|1871", "7|K51|O|1|1871", "7|K51|O|2|1000657"]),
+    ("MTRBUS", "K51@往屯門方向"): ("屯門站", ["7|K51|I|1|1871", "7|K51|O|1|1871"]),
+    ("MTRBUS", "K51A@兆康站轉乘港鐵巴士"): ("兆康站", ["7|K51A|I|1|1000268", "7|K51A|O|1|1000268"]),
+    ("MTRBUS", "K51A@屯門站轉乘港鐵巴士"): ("屯門站", ["7|K51A|I|1|1000268", "7|K51A|O|1|1000268"]),
+    ("MTRBUS", "K51A@往兆康方向"): ("兆康站", ["7|K51A|I|1|1000268", "7|K51A|O|1|1000268"]),
+    ("MTRBUS", "K51A@往屯門方向"): ("屯門站", ["7|K51A|I|1|1000268", "7|K51A|O|1|1000268"]),
+    ("MTRBUS", "K52@屯門站轉乘港鐵巴士"): ("屯門站", ["7|K52|I|1|1000472", "7|K52|O|1|1000472", "7|K52|O|2|"]),
+    ("MTRBUS", "K52@往屯門方向"): ("屯門站", ["7|K52|I|1|1000472", "7|K52|O|1|1000472"]),
+    ("MTRBUS", "K52P@往屯門方向"): ("屯門站", ["7|K52P|O|1|1000471"]),
+    ("MTRBUS", "K53@屯門站轉乘港鐵巴士"): ("屯門站", ["7|K53|O|1|1874"]),
+    ("MTRBUS", "K53@往屯門方向"): ("屯門站", ["7|K53|O|1|1874", "7|K53|O|2|1000572"]),
+    ("MTRBUS", "K54A@兆康站轉乘港鐵巴士"): ("兆康站", ["7|K54A|I|1|1000573"]),
+    ("MTRBUS", "K54A@往兆康方向"): ("兆康站", ["7|K54A|O|1|1000573"]),
+    ("MTRBUS", "K58@兆康站轉乘港鐵巴士"): ("兆康站", ["7|K58|I|1|1875", "7|K58|O|1|1875"]),
+    ("MTRBUS", "K58@屯門站轉乘港鐵巴士"): ("屯門站", ["7|K58|I|1|1875", "7|K58|O|1|1875"]),
+    ("MTRBUS", "K58@往兆康方向"): ("兆康站", ["7|K58|I|1|1875", "7|K58|O|1|1875"]),
+    ("MTRBUS", "K58@往屯門方向"): ("屯門站", ["7|K58|I|1|1875", "7|K58|O|1|1875"]),
+    ("MTRBUS", "K65@元朗站轉乘港鐵巴士"): ("元朗站", ["7|K65|O|1|1876"]),
+    ("MTRBUS", "K65@天水圍站轉乘港鐵巴士"): ("天水圍站", ["7|K65|I|1|1876", "7|K65|O|1|1876"]),
+    ("MTRBUS", "K65@往元朗方向"): ("元朗站", ["7|K65|I|1|1876"]),
+    ("MTRBUS", "K65@往天水圍方向"): ("天水圍站", ["7|K65|I|1|1876", "7|K65|O|1|1876"]),
+    ("MTRBUS", "K65A@天水圍站轉乘港鐵巴士"): ("天水圍站", ["7|K65A|O|1|1000235"]),
+    ("MTRBUS", "K65A@往天水圍方向"): ("天水圍站", ["7|K65A|I|1|1000235"]),
+    ("MTRBUS", "K66@往朗屏方向"): ("朗屏", ["7|K66|I|1|1877", "7|K66|I|2|1000658", "7|K66|O|2|", "7|K66|O|4|"]),
+    ("MTRBUS", "K66@朗屏站轉乘港鐵巴士"): ("朗屏", ["7|K66|O|1|1877"]),
+    ("MTRBUS", "K68@往朗屏方向"): ("朗屏", ["7|K68|O|1|1878", "7|K68|O|2|1000660", "7|K68|O|3|", "7|K68|O|4|", "7|K68|O|5|1000661"]),
+    ("MTRBUS", "K68@朗屏站轉乘港鐵巴士"): ("朗屏", ["7|K68|O|1|1878", "7|K68|O|2|1000660", "7|K68|O|3|", "7|K68|O|4|", "7|K68|O|5|1000661"]),
+    ("MTRBUS", "K73@往朗屏方向"): ("朗屏", ["7|K73|I|1|1879", "7|K73|O|1|1879", "7|K73|O|2|8421", "7|K73|O|3|1880"]),
+    ("MTRBUS", "K73@朗屏站轉乘港鐵巴士"): ("朗屏", ["7|K73|I|1|1879", "7|K73|O|1|1879", "7|K73|O|2|8421", "7|K73|O|3|1880"]),
+    ("MTRBUS", "K75P@天水圍站轉乘港鐵巴士"): ("天水圍站", ["7|K75P|O|1|1883"]),
+    ("MTRBUS", "K75P@往天水圍方向"): ("天水圍站", ["7|K75P|O|1|1883"]),
+    ("MTRBUS", "K75S@天水圍站轉乘港鐵巴士"): ("天水圍站", ["7|K75S|O|1|1870"]),
+    ("MTRBUS", "K75S@往天水圍方向"): ("天水圍站", ["7|K75S|O|1|", "7|K75S|O|1|1870"]),
+    ("MTRBUS", "K76@天水圍站轉乘港鐵巴士"): ("天水圍站", ["7|K76|I|1|1884"]),
+    ("MTRBUS", "K76@往天水圍方向"): ("天水圍站", ["7|K76|O|1|1884"]),
+    ("MTRBUS", "K76S@天水圍站轉乘港鐵巴士"): ("天水圍站", ["7|K76S|I|1|1000066"]),
+    ("MTRBUS", "K76S@往天水圍方向"): ("天水圍站", ["7|K76S|O|1|1000066"]),
+}
 MANUAL_GMB_GTFS_OVERRIDES: dict[tuple[str, str], str] = {
     ("GMB", "26@土瓜灣(浙江街)方向班次"): "2002815",
     ("GMB", "31@往港島"): "2006738",
@@ -452,13 +498,35 @@ def build_bin_payload(
     unresolved_legs: list[dict[str, Any]] = []
     leg_status: dict[tuple[str, str], str] = {}
 
-    # Fail if any manual R8 binding or GMB gtfsId override leg no longer exists
+    # Fail if any manual R8 binding, MTRBUS binding, or GMB gtfsId override leg no longer exists
     missing_manual_r8 = set(MANUAL_R8_BINDINGS.keys()) - distinct_legs
     if missing_manual_r8:
         raise ValueError(f"Manual R8 binding leg(s) not found in blueprint: {sorted(missing_manual_r8)}")
+    missing_manual_mtrbus = set(MANUAL_MTRBUS_BINDINGS.keys()) - distinct_legs
+    if missing_manual_mtrbus:
+        raise ValueError(f"Manual MTRBUS binding leg(s) not found in blueprint: {sorted(missing_manual_mtrbus)}")
     missing_manual_gmb = set(MANUAL_GMB_GTFS_OVERRIDES.keys()) - distinct_legs
     if missing_manual_gmb:
         raise ValueError(f"Manual GMB override leg(s) not found in blueprint: {sorted(missing_manual_gmb)}")
+
+    # Hard gate: every MANUAL_MTRBUS_BINDINGS route id must exist in DB (opCode 7) and serve the named station
+    mtrbus_db_by_id: dict[str, list[Any]] = {}
+    for (op_code, _), routes in by_op_route.items():
+        if op_code == 7:
+            for r in routes:
+                mtrbus_db_by_id[route_id(r)] = r
+    for key, (station_token, target_rids) in MANUAL_MTRBUS_BINDINGS.items():
+        if not target_rids:
+            raise ValueError(f"Manual MTRBUS binding {key}: empty route_id list")
+        for trid in target_rids:
+            r = mtrbus_db_by_id.get(trid)
+            if r is None:
+                raise ValueError(f"Manual MTRBUS binding {key}: route_id {trid!r} not found in DB")
+            stop_names = [str(db_stops[sid][1]) for sid in r[7]]
+            if not (any(station_token in sn for sn in stop_names) or station_token in str(r[5])):
+                raise ValueError(
+                    f"Manual MTRBUS binding {key}: route_id {trid!r} does not serve station {station_token!r}"
+                )
 
     # Validate MTR_LEG_TABLE covers every MTR and MTR/LRT leg in blueprint exactly
     blueprint_mtr_legs = {(op, leg) for op, leg in distinct_legs if op in MTR_OPS}
@@ -524,6 +592,13 @@ def build_bin_payload(
         # Manual R8 interchange leg bindings (exact match)
         if (op, leg) in MANUAL_R8_BINDINGS:
             leg_to_route_ids[key_str] = sorted(MANUAL_R8_BINDINGS[(op, leg)])
+            leg_status[(op, leg)] = "MANUAL"
+            continue
+
+        # Manual MTRBUS audited leg bindings (exact match)
+        if (op, leg) in MANUAL_MTRBUS_BINDINGS:
+            _, target_rids = MANUAL_MTRBUS_BINDINGS[(op, leg)]
+            leg_to_route_ids[key_str] = sorted(target_rids)
             leg_status[(op, leg)] = "MANUAL"
             continue
 

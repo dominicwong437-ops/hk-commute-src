@@ -84,9 +84,9 @@ void main() {
       expect(data.formatVersion, 2);
       expect(data.sourceDbSha256, hasLength(64));
       expect(data.rules, hasLength(8740));
-      expect(data.legToRouteIds, hasLength(3769));
+      expect(data.legToRouteIds, hasLength(3810));
       expect(data.mtrLegs, hasLength(36));
-      expect(data.unresolvedLegs, hasLength(990));
+      expect(data.unresolvedLegs, hasLength(949));
       expect(data.routeSets, hasLength(890));
       expect(data.exclusions.lightRailAndAirportExpress, isTrue);
       expect(data.mtrLegs.values.any((m) => m.isWildcard), isTrue);

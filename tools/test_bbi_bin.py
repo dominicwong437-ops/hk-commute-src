@@ -136,19 +136,27 @@ def test_r8_joint_route_fallback() -> None:
         assert f"GMB|{leg}" not in leg_map
         assert unresolved[("GMB", leg)]["reason"] == "GMB_AMBIGUOUS_ROUTE"
 
-    # Task 10 expected counts (36 MTR & MTR/LRT legs moved to mtr_legs:
-    # 28 previously unresolved + 8 TML@ previously in leg_to_route_ids)
+    # Task 47 expected counts (41 audited MTRBUS legs bound via MANUAL_MTRBUS_BINDINGS)
     stats = payload["stats"]
-    assert stats["bound_leg_count"] == 3769
-    assert stats["unresolved_leg_count"] == 990
+    assert stats["bound_leg_count"] == 3810
+    assert stats["unresolved_leg_count"] == 949
     assert stats["rule_count"] == 8740
     assert stats["expanded_pair_count"] == 128560
-    assert stats["pair_coverage"]["BOTH_RESOLVED"] == 97444
+    assert stats["pair_coverage"]["BOTH_RESOLVED"] == 97485
     assert stats["pair_coverage"]["HAS_WILDCARD"] == 4322
-    assert stats["pair_coverage"]["HAS_UNRESOLVED"] == 26794
+    assert stats["pair_coverage"]["HAS_UNRESOLVED"] == 26753
     assert sum(stats["pair_coverage"].values()) == 128560
-    assert len(leg_map) == 3769
-    assert len(unresolved) == 990
+    assert len(leg_map) == 3810
+    assert len(unresolved) == 949
+
+    # K65 bindings and intentionally unresolved MTRBUS legs
+    assert leg_map["MTRBUS|K65@往元朗方向"] == ["7|K65|I|1|1876"]
+    assert leg_map["MTRBUS|K65@往天水圍方向"] == ["7|K65|I|1|1876", "7|K65|O|1|1876"]
+    assert leg_map["MTRBUS|K65@元朗站轉乘港鐵巴士"] == ["7|K65|O|1|1876"]
+    assert leg_map["MTRBUS|K65@天水圍站轉乘港鐵巴士"] == ["7|K65|I|1|1876", "7|K65|O|1|1876"]
+    assert ("MTRBUS", "K52P@屯門站轉乘港鐵巴士") in unresolved
+    assert ("MTRBUS", "K66S@往朗屏方向") in unresolved
+    assert ("MTRBUS", "K66S@朗屏站轉乘港鐵巴士") in unresolved
 
 
 def test_mtr_legs() -> None:

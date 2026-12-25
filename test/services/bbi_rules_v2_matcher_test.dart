@@ -1420,4 +1420,80 @@ void main() {
       });
     }
   });
+
+  group('Task 47 MTRBUS K65 -> TML (R5999, R2356)', () {
+    test('K65 bound I -> TML YUL applies R5999', () {
+      final matches = matcher.match(
+        const BbiLegDescriptor(operator: 'MTRBUS', routeId: '7|K65|I|1|1876'),
+        const BbiLegDescriptor(
+          operator: 'MTR',
+          stationCodes: {'YUL'},
+          lines: {'TML'},
+        ),
+        travelDate: validDate,
+      );
+      expect(matches.map((r) => r.ruleId), contains('R5999'));
+      final rule = matches.firstWhere((r) => r.ruleId == 'R5999');
+      final calc = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: rule,
+        leg1PaidCents: 490,
+        leg2FareCents: 1000,
+        passengerType: PassengerType.adult,
+      );
+      expect(calc.isComputable, isTrue);
+      expect(calc.secondLegPayableCents, 510);
+    });
+
+    test('K65 both bounds (I and O) -> TML TIS apply R2356', () {
+      for (final routeId in ['7|K65|I|1|1876', '7|K65|O|1|1876']) {
+        final matches = matcher.match(
+          BbiLegDescriptor(operator: 'MTRBUS', routeId: routeId),
+          const BbiLegDescriptor(
+            operator: 'MTR',
+            stationCodes: {'TIS'},
+            lines: {'TML'},
+          ),
+          travelDate: validDate,
+        );
+        expect(matches.map((r) => r.ruleId), contains('R2356'), reason: routeId);
+        final rule = matches.firstWhere((r) => r.ruleId == 'R2356');
+        final calc = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 490,
+          leg2FareCents: 1000,
+          passengerType: PassengerType.adult,
+        );
+        expect(calc.isComputable, isTrue);
+        expect(calc.secondLegPayableCents, 510);
+      }
+    });
+
+    test('wrong K65 bound (O) -> TML YUL does not match R5999', () {
+      final matches = matcher.match(
+        const BbiLegDescriptor(operator: 'MTRBUS', routeId: '7|K65|O|1|1876'),
+        const BbiLegDescriptor(
+          operator: 'MTR',
+          stationCodes: {'YUL'},
+          lines: {'TML'},
+        ),
+        travelDate: validDate,
+      );
+      expect(matches.map((r) => r.ruleId), isNot(contains('R5999')));
+    });
+
+    test('wrong entry station (CEN) -> no R5999 or R2356 (noDiscount)', () {
+      for (final routeId in ['7|K65|I|1|1876', '7|K65|O|1|1876']) {
+        final matches = matcher.match(
+          BbiLegDescriptor(operator: 'MTRBUS', routeId: routeId),
+          const BbiLegDescriptor(
+            operator: 'MTR',
+            stationCodes: {'CEN'},
+            lines: {'ISL'},
+          ),
+          travelDate: validDate,
+        );
+        expect(matches, isEmpty, reason: '$routeId at CEN should have noDiscount');
+      }
+    });
+  });
 }
