@@ -78,17 +78,22 @@ final class BbiV2PairNoDiscount extends BbiV2PairResult {
 
 /// Adapts one transit leg group into a [BbiLegDescriptor] for v2 matching.
 ///
-/// For MTR/LRT, pass all original **unmerged** consecutive MTR legs so every
-/// travelled line code (including `AEL`) is preserved in
-/// [BbiLegDescriptor.lines]. The exit station (`isFirstLeg == true`) comes from
-/// the last leg's `mtrToSta`; the entry station (`isFirstLeg == false`) comes
-/// from the first leg's `mtrFromSta`.
+/// For MTR/LRT, pass all original **unmerged** consecutive MTR legs (uniform
+/// mode: all [TransportMode.mtr] or all [TransportMode.lrt]) so every travelled
+/// line code (including `AEL`) is preserved in [BbiLegDescriptor.lines]. The
+/// exit station (`isFirstLeg == true`) comes from the last leg's `mtrToSta`;
+/// the entry station (`isFirstLeg == false`) comes from the first leg's
+/// `mtrFromSta`.
 ///
-/// Note: `RouteLeg.boardStopSeq` is documented as 1-based
-/// (`lib/models/transit_models.dart:1354-1355`) while R8 direction checks in
-/// `BbiRulesV2Matcher._matchesR8Direction` expect 0-based stop sequences
-/// (`lib/services/bbi_rules_v2_matcher.dart:265-285`). Values are forwarded
-/// verbatim here without silent shifting.
+/// Mixed MTR/LRT groups (or any non-uniform mode within an MTR/LRT group) and
+/// non-MTR groups with more than one leg return `null`.
+///
+/// `RouteLeg.boardStopSeq` is 1-based (`lib/models/transit_models.dart:1354-1355`),
+/// whereas `BbiRulesV2Matcher._matchesR8Direction` expects 0-based stop
+/// sequences (`lib/services/bbi_rules_v2_matcher.dart:255-285`, matching the
+/// 0-based stop indices of `5|R8|O|1|1453` and `5|R8|O|2|8769` in
+/// `assets/hk_transit_db.bin`). Invalid values (`boardStopSeq < 1` or
+/// `stopsCount < 1`) become `null`.
 BbiLegDescriptor? adaptTransitLegsToV2Descriptor(
   List<RouteLeg> legs, {
   required TransitDatabase db,
@@ -104,6 +109,9 @@ BbiLegDescriptor? adaptTransitLegsToV2Descriptor(
       primary.mode == TransportMode.mtr || primary.mode == TransportMode.lrt;
 
   if (isMtrOrLrt) {
+    // Reject mixed MTR/LRT (or any non-uniform mode) groups.
+    if (legs.any((leg) => leg.mode != primary.mode)) return null;
+
     final stationCode = isFirstLeg ? legs.last.mtrToSta : legs.first.mtrFromSta;
     final lines = <String>{
       for (final leg in legs)
@@ -115,13 +123,21 @@ BbiLegDescriptor? adaptTransitLegsToV2Descriptor(
           ? <String>{stationCode}
           : const <String>{},
       lines: lines,
-      isLightRail: legs.any((leg) => leg.mode == TransportMode.lrt),
+      isLightRail: primary.mode == TransportMode.lrt,
     );
   }
 
-  final alightingSeq = primary.boardStopSeq == null
-      ? null
-      : primary.boardStopSeq! + primary.stopsCount;
+  // Non-MTR groups must contain exactly one leg.
+  if (legs.length != 1) return null;
+
+  final int? boardingStopSeq0 =
+      (primary.boardStopSeq != null && primary.boardStopSeq! >= 1)
+          ? primary.boardStopSeq! - 1
+          : null;
+  final int? alightingStopSeq0 =
+      (boardingStopSeq0 != null && primary.stopsCount >= 1)
+          ? boardingStopSeq0 + primary.stopsCount
+          : null;
   // Preserve stopId verbatim (never trimmed).
   final boardingStopId =
       primary.stopId != null && primary.stopId!.isNotEmpty
@@ -129,17 +145,19 @@ BbiLegDescriptor? adaptTransitLegsToV2Descriptor(
           : null;
   final adultCents = toBbiV2NonNegativeCents(primary.adultFare);
   final fullCents = toBbiV2NonNegativeCents(primary.fullAdultFare);
-  final bool? isFullFare =
-      (adultCents != null && fullCents != null && fullCents > 0)
-          ? adultCents == fullCents
-          : null;
+  final bool? isFullFare = (adultCents != null &&
+          fullCents != null &&
+          adultCents > 0 &&
+          fullCents > 0)
+      ? adultCents == fullCents
+      : null;
 
   return BbiLegDescriptor(
     operator: operator,
     routeId: buildBbiV2RouteId(primary, db),
     isLightRail: false,
-    boardingStopSeq: primary.boardStopSeq,
-    alightingStopSeq: alightingSeq,
+    boardingStopSeq: boardingStopSeq0,
+    alightingStopSeq: alightingStopSeq0,
     boardingStopId: boardingStopId,
     isFullFare: isFullFare,
   );
@@ -148,7 +166,8 @@ BbiLegDescriptor? adaptTransitLegsToV2Descriptor(
 /// Adapts an adjacent pair of transit leg groups into two [BbiLegDescriptor]
 /// instances for v2 matching.
 ///
-/// Returns `null` if either side is empty or has no v2 operator mapping.
+/// Returns `null` if either side is empty, invalid, mixed MTR/LRT, multi-leg
+/// non-MTR, or has no v2 operator mapping.
 ({BbiLegDescriptor first, BbiLegDescriptor second})? adaptLegPairToV2({
   required List<RouteLeg> firstLegs,
   required List<RouteLeg> secondLegs,
@@ -168,6 +187,22 @@ BbiLegDescriptor? adaptTransitLegsToV2Descriptor(
   return (first: first, second: second);
 }
 
+bool _isSameNonMtrRoute(
+  BbiLegDescriptor firstDesc,
+  RouteLeg firstLeg,
+  BbiLegDescriptor secondDesc,
+  RouteLeg secondLeg,
+) {
+  if (firstDesc.operator != secondDesc.operator) return false;
+  if (firstLeg.mode == TransportMode.mtr ||
+      firstLeg.mode == TransportMode.lrt) {
+    return false;
+  }
+  final r1 = firstLeg.routeNo.trim().toUpperCase();
+  final r2 = secondLeg.routeNo.trim().toUpperCase();
+  return r1.isNotEmpty && r1 == r2;
+}
+
 /// Pure BBI v2 adapter combining [BbiRulesV2Matcher] and
 /// [BbiRulesV2FareCalculator] for a single adjacent leg pair.
 ///
@@ -182,6 +217,7 @@ class BbiRulesV2Adapter {
   /// Evaluates a single adjacent pair of transit leg groups.
   ///
   /// Missing fares must be passed as `null` and are never coerced to `0`.
+  /// Negative fare-cent inputs return [BbiV2PairNoDiscount].
   BbiV2PairResult evaluatePair({
     required List<RouteLeg> firstLegs,
     required List<RouteLeg> secondLegs,
@@ -191,6 +227,12 @@ class BbiRulesV2Adapter {
     required int? leg2FareCents,
     required int? leg2FullFareCents,
   }) {
+    if ((leg1FareCents != null && leg1FareCents < 0) ||
+        (leg2FareCents != null && leg2FareCents < 0) ||
+        (leg2FullFareCents != null && leg2FullFareCents < 0)) {
+      return const BbiV2PairNoDiscount('Negative fare is not valid');
+    }
+
     final adapted = adaptLegPairToV2(
       firstLegs: firstLegs,
       secondLegs: secondLegs,
@@ -199,6 +241,17 @@ class BbiRulesV2Adapter {
     if (adapted == null) {
       return const BbiV2PairNoDiscount(
         'Unable to adapt leg pair to v2 descriptors',
+      );
+    }
+
+    if (_isSameNonMtrRoute(
+      adapted.first,
+      firstLegs.first,
+      adapted.second,
+      secondLegs.first,
+    )) {
+      return const BbiV2PairNoDiscount(
+        'Same route transfer is not eligible',
       );
     }
 
