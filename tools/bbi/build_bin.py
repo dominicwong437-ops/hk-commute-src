@@ -175,6 +175,17 @@ TMR_N1_ROUTES: list[tuple[str, str]] = [
         "961", "N260", "N960", "960",
     ]
 ] + [("960A", "O"), ("960B", "O"), ("N252", "O")]
+TMR_N2_FIRST_ROUTES: list[tuple[str, str]] = [
+    ("57M", "I"),
+    ("58M", "I"),
+    ("58P", "O"),
+    ("59M", "I"),
+    ("60M", "I"),
+    ("61M", "I"),
+    ("61P", "I"),
+    ("66M", "I"),
+    ("67M", "I"),
+]
 
 EXPECTED_SPECIAL_ROUTE_PAIRS: dict[str, int] = {
     "S0001": 72,
@@ -187,6 +198,8 @@ EXPECTED_SPECIAL_ROUTE_PAIRS: dict[str, int] = {
     "S0008": 2,
     "S0009": 1,
     "S0010": 1,
+    "S0011": 9,
+    "S0012": 9,
 }
 EXPECTED_SPECIAL_LEG_PAIRS: dict[str, int] = {
     "S0001": 60,
@@ -199,6 +212,8 @@ EXPECTED_SPECIAL_LEG_PAIRS: dict[str, int] = {
     "S0008": 2,
     "S0009": 1,
     "S0010": 1,
+    "S0011": 9,
+    "S0012": 9,
 }
 
 _SPECIAL_COMMON: dict[str, Any] = {
@@ -344,6 +359,30 @@ SPECIAL_RULES: list[dict[str, Any]] = [
         "formula": "0",
         "formula_zh": "次程免費",
         "second_leg_payable_formula": "0",
+    },
+    {
+        **_SPECIAL_COMMON,
+        "rule_id": "S0011",
+        "from_routes": TMR_N2_FIRST_ROUTES,
+        "to_routes": [("53", "I")],
+        "mode": "SECOND_MINUS_FIRST",
+        "mode_params": {"ref_l2_hkd": 12.2, "elderly_free": True},
+        "interchange_stop_ids": TMR_STOP_SET_D,
+        "formula": "max(0, 12.2 - first_leg_fare)",
+        "formula_zh": "補差價：次程應付 = max(0, $12.2 - 首程已付車資)",
+        "second_leg_payable_formula": "max(0, 12.2 - first_leg_fare)",
+    },
+    {
+        **_SPECIAL_COMMON,
+        "rule_id": "S0012",
+        "from_routes": TMR_N2_FIRST_ROUTES,
+        "to_routes": [("68A", "I")],
+        "mode": "SECOND_MINUS_FIRST",
+        "mode_params": {"ref_l2_hkd": 12.1, "elderly_free": True},
+        "interchange_stop_ids": TMR_STOP_SET_D,
+        "formula": "max(0, 12.1 - first_leg_fare)",
+        "formula_zh": "補差價：次程應付 = max(0, $12.1 - 首程已付車資)",
+        "second_leg_payable_formula": "max(0, 12.1 - first_leg_fare)",
     },
 ]
 
@@ -649,8 +688,52 @@ def build_bin_payload(
         )
 
     # Append hardcoded special rules AFTER blueprint gates.
-    if len(SPECIAL_RULES) != 10:
-        raise ValueError(f"Expected 10 special rules, got {len(SPECIAL_RULES)}")
+    if len(SPECIAL_RULES) != 12:
+        raise ValueError(f"Expected 12 special rules, got {len(SPECIAL_RULES)}")
+
+    # Gate against DB: 53 bound I first-stop fare = 12.2; 68A bound I 荃灣眾安街 fare = 12.1
+    r53_i = sorted(
+        (
+            r
+            for code in OP_TO_CODES["KMB"]
+            for r in by_op_route.get((code, "53"), [])
+            if route_id(r).split("|")[2] == "I"
+        ),
+        key=route_id,
+    )
+    if len(r53_i) != 1 or len(r53_i[0]) <= 8 or not r53_i[0][8]:
+        raise ValueError(f"DB fare gate failed for KMB 53 bound I: found {len(r53_i)} route(s)")
+    fare_53_i_first = r53_i[0][8][0]
+    if not isinstance(fare_53_i_first, (int, float)) or abs(fare_53_i_first - 12.2) > 1e-9:
+        raise ValueError(
+            f"DB fare gate failed: KMB 53 bound I first-stop fare expected 12.2, got {fare_53_i_first!r}"
+        )
+
+    r68a_i = sorted(
+        (
+            r
+            for code in OP_TO_CODES["KMB"]
+            for r in by_op_route.get((code, "68A"), [])
+            if route_id(r).split("|")[2] == "I"
+        ),
+        key=route_id,
+    )
+    if len(r68a_i) != 1 or len(r68a_i[0]) <= 8:
+        raise ValueError(f"DB fare gate failed for KMB 68A bound I: found {len(r68a_i)} route(s)")
+    r68a_stop_matches = [
+        (i, db_stops[sidx], r68a_i[0][8][i])
+        for i, sidx in enumerate(r68a_i[0][7])
+        if str(db_stops[sidx][1]) == "荃灣眾安街"
+    ]
+    if len(r68a_stop_matches) != 1:
+        raise ValueError(
+            f"DB fare gate failed: KMB 68A bound I expected 1 stop named '荃灣眾安街', got {len(r68a_stop_matches)}"
+        )
+    fare_68a_i_chung_on = r68a_stop_matches[0][2]
+    if not isinstance(fare_68a_i_chung_on, (int, float)) or abs(fare_68a_i_chung_on - 12.1) > 1e-9:
+        raise ValueError(
+            f"DB fare gate failed: KMB 68A bound I 荃灣眾安街 fare expected 12.1, got {fare_68a_i_chung_on!r}"
+        )
 
     db_stop_codes: set[str] = {str(s[0]) for s in db_stops}
     stop_idx_to_code: list[str] = [str(s[0]) for s in db_stops]
@@ -793,8 +876,8 @@ def build_bin_payload(
             raise ValueError(
                 f"Special rules stop set has unserved stop(s) across group: {unserved_in_group}"
             )
-    if special_route_pairs != 176:
-        raise ValueError(f"Expected 176 total special route-id pairs, got {special_route_pairs}")
+    if special_route_pairs != 194:
+        raise ValueError(f"Expected 194 total special route-id pairs, got {special_route_pairs}")
 
     out_rules.sort(key=lambda x: x["rule_id"])
     total_expanded_pairs = len(expanded_pairs) + special_leg_pairs

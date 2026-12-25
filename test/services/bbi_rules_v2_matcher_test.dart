@@ -1330,4 +1330,94 @@ void main() {
       });
     }
   });
+
+  group('Special rules S0011-S0012 (real bin)', () {
+    const cases = <({
+      String label,
+      String ruleId,
+      String leg1RouteId,
+      String leg2RouteId,
+      String stopId,
+      int leg1PaidCents,
+      int adultPayableCents,
+    })>[
+      (
+        label: 'S0011 57M->53 l1=1080 -> 140',
+        ruleId: 'S0011',
+        leg1RouteId: '0|57M|I|1|1242',
+        leg2RouteId: '0|53|I|1|1240',
+        stopId: '872110C8ADA14DA1',
+        leg1PaidCents: 1080,
+        adultPayableCents: 140,
+      ),
+      (
+        label: 'S0011 59M->53 l1=960 -> 260',
+        ruleId: 'S0011',
+        leg1RouteId: '0|59M|I|1|1247',
+        leg2RouteId: '0|53|I|1|1240',
+        stopId: '872110C8ADA14DA1',
+        leg1PaidCents: 960,
+        adultPayableCents: 260,
+      ),
+      (
+        label: 'S0012 57M->68A l1=1080 -> 130',
+        ruleId: 'S0012',
+        leg1RouteId: '0|57M|I|1|1242',
+        leg2RouteId: '0|68A|I|1|1286',
+        stopId: '872110C8ADA14DA1',
+        leg1PaidCents: 1080,
+        adultPayableCents: 130,
+      ),
+    ];
+
+    for (final c in cases) {
+      test('${c.label}, elderly 0, wrong stop absent', () {
+        final matched = matcher.match(
+          BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: c.leg1RouteId,
+          ),
+          BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: c.leg2RouteId,
+            boardingStopId: c.stopId,
+          ),
+          travelDate: validDate,
+        );
+        expect(matched, isNotEmpty, reason: '${c.label} should match');
+        expect(matched.first.ruleId, c.ruleId);
+        expect(matched.first.priority, 2);
+
+        final adult = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: matched.first,
+          leg1PaidCents: c.leg1PaidCents,
+          passengerType: PassengerType.adult,
+        );
+        expect(adult.isComputable, isTrue);
+        expect(adult.secondLegPayableCents, c.adultPayableCents);
+
+        final elderly = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: matched.first,
+          leg1PaidCents: c.leg1PaidCents,
+          passengerType: PassengerType.elderly,
+        );
+        expect(elderly.isComputable, isTrue);
+        expect(elderly.secondLegPayableCents, 0);
+
+        final wrongStop = matcher.match(
+          BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: c.leg1RouteId,
+          ),
+          BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: c.leg2RouteId,
+            boardingStopId: '0000000000000000',
+          ),
+          travelDate: validDate,
+        );
+        expect(wrongStop.map((r) => r.ruleId), isNot(contains(c.ruleId)));
+      });
+    }
+  });
 }
