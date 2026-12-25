@@ -188,4 +188,76 @@ void main() {
       expect(called, isFalse);
     });
   });
+
+  group('BbiRuleV2 optional restrictions parsing', () {
+    Map<String, dynamic> baseRule() => {
+      'rule_id': 'OPT_01',
+      'first_operator': 'KMB',
+      'second_operator': 'KMB',
+      'from_set_id': '-',
+      'to_set_id': '-',
+      'from_legs': <String>['53@O'],
+      'to_legs': <String>['68A@O'],
+      'exclude_self': true,
+      'covered_pairs': 1,
+      'mode': 'SECOND_MINUS_FIRST',
+      'mode_params': <String, dynamic>{},
+      'discount_type': 'formula',
+      'stop_restriction': 'PHYSICAL_STOP_ONLY',
+      'joint_route': false,
+      'payment': 'octopus',
+      'status': 'verified',
+      'priority': 2,
+    };
+
+    test('absent keys parse to null', () {
+      final rule = BbiRuleV2.fromJson(baseRule());
+      expect(rule.interchangeStopIds, isNull);
+      expect(rule.requiresLeg1FullFare, isNull);
+    });
+
+    test('valid values parse correctly', () {
+      final rule = BbiRuleV2.fromJson({
+        ...baseRule(),
+        'interchange_stop_ids': ['STOP_A', 'STOP_B'],
+        'requires_leg1_full_fare': true,
+      });
+      expect(rule.interchangeStopIds, ['STOP_A', 'STOP_B']);
+      expect(rule.requiresLeg1FullFare, isTrue);
+
+      final ruleFalse = BbiRuleV2.fromJson({
+        ...baseRule(),
+        'interchange_stop_ids': <String>[],
+        'requires_leg1_full_fare': false,
+      });
+      expect(ruleFalse.interchangeStopIds, isEmpty);
+      expect(ruleFalse.requiresLeg1FullFare, isFalse);
+    });
+
+    test('invalid interchange_stop_ids throws FormatException', () {
+      for (final bad in <dynamic>['STOP_A', 123, true, [''], [123], [null]]) {
+        expect(
+          () => BbiRuleV2.fromJson({
+            ...baseRule(),
+            'interchange_stop_ids': bad,
+          }),
+          throwsFormatException,
+          reason: 'Expected FormatException for $bad',
+        );
+      }
+    });
+
+    test('invalid requires_leg1_full_fare throws FormatException', () {
+      for (final bad in <dynamic>['true', 1, <String>[]]) {
+        expect(
+          () => BbiRuleV2.fromJson({
+            ...baseRule(),
+            'requires_leg1_full_fare': bad,
+          }),
+          throwsFormatException,
+          reason: 'Expected FormatException for $bad',
+        );
+      }
+    });
+  });
 }

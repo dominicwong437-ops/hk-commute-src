@@ -15,6 +15,8 @@ class BbiLegDescriptor {
     this.isLightRail = false,
     this.boardingStopSeq,
     this.alightingStopSeq,
+    this.boardingStopId,
+    this.isFullFare,
   });
 
   final String operator;
@@ -24,6 +26,8 @@ class BbiLegDescriptor {
   final bool isLightRail;
   final int? boardingStopSeq;
   final int? alightingStopSeq;
+  final String? boardingStopId;
+  final bool? isFullFare;
 
   bool get _isLightRailLeg =>
       isLightRail || operator == 'LRT' || lines.contains('LRT');
@@ -168,6 +172,18 @@ class BbiRulesV2Matcher {
           if (seenRuleIds.contains(rule.ruleId)) continue;
           if (rule.status == 'unverified') continue;
           if (_isExpired(rule.validUntil, travelDate)) continue;
+
+          if (rule.interchangeStopIds != null) {
+            final stopId = second.boardingStopId;
+            if (stopId == null || !rule.interchangeStopIds!.contains(stopId)) {
+              continue;
+            }
+          }
+          if (rule.requiresLeg1FullFare != null) {
+            if (first.isFullFare != rule.requiresLeg1FullFare) {
+              continue;
+            }
+          }
 
           final hit1 = _matchSide(
             op: rule.firstOperator,

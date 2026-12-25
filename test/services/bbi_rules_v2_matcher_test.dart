@@ -851,4 +851,250 @@ void main() {
       expect(matches.map((r) => r.ruleId), ['T21_01']);
     });
   });
+
+  group('Optional interchange_stop_ids and requires_leg1_full_fare', () {
+    final travelDate = DateTime(2026, 12, 25);
+
+    BbiRulesV2Matcher makeMatcher({
+      List<String>? interchangeStopIds,
+      bool? requiresLeg1FullFare,
+    }) {
+      final rule = BbiRuleV2.fromJson({
+        'rule_id': 'T25_01',
+        'first_operator': 'KMB',
+        'second_operator': 'KMB',
+        'from_set_id': '-',
+        'to_set_id': '-',
+        'from_legs': <String>['53@O'],
+        'to_legs': <String>['68A@O'],
+        'exclude_self': true,
+        'covered_pairs': 1,
+        'mode': 'SECOND_MINUS_FIRST',
+        'mode_params': <String, dynamic>{},
+        'discount_type': 'formula',
+        'stop_restriction': 'PHYSICAL_STOP_ONLY',
+        'joint_route': false,
+        'payment': 'octopus',
+        'status': 'verified',
+        'priority': 2,
+        'interchange_stop_ids': ?interchangeStopIds,
+        'requires_leg1_full_fare': ?requiresLeg1FullFare,
+      });
+      return BbiRulesV2Matcher(
+        BbiRulesV2Data(
+          formatVersion: 2,
+          sourceDbSha256: 'test',
+          blueprintHashes: const {},
+          stats: const {},
+          exclusions: const BbiExclusionsV2(
+            lightRailAndAirportExpress: true,
+            description: 'test',
+          ),
+          rules: [rule],
+          routeSets: const {},
+          legToRouteIds: const {
+            'KMB|53@O': ['0|53|O|1|1240'],
+            'KMB|68A@O': ['0|68A|O|1|1286'],
+          },
+          mtrLegs: const {},
+          unresolvedLegs: const [],
+          unresolvedLegsByKey: const {},
+        ),
+      );
+    }
+
+    test('interchange_stop_ids matches second.boardingStopId and ignores first.boardingStopId', () {
+      final matcher = makeMatcher(interchangeStopIds: ['TMR_STOP_1']);
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|53|O|1|1240',
+            boardingStopId: 'WRONG_STOP',
+          ),
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|68A|O|1|1286',
+            boardingStopId: 'TMR_STOP_1',
+          ),
+          travelDate: travelDate,
+        ).map((r) => r.ruleId),
+        ['T25_01'],
+      );
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|53|O|1|1240',
+            boardingStopId: 'TMR_STOP_1',
+          ),
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|68A|O|1|1286',
+            boardingStopId: 'WRONG_STOP',
+          ),
+          travelDate: travelDate,
+        ),
+        isEmpty,
+      );
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|53|O|1|1240'),
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|68A|O|1|1286'),
+          travelDate: travelDate,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('empty interchange_stop_ids list never matches', () {
+      final matcher = makeMatcher(interchangeStopIds: <String>[]);
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|53|O|1|1240'),
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|68A|O|1|1286',
+            boardingStopId: 'TMR_STOP_1',
+          ),
+          travelDate: travelDate,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('requires_leg1_full_fare checks first.isFullFare strictly', () {
+      final matcherTrue = makeMatcher(requiresLeg1FullFare: true);
+      expect(
+        matcherTrue.match(
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|53|O|1|1240',
+            isFullFare: true,
+          ),
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|68A|O|1|1286'),
+          travelDate: travelDate,
+        ).map((r) => r.ruleId),
+        ['T25_01'],
+      );
+      for (final val in <bool?>[false, null]) {
+        expect(
+          matcherTrue.match(
+            BbiLegDescriptor(
+              operator: 'KMB',
+              routeId: '0|53|O|1|1240',
+              isFullFare: val,
+            ),
+            const BbiLegDescriptor(operator: 'KMB', routeId: '0|68A|O|1|1286'),
+            travelDate: travelDate,
+          ),
+          isEmpty,
+        );
+      }
+
+      final matcherFalse = makeMatcher(requiresLeg1FullFare: false);
+      expect(
+        matcherFalse.match(
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|53|O|1|1240',
+            isFullFare: false,
+          ),
+          const BbiLegDescriptor(operator: 'KMB', routeId: '0|68A|O|1|1286'),
+          travelDate: travelDate,
+        ).map((r) => r.ruleId),
+        ['T25_01'],
+      );
+      for (final val in <bool?>[true, null]) {
+        expect(
+          matcherFalse.match(
+            BbiLegDescriptor(
+              operator: 'KMB',
+              routeId: '0|53|O|1|1240',
+              isFullFare: val,
+            ),
+            const BbiLegDescriptor(operator: 'KMB', routeId: '0|68A|O|1|1286'),
+            travelDate: travelDate,
+          ),
+          isEmpty,
+        );
+      }
+    });
+
+    test('both fields combined: one passes and one fails = no match', () {
+      final matcher = makeMatcher(
+        interchangeStopIds: ['TMR_STOP_1'],
+        requiresLeg1FullFare: true,
+      );
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|53|O|1|1240',
+            isFullFare: true,
+          ),
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|68A|O|1|1286',
+            boardingStopId: 'TMR_STOP_1',
+          ),
+          travelDate: travelDate,
+        ).map((r) => r.ruleId),
+        ['T25_01'],
+      );
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|53|O|1|1240',
+            isFullFare: true,
+          ),
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|68A|O|1|1286',
+            boardingStopId: 'OTHER',
+          ),
+          travelDate: travelDate,
+        ),
+        isEmpty,
+      );
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|53|O|1|1240',
+            isFullFare: false,
+          ),
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|68A|O|1|1286',
+            boardingStopId: 'TMR_STOP_1',
+          ),
+          travelDate: travelDate,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('both fields null: unchanged behaviour regardless of descriptor fields', () {
+      final matcher = makeMatcher();
+      expect(
+        matcher.match(
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|53|O|1|1240',
+            boardingStopId: 'ANY_1',
+            isFullFare: false,
+          ),
+          const BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: '0|68A|O|1|1286',
+            boardingStopId: 'ANY_2',
+          ),
+          travelDate: travelDate,
+        ).map((r) => r.ruleId),
+        ['T25_01'],
+      );
+    });
+  });
 }

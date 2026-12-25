@@ -65,6 +65,7 @@ class BbiRuleV2 {
     required this.fromLegs,
     required this.fromSetId,
     required this.groupId,
+    this.interchangeStopIds,
     required this.jointRoute,
     required this.maxConsecutiveInterchanges,
     required this.mode,
@@ -72,6 +73,7 @@ class BbiRuleV2 {
     required this.otherHkd,
     required this.payment,
     required this.priority,
+    this.requiresLeg1FullFare,
     required this.ruleId,
     required this.secondLegPayableFormula,
     required this.secondLegPayableHkd,
@@ -100,6 +102,7 @@ class BbiRuleV2 {
   final List<String> fromLegs;
   final String fromSetId;
   final String? groupId;
+  final List<String>? interchangeStopIds;
   final bool jointRoute;
   final int? maxConsecutiveInterchanges;
   final BbiRuleMode mode;
@@ -107,6 +110,7 @@ class BbiRuleV2 {
   final double? otherHkd;
   final String payment;
   final int priority;
+  final bool? requiresLeg1FullFare;
   final String ruleId;
   final String? secondLegPayableFormula;
   final double? secondLegPayableHkd;
@@ -125,6 +129,40 @@ class BbiRuleV2 {
     if (rawMode is! String) {
       throw FormatException('Invalid or missing BBI v2 rule mode: $rawMode');
     }
+
+    List<String>? interchangeStopIds;
+    if (json.containsKey('interchange_stop_ids') &&
+        json['interchange_stop_ids'] != null) {
+      final rawStops = json['interchange_stop_ids'];
+      if (rawStops is! List<dynamic>) {
+        throw FormatException(
+          'Invalid interchange_stop_ids (expected List): $rawStops',
+        );
+      }
+      final parsedStops = <String>[];
+      for (final item in rawStops) {
+        if (item is! String || item.isEmpty) {
+          throw FormatException(
+            'Invalid entry in interchange_stop_ids (expected non-empty String): $item',
+          );
+        }
+        parsedStops.add(item);
+      }
+      interchangeStopIds = List<String>.unmodifiable(parsedStops);
+    }
+
+    bool? requiresLeg1FullFare;
+    if (json.containsKey('requires_leg1_full_fare') &&
+        json['requires_leg1_full_fare'] != null) {
+      final rawFullFare = json['requires_leg1_full_fare'];
+      if (rawFullFare is! bool) {
+        throw FormatException(
+          'Invalid requires_leg1_full_fare (expected bool): $rawFullFare',
+        );
+      }
+      requiresLeg1FullFare = rawFullFare;
+    }
+
     return BbiRuleV2(
       adultHkd: _asDoubleOrNull(json['adult_hkd']),
       childHkd: _asDoubleOrNull(json['child_hkd']),
@@ -142,6 +180,7 @@ class BbiRuleV2 {
       ),
       fromSetId: json['from_set_id'] as String,
       groupId: json['group_id'] as String?,
+      interchangeStopIds: interchangeStopIds,
       jointRoute: json['joint_route'] as bool,
       maxConsecutiveInterchanges: json['max_consecutive_interchanges'] as int?,
       mode: BbiRuleMode.fromWire(rawMode),
@@ -151,6 +190,7 @@ class BbiRuleV2 {
       otherHkd: _asDoubleOrNull(json['other_hkd']),
       payment: json['payment'] as String,
       priority: json['priority'] as int,
+      requiresLeg1FullFare: requiresLeg1FullFare,
       ruleId: json['rule_id'] as String,
       secondLegPayableFormula: json['second_leg_payable_formula'] as String?,
       secondLegPayableHkd: _asDoubleOrNull(json['second_leg_payable_hkd']),
