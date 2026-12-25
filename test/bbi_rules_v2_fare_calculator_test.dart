@@ -508,4 +508,173 @@ void main() {
       );
     });
   });
+
+  group('mode_params.elderly_free', () {
+    BbiRuleV2 makeModeRule(String mode, Map<String, dynamic> modeParams) {
+      return BbiRuleV2.fromJson({
+        'rule_id': 'T27_TEST',
+        'first_operator': 'KMB',
+        'second_operator': 'KMB',
+        'from_set_id': '-',
+        'to_set_id': '-',
+        'from_legs': <String>[],
+        'to_legs': <String>[],
+        'exclude_self': true,
+        'covered_pairs': 1,
+        'mode': mode,
+        'mode_params': modeParams,
+        'discount_type': 'formula',
+        'stop_restriction': 'PHYSICAL_STOP_ONLY',
+        'joint_route': false,
+        'payment': 'octopus',
+        'status': 'verified',
+        'priority': 2,
+      });
+    }
+
+    test('elderly_free == true returns 0 even with missing l1/l2 and surcharge_hkd', () {
+      final smf = makeModeRule('SECOND_MINUS_FIRST', {
+        'surcharge_hkd': 0.7,
+        'elderly_free': true,
+      });
+      final smfWithFares = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: smf,
+        leg1PaidCents: 1260,
+        leg2FareCents: 1460,
+        passengerType: PassengerType.elderly,
+      );
+      expect(smfWithFares.isComputable, isTrue);
+      expect(smfWithFares.secondLegPayableCents, 0);
+
+      final smfMissing = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: smf,
+        passengerType: PassengerType.elderly,
+      );
+      expect(smfMissing.isComputable, isTrue);
+      expect(smfMissing.secondLegPayableCents, 0);
+
+      final constRule = makeModeRule('SECOND_PAYABLE_CONST', {
+        'amount_hkd': 5.0,
+        'elderly_free': true,
+      });
+      final constRes = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: constRule,
+        passengerType: PassengerType.elderly,
+      );
+      expect(constRes.isComputable, isTrue);
+      expect(constRes.secondLegPayableCents, 0);
+
+      final freeRule = makeModeRule('FREE', {'elderly_free': true});
+      final freeRes = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: freeRule,
+        passengerType: PassengerType.elderly,
+      );
+      expect(freeRes.isComputable, isTrue);
+      expect(freeRes.secondLegPayableCents, 0);
+    });
+
+    test('absent or false elderly_free leaves elderly behaviour unchanged', () {
+      for (final params in <Map<String, dynamic>>[
+        {'surcharge_hkd': 0.7},
+        {'surcharge_hkd': 0.7, 'elderly_free': false},
+      ]) {
+        final smf = makeModeRule('SECOND_MINUS_FIRST', params);
+        expect(
+          BbiRulesV2FareCalculator.calculateSecondLegPayable(
+            rule: smf,
+            leg1PaidCents: 1260,
+            leg2FareCents: 1460,
+            passengerType: PassengerType.elderly,
+          ).isComputable,
+          isFalse,
+        );
+      }
+
+      final constAbsent = makeModeRule('SECOND_PAYABLE_CONST', {'amount_hkd': 5.0});
+      final constFalse = makeModeRule('SECOND_PAYABLE_CONST', {
+        'amount_hkd': 5.0,
+        'elderly_free': false,
+      });
+      final resAbsent = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: constAbsent,
+        leg2FareCents: 1000,
+        passengerType: PassengerType.elderly,
+      );
+      final resFalse = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: constFalse,
+        leg2FareCents: 1000,
+        passengerType: PassengerType.elderly,
+      );
+      expect(resFalse.isComputable, resAbsent.isComputable);
+      expect(resFalse.secondLegPayableCents, resAbsent.secondLegPayableCents);
+
+      final freeFalse = makeModeRule('FREE', {'elderly_free': false});
+      final freeRes = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: freeFalse,
+        leg2FareCents: 1000,
+        passengerType: PassengerType.elderly,
+      );
+      expect(freeRes.isComputable, isTrue);
+      expect(freeRes.secondLegPayableCents, 0);
+    });
+
+    test('non-bool elderly_free returns not computable for elderly', () {
+      for (final bad in <dynamic>['true', 1, null, <String>[]]) {
+        for (final entry in <String, Map<String, dynamic>>{
+          'SECOND_MINUS_FIRST': {'surcharge_hkd': 0.7, 'elderly_free': bad},
+          'SECOND_PAYABLE_CONST': {'amount_hkd': 5.0, 'elderly_free': bad},
+          'FREE': {'elderly_free': bad},
+        }.entries) {
+          final rule = makeModeRule(entry.key, entry.value);
+          final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+            rule: rule,
+            leg1PaidCents: 1260,
+            leg2FareCents: 1460,
+            passengerType: PassengerType.elderly,
+          );
+          expect(res.isComputable, isFalse, reason: '${entry.key} with $bad');
+        }
+      }
+    });
+
+    test('adult, child, and student results are unchanged by elderly_free', () {
+      final smfTrue = makeModeRule('SECOND_MINUS_FIRST', {
+        'surcharge_hkd': 0.7,
+        'elderly_free': true,
+      });
+      final smfBad = makeModeRule('SECOND_MINUS_FIRST', {
+        'surcharge_hkd': 0.7,
+        'elderly_free': 'invalid',
+      });
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: smfTrue,
+          leg1PaidCents: 1260,
+          leg2FareCents: 1460,
+          passengerType: PassengerType.adult,
+        ).secondLegPayableCents,
+        270,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: smfBad,
+          leg1PaidCents: 1260,
+          leg2FareCents: 1460,
+          passengerType: PassengerType.adult,
+        ).secondLegPayableCents,
+        270,
+      );
+      for (final pt in [PassengerType.child, PassengerType.student]) {
+        expect(
+          BbiRulesV2FareCalculator.calculateSecondLegPayable(
+            rule: smfTrue,
+            leg1PaidCents: 1260,
+            leg2FareCents: 1460,
+            passengerType: pt,
+          ).isComputable,
+          isFalse,
+        );
+      }
+    });
+  });
 }

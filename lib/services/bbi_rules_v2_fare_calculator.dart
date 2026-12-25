@@ -114,6 +114,19 @@ class BbiRulesV2FareCalculator {
       );
     }
 
+    if (passengerType == PassengerType.elderly &&
+        rule.modeParams.containsKey('elderly_free')) {
+      final rawElderlyFree = rule.modeParams['elderly_free'];
+      if (rawElderlyFree is! bool) {
+        return const BbiRuleV2FareResult.notComputable(
+          'Invalid mode_params.elderly_free (expected bool)',
+        );
+      }
+      if (rawElderlyFree) {
+        return const BbiRuleV2FareResult.computable(0);
+      }
+    }
+
     final adultResult = _calculateAdult(
       rule: rule,
       l1: leg1PaidCents,
