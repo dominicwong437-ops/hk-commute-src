@@ -677,4 +677,167 @@ void main() {
       }
     });
   });
+
+  group('SECOND_MINUS_FIRST ref_l2_hkd', () {
+    BbiRuleV2 makeRule(Map<String, dynamic> modeParams) {
+      return BbiRuleV2.fromJson({
+        'rule_id': 'TEST_SMF_REF_L2',
+        'first_operator': 'KMB',
+        'second_operator': 'KMB',
+        'from_set_id': '-',
+        'to_set_id': '-',
+        'from_legs': <String>[],
+        'to_legs': <String>[],
+        'exclude_self': true,
+        'covered_pairs': 1,
+        'mode': 'SECOND_MINUS_FIRST',
+        'mode_params': modeParams,
+        'discount_type': 'formula',
+        'stop_restriction': 'PHYSICAL_STOP_ONLY',
+        'joint_route': false,
+        'payment': 'octopus',
+        'status': 'verified',
+        'priority': 2,
+      });
+    }
+
+    test('1220/1080 = 140; 1220/960 = 260; 1210/1300 = 0; l2 null and l2 = 1000 ignored', () {
+      final ref122 = makeRule({'ref_l2_hkd': 12.2});
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: ref122,
+          leg1PaidCents: 1080,
+          leg2FareCents: null,
+        ).secondLegPayableCents,
+        140,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: ref122,
+          leg1PaidCents: 960,
+        ).secondLegPayableCents,
+        260,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: ref122,
+          leg1PaidCents: 1080,
+          leg2FareCents: 1000,
+        ).secondLegPayableCents,
+        140,
+      );
+
+      final ref121 = makeRule({'ref_l2_hkd': 12.1});
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: ref121,
+          leg1PaidCents: 1300,
+          leg2FareCents: 1000,
+        ).secondLegPayableCents,
+        0,
+      );
+    });
+
+    test('missing l1 with ref_l2_hkd is not computable', () {
+      final rule = makeRule({'ref_l2_hkd': 12.2});
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg2FareCents: 1000,
+        ).isComputable,
+        isFalse,
+      );
+    });
+
+    test('invalid ref_l2_hkd (non-numeric, negative, NaN, inf) is not computable', () {
+      for (final bad in <dynamic>[
+        '12.2',
+        null,
+        true,
+        <String>[],
+        -12.2,
+        -0.001,
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+      ]) {
+        final rule = makeRule({'ref_l2_hkd': bad});
+        final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 1080,
+          leg2FareCents: 1000,
+        );
+        expect(res.isComputable, isFalse, reason: 'Expected not computable for $bad');
+      }
+    });
+
+    test('ref_l2_hkd combined with surcharge_hkd is not computable', () {
+      final rule = makeRule({'ref_l2_hkd': 12.2, 'surcharge_hkd': 0.7});
+      final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: rule,
+        leg1PaidCents: 1080,
+        leg2FareCents: 1000,
+      );
+      expect(res.isComputable, isFalse);
+    });
+
+    test('elderly: elderly_free true returns 0; absent or false is not computable', () {
+      final freeRule = makeRule({'ref_l2_hkd': 12.2, 'elderly_free': true});
+      final freeRes = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: freeRule,
+        leg1PaidCents: 1080,
+        passengerType: PassengerType.elderly,
+      );
+      expect(freeRes.isComputable, isTrue);
+      expect(freeRes.secondLegPayableCents, 0);
+
+      final freeMissingRes = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+        rule: freeRule,
+        passengerType: PassengerType.elderly,
+      );
+      expect(freeMissingRes.isComputable, isTrue);
+      expect(freeMissingRes.secondLegPayableCents, 0);
+
+      for (final params in <Map<String, dynamic>>[
+        {'ref_l2_hkd': 12.2},
+        {'ref_l2_hkd': 12.2, 'elderly_free': false},
+      ]) {
+        final rule = makeRule(params);
+        final res = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 1080,
+          leg2FareCents: 1220,
+          passengerType: PassengerType.elderly,
+        );
+        expect(res.isComputable, isFalse, reason: 'Expected not computable for $params');
+      }
+    });
+
+    test('no-ref regression', () {
+      final rule = makeRule({});
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 500,
+          leg2FareCents: 900,
+        ).secondLegPayableCents,
+        400,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 800,
+          leg2FareCents: 600,
+        ).secondLegPayableCents,
+        0,
+      );
+      expect(
+        BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: rule,
+          leg1PaidCents: 500,
+        ).isComputable,
+        isFalse,
+      );
+    });
+  });
 }

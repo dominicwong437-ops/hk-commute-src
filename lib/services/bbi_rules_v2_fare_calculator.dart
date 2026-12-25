@@ -144,6 +144,13 @@ class BbiRulesV2FareCalculator {
       );
     }
 
+    if (rule.mode == BbiRuleMode.secondMinusFirst &&
+        rule.modeParams.containsKey('ref_l2_hkd')) {
+      return const BbiRuleV2FareResult.notComputable(
+        'Unverified elderly rule for SECOND_MINUS_FIRST with ref_l2_hkd',
+      );
+    }
+
     // Elderly stacking requires l2 and an unambiguous second-leg mode.
     if (leg2FareCents == null) {
       return const BbiRuleV2FareResult.notComputable(
@@ -193,6 +200,24 @@ class BbiRulesV2FareCalculator {
         return const BbiRuleV2FareResult.computable(0);
 
       case BbiRuleMode.secondMinusFirst:
+        if (rule.modeParams.containsKey('ref_l2_hkd')) {
+          if (rule.modeParams.containsKey('surcharge_hkd')) {
+            return const BbiRuleV2FareResult.notComputable(
+              'Conflicting mode_params: ref_l2_hkd and surcharge_hkd',
+            );
+          }
+          final rawRef = rule.modeParams['ref_l2_hkd'];
+          if (rawRef is! num || !rawRef.isFinite || rawRef < 0) {
+            return const BbiRuleV2FareResult.notComputable(
+              'Invalid mode_params.ref_l2_hkd',
+            );
+          }
+          if (l1 == null) {
+            return const BbiRuleV2FareResult.notComputable('Missing l1');
+          }
+          final refL2 = (rawRef.toDouble() * 100).round();
+          return BbiRuleV2FareResult.computable(max(0, refL2 - l1));
+        }
         if (l1 == null || l2 == null) {
           return const BbiRuleV2FareResult.notComputable('Missing l1 or l2');
         }
