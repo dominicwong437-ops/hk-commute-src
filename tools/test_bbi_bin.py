@@ -30,7 +30,7 @@ def test_build_bin_contract_and_roundtrip() -> None:
 
     assert payload["formatVersion"] == 2
     assert payload["exclusions"]["light_rail_and_airport_express"] is True
-    assert len(payload["rules"]) == 8729
+    assert len(payload["rules"]) == 8738
     assert all(r["status"] != "unverified" for r in payload["rules"])
 
     # Round-trip expanded pair set equals compile_blueprint() output
@@ -45,10 +45,11 @@ def test_build_bin_contract_and_roundtrip() -> None:
                     out.add((rid, op1, l1, op2, l2))
         return out
 
-    blueprint_rules = [r for r in payload["rules"] if r["rule_id"] != "S0001"]
-    special_rules = [r for r in payload["rules"] if r["rule_id"] == "S0001"]
-    assert len(special_rules) == 1
-    assert len(expand(special_rules, payload["route_sets"])) == 62
+    special_ids = {f"S00{i:02d}" for i in range(1, 11)}
+    blueprint_rules = [r for r in payload["rules"] if r["rule_id"] not in special_ids]
+    special_rules = [r for r in payload["rules"] if r["rule_id"] in special_ids]
+    assert len(special_rules) == 10
+    assert len(expand(special_rules, payload["route_sets"])) == 146
     assert expand(blueprint_rules, payload["route_sets"]) == expand(
         compiled["rules"], compiled["route_sets"]
     )
@@ -140,12 +141,12 @@ def test_r8_joint_route_fallback() -> None:
     stats = payload["stats"]
     assert stats["bound_leg_count"] == 3769
     assert stats["unresolved_leg_count"] == 990
-    assert stats["rule_count"] == 8729
-    assert stats["expanded_pair_count"] == 128458
-    assert stats["pair_coverage"]["BOTH_RESOLVED"] == 97342
+    assert stats["rule_count"] == 8738
+    assert stats["expanded_pair_count"] == 128542
+    assert stats["pair_coverage"]["BOTH_RESOLVED"] == 97426
     assert stats["pair_coverage"]["HAS_WILDCARD"] == 4322
     assert stats["pair_coverage"]["HAS_UNRESOLVED"] == 26794
-    assert sum(stats["pair_coverage"].values()) == 128458
+    assert sum(stats["pair_coverage"].values()) == 128542
     assert len(leg_map) == 3769
     assert len(unresolved) == 990
 

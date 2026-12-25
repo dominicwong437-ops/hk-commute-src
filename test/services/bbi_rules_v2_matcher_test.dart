@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hk_transit_app/models/transit_models.dart';
 import 'package:hk_transit_app/services/bbi_rules_v2_fare_calculator.dart';
 import 'package:hk_transit_app/services/bbi_rules_v2_matcher.dart';
 import 'package:hk_transit_app/services/bbi_rules_v2_store.dart';
@@ -1159,5 +1160,174 @@ void main() {
       expect(result.isComputable, isTrue);
       expect(result.secondLegPayableCents, 270);
     });
+  });
+
+  group('Special rules S0001-S0010 (real bin)', () {
+    const cases = <({
+      String ruleId,
+      String leg1RouteId,
+      String leg2RouteId,
+      String stopId,
+      bool? isFullFare,
+      int adultPayableCents,
+      bool elderlyComputable,
+      int? elderlyPayableCents,
+    })>[
+      (
+        ruleId: 'S0001',
+        leg1RouteId: '0|53|O|1|1240',
+        leg2RouteId: '0|252S|O|1|1000664',
+        stopId: '18C9D0216996D75A',
+        isFullFare: true,
+        adultPayableCents: 270,
+        elderlyComputable: true,
+        elderlyPayableCents: 0,
+      ),
+      (
+        ruleId: 'S0002',
+        leg1RouteId: '0|53|O|1|1240',
+        leg2RouteId: '0|P960|O|1|1000044',
+        stopId: '18C9D0216996D75A',
+        isFullFare: true,
+        adultPayableCents: 270,
+        elderlyComputable: false,
+        elderlyPayableCents: null,
+      ),
+      (
+        ruleId: 'S0003',
+        leg1RouteId: '0|68A|O|1|1286',
+        leg2RouteId: '0|53|O|1|1240',
+        stopId: '0CF05B00D82FECB2',
+        isFullFare: true,
+        adultPayableCents: 0,
+        elderlyComputable: true,
+        elderlyPayableCents: 0,
+      ),
+      (
+        ruleId: 'S0004',
+        leg1RouteId: '0|53|O|1|1240',
+        leg2RouteId: '0|59M|O|1|1247',
+        stopId: '0CF05B00D82FECB2',
+        isFullFare: true,
+        adultPayableCents: 0,
+        elderlyComputable: true,
+        elderlyPayableCents: 0,
+      ),
+      (
+        ruleId: 'S0005',
+        leg1RouteId: '0|53|O|1|1240',
+        leg2RouteId: '0|57M|O|1|1242',
+        stopId: '0CF05B00D82FECB2',
+        isFullFare: true,
+        adultPayableCents: 40,
+        elderlyComputable: true,
+        elderlyPayableCents: 0,
+      ),
+      (
+        ruleId: 'S0006',
+        leg1RouteId: '0|59M|O|1|1247',
+        leg2RouteId: '0|60X|O|1|1262',
+        stopId: '21FC719DAF5F9D28',
+        isFullFare: null,
+        adultPayableCents: 340,
+        elderlyComputable: true,
+        elderlyPayableCents: 0,
+      ),
+      (
+        ruleId: 'S0007',
+        leg1RouteId: '0|252S|I|1|1000671',
+        leg2RouteId: '0|53|I|1|1240',
+        stopId: '872110C8ADA14DA1',
+        isFullFare: null,
+        adultPayableCents: 70,
+        elderlyComputable: true,
+        elderlyPayableCents: 0,
+      ),
+      (
+        ruleId: 'S0008',
+        leg1RouteId: '0|P960|I|1|1000044',
+        leg2RouteId: '0|53|I|1|1240',
+        stopId: '872110C8ADA14DA1',
+        isFullFare: null,
+        adultPayableCents: 70,
+        elderlyComputable: true,
+        elderlyPayableCents: 70,
+      ),
+      (
+        ruleId: 'S0009',
+        leg1RouteId: '0|53|I|1|1240',
+        leg2RouteId: '0|68A|I|1|1286',
+        stopId: '872110C8ADA14DA1',
+        isFullFare: null,
+        adultPayableCents: 0,
+        elderlyComputable: true,
+        elderlyPayableCents: 0,
+      ),
+      (
+        ruleId: 'S0010',
+        leg1RouteId: '0|68A|I|1|1286',
+        leg2RouteId: '0|53|I|1|1240',
+        stopId: '872110C8ADA14DA1',
+        isFullFare: null,
+        adultPayableCents: 0,
+        elderlyComputable: true,
+        elderlyPayableCents: 0,
+      ),
+    ];
+
+    for (final c in cases) {
+      test('${c.ruleId}: ranks first, adult & elderly fare, absent on wrong stop', () {
+        final matched = matcher.match(
+          BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: c.leg1RouteId,
+            isFullFare: c.isFullFare,
+          ),
+          BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: c.leg2RouteId,
+            boardingStopId: c.stopId,
+          ),
+          travelDate: validDate,
+        );
+        expect(matched, isNotEmpty, reason: '${c.ruleId} should match');
+        expect(matched.first.ruleId, c.ruleId);
+        expect(matched.first.priority, 2);
+
+        final adult = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: matched.first,
+          leg1PaidCents: 1260,
+          leg2FareCents: 1460,
+          passengerType: PassengerType.adult,
+        );
+        expect(adult.isComputable, isTrue);
+        expect(adult.secondLegPayableCents, c.adultPayableCents);
+
+        final elderly = BbiRulesV2FareCalculator.calculateSecondLegPayable(
+          rule: matched.first,
+          leg1PaidCents: 1260,
+          leg2FareCents: 1460,
+          passengerType: PassengerType.elderly,
+        );
+        expect(elderly.isComputable, c.elderlyComputable);
+        expect(elderly.secondLegPayableCents, c.elderlyPayableCents);
+
+        // Negative case: wrong stop
+        final wrongStop = matcher.match(
+          BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: c.leg1RouteId,
+            isFullFare: c.isFullFare,
+          ),
+          BbiLegDescriptor(
+            operator: 'KMB',
+            routeId: c.leg2RouteId,
+            boardingStopId: '0000000000000000',
+          ),
+          travelDate: validDate,
+        );
+        expect(wrongStop.map((r) => r.ruleId), isNot(contains(c.ruleId)));
+      });
+    }
   });
 }

@@ -83,7 +83,7 @@ void main() {
     test('loads expected entity counts and metadata', () {
       expect(data.formatVersion, 2);
       expect(data.sourceDbSha256, hasLength(64));
-      expect(data.rules, hasLength(8729));
+      expect(data.rules, hasLength(8738));
       expect(data.legToRouteIds, hasLength(3769));
       expect(data.mtrLegs, hasLength(36));
       expect(data.unresolvedLegs, hasLength(990));
