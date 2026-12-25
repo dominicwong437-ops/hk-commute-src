@@ -80,6 +80,17 @@ BbiLegDescriptor _adaptSingleLeg(
   final alightingSeq = leg.boardStopSeq == null
       ? null
       : leg.boardStopSeq! + leg.stopsCount;
+  final boardingStopId =
+      (!isMtrOrLrt && leg.stopId != null && leg.stopId!.isNotEmpty)
+          ? leg.stopId
+          : null;
+  final adultCents = toNonNegativeCents(leg.adultFare);
+  final fullCents = toNonNegativeCents(leg.fullAdultFare);
+  final bool? isFullFare = isMtrOrLrt
+      ? null
+      : (adultCents != null && fullCents != null && fullCents > 0)
+          ? adultCents == fullCents
+          : null;
 
   return BbiLegDescriptor(
     operator: operator,
@@ -93,5 +104,7 @@ BbiLegDescriptor _adaptSingleLeg(
     isLightRail: leg.mode == TransportMode.lrt,
     boardingStopSeq: leg.boardStopSeq,
     alightingStopSeq: alightingSeq,
+    boardingStopId: boardingStopId,
+    isFullFare: isFullFare,
   );
 }

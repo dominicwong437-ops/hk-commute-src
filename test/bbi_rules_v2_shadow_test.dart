@@ -133,6 +133,166 @@ void main() {
       );
       expect(adaptLegPairToV2(leg1: walk, leg2: walk, db: db), isNull);
     });
+
+    test('full fare sets isFullFare true and passes untrimmed boardingStopId', () {
+      final leg1 = RouteLeg(
+        mode: TransportMode.kmb,
+        routeNo: '68A',
+        routeDisplay: '68A',
+        fromName: 'A',
+        toName: 'B',
+        stopsCount: 5,
+        durationMin: 12,
+        adultFare: 12.6,
+        fullAdultFare: 12.6,
+        note: '',
+        stopId: ' STOP_A ',
+        boardStopSeq: 1,
+      );
+      final leg2 = RouteLeg(
+        mode: TransportMode.kmb,
+        routeNo: '60X',
+        routeDisplay: '60X',
+        fromName: 'B',
+        toName: 'C',
+        stopsCount: 4,
+        durationMin: 15,
+        adultFare: 14.6,
+        fullAdultFare: 14.6,
+        note: '',
+        stopId: '376C4835851621D4 ',
+        boardStopSeq: 3,
+      );
+      final adapted = adaptLegPairToV2(leg1: leg1, leg2: leg2, db: db)!;
+      expect(adapted.first.isFullFare, isTrue);
+      expect(adapted.first.boardingStopId, ' STOP_A ');
+      expect(adapted.second.isFullFare, isTrue);
+      expect(adapted.second.boardingStopId, '376C4835851621D4 ');
+    });
+
+    test('sectional fare sets isFullFare false using integer cents', () {
+      final leg1 = RouteLeg(
+        mode: TransportMode.kmb,
+        routeNo: '68A',
+        routeDisplay: '68A',
+        fromName: 'A',
+        toName: 'B',
+        stopsCount: 3,
+        durationMin: 8,
+        adultFare: 11.1,
+        fullAdultFare: 12.6,
+        note: '',
+        stopId: 'S1',
+      );
+      final leg2 = RouteLeg(
+        mode: TransportMode.kmb,
+        routeNo: '60X',
+        routeDisplay: '60X',
+        fromName: 'B',
+        toName: 'C',
+        stopsCount: 4,
+        durationMin: 15,
+        adultFare: 0.0,
+        fullAdultFare: 14.6,
+        note: '',
+        stopId: 'S2',
+      );
+      final adapted = adaptLegPairToV2(leg1: leg1, leg2: leg2, db: db)!;
+      expect(adapted.first.isFullFare, isFalse);
+      expect(adapted.second.isFullFare, isFalse);
+    });
+
+    test('missing stopId and missing/zero/invalid fares yield null', () {
+      final zeroBoth = RouteLeg(
+        mode: TransportMode.kmb,
+        routeNo: '263',
+        routeDisplay: '263',
+        fromName: 'A',
+        toName: 'B',
+        stopsCount: 2,
+        durationMin: 5,
+        adultFare: 0.0,
+        fullAdultFare: 0.0,
+        note: '',
+      );
+      final invalidFare = RouteLeg(
+        mode: TransportMode.kmb,
+        routeNo: 'N260',
+        routeDisplay: 'N260',
+        fromName: 'A',
+        toName: 'B',
+        stopsCount: 2,
+        durationMin: 5,
+        adultFare: double.nan,
+        fullAdultFare: 12.6,
+        note: '',
+        stopId: '',
+      );
+      final negFull = RouteLeg(
+        mode: TransportMode.kmb,
+        routeNo: '53',
+        routeDisplay: '53',
+        fromName: 'A',
+        toName: 'B',
+        stopsCount: 2,
+        durationMin: 5,
+        adultFare: 12.2,
+        fullAdultFare: -1.0,
+        note: '',
+      );
+      final adapted1 = adaptLegPairToV2(leg1: zeroBoth, leg2: invalidFare, db: db)!;
+      expect(adapted1.first.boardingStopId, isNull);
+      expect(adapted1.first.isFullFare, isNull);
+      expect(adapted1.second.boardingStopId, isNull);
+      expect(adapted1.second.isFullFare, isNull);
+
+      final adapted2 = adaptLegPairToV2(leg1: negFull, leg2: zeroBoth, db: db)!;
+      expect(adapted2.first.isFullFare, isNull);
+    });
+
+    test('MTR leg keeps boardingStopId and isFullFare null', () {
+      final mtr1 = RouteLeg(
+        mode: TransportMode.mtr,
+        routeNo: 'EAL',
+        routeDisplay: 'EAL',
+        fromName: 'SHT',
+        toName: 'ADM',
+        stopsCount: 5,
+        durationMin: 20,
+        adultFare: 12.0,
+        fullAdultFare: 12.0,
+        note: '',
+        stopId: 'SHT',
+        mtrLine: 'EAL',
+        mtrFromSta: 'SHT',
+        mtrToSta: 'ADM',
+      );
+      final mtr2 = RouteLeg(
+        mode: TransportMode.mtr,
+        routeNo: 'ISL',
+        routeDisplay: 'ISL',
+        fromName: 'ADM',
+        toName: 'CEN',
+        stopsCount: 1,
+        durationMin: 3,
+        adultFare: 5.0,
+        fullAdultFare: 5.0,
+        note: '',
+        stopId: 'ADM',
+        mtrLine: 'ISL',
+        mtrFromSta: 'ADM',
+        mtrToSta: 'CEN',
+      );
+      final adapted = adaptLegPairToV2(leg1: mtr1, leg2: mtr2, db: db)!;
+      expect(adapted.first.stationCodes, {'ADM'});
+      expect(adapted.first.lines, {'EAL'});
+      expect(adapted.first.boardingStopId, isNull);
+      expect(adapted.first.isFullFare, isNull);
+      expect(adapted.second.stationCodes, {'ADM'});
+      expect(adapted.second.lines, {'ISL'});
+      expect(adapted.second.boardingStopId, isNull);
+      expect(adapted.second.isFullFare, isNull);
+    });
   });
 
   group('Shadow comparison harness (real RoutePlanner output)', () {
